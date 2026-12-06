@@ -199,5 +199,30 @@ describe('details', () => {
     expect(P.vertices.filter(v => v.loop)).toHaveLength(0);
     expect(areaSum(P)).toBeCloseTo(90000, 6);
   });
+  test.each([
+    ['0.01', [17701, 30000], [20701, 30000]],
+    ['0.001', [177001, 300000], [207001, 300000]],
+  ] as const)('hole %s mm inside a convex arc goes to its exact container, not the flattened one', (_, cu, ru) => {
+    // Island: circle (207,190) r = 60 cut by a chord at y = 230 (x-snaps with a guide line). Inside its
+    // lower part, a circle r = 30 whose leftmost point is δ right of the big circle's leftmost point,
+    // i.e. within flatMm (0.03 mm) of the big arc, where flattened chords cut inside the arc.
+    const P = build(withStrokes(greyCube(), [
+      arc('big', g(0,0,[69,100],[19,30]), g(0,0,[89,100],[19,30])),
+      { ...seg('hl', g(0,0,[0,1],[23,30]), g(0,0,[1,1],[23,30])), guide: true },
+      seg('ch', xs('big', 'hl', [(207 - 44.72) / 300, 23 / 30]), xs('big', 'hl', [(207 + 44.72) / 300, 23 / 30])),
+      arc('in', g(0,0,[cu[0], cu[1]],[19,30]), g(0,0,[ru[0], ru[1]],[19,30])),
+    ]));
+    const lower = Math.PI * 3600 - (3600 * Math.acos(40 / 60) - 40 * Math.sqrt(2000));
+    const upper = Math.PI * 3600 - lower;
+    const inner = P.faces.filter(f => Math.abs(f.areaMm2 - Math.PI * 900) < 1e-6);
+    expect(inner).toHaveLength(1);
+    const container = P.faces.find(f => f.holes.length === 1 && Math.abs(f.areaMm2 - (lower - Math.PI * 900)) < 1e-6);
+    expect(container).toBeDefined();
+    expect(P.faces.filter(f => Math.abs(f.areaMm2 - upper) < 1e-6)).toHaveLength(1);
+    const quadrant = P.faces.find(f => pointInFace(P, f.id, [130, 100]))!;
+    expect(quadrant.holes).toHaveLength(1); // only the island's outline
+    expect(P.faces.filter(f => f.id !== container!.id).every(f => !f.holeCycles.some(c => P.half.find(h => h.cycle === c && P.edges[h.edge].stroke === 'in')))).toBe(true);
+    expect(areaSum(P)).toBeCloseTo(90000, 6);
+  });
   test('deterministic', () => expect(build(sixLinesThroughCentre())).toEqual(build(sixLinesThroughCentre())));
 });

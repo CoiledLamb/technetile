@@ -26,8 +26,9 @@
 //   strokeIndex. Other contributing strokes are listed in `mergedFrom` (deduped, never the owner).
 // - Areas are exact: a cycle's area is Σ greenArea over its half-edges, summed per edge with the
 //   net traversal count, so an edge walked both ways (a dangling stroke) contributes exactly zero.
-// - Rings (`ring`, `holes`) are open polygons (first point not repeated) flattened at
-//   domain.flatMm, for point tests and rendering only.
+// - Holes are assigned with an exact winding-number test on the true curves. Rings (`ring`,
+//   `holes`) are open polygons (first point not repeated) flattened at domain.flatMm, used only by
+//   `pointInFace` and for rendering.
 
 import { bbox, closestParam, flatten, greenArea, intersect, length, overlap, pointAt, signedCurvature, split, tangentAt, type Curve } from './curves';
 import { GeometryError } from './errors';
@@ -97,6 +98,24 @@ function inRing(ring: Vec2[], p: Vec2): boolean {
     }
   }
   return inside;
+}
+
+/**
+ * Change of arg(x − p) as x traverses c (reversed flips it), exact for the true curve: a segment
+ * or an arc with p outside its circle subtends the principal angle between its end points (arg
+ * stays within an interval narrower than π); with p strictly inside the circle arg increases
+ * monotonically along the CCW arc, so it subtends the CCW angle from start to end (2π for a full
+ * circle). p must not lie on c.
+ */
+function subtended(c: Curve, reversed: boolean, p: Vec2): number {
+  const a = pointAt(c, startOf(c)), b = pointAt(c, endOf(c));
+  const u: Vec2 = [a[0] - p[0], a[1] - p[1]], w: Vec2 = [b[0] - p[0], b[1] - p[1]];
+  let d = Math.atan2(cross(u, w), dot(u, w));
+  if (c.kind === 'arc' && dist(p, c.c) < c.r) {
+    if (isFull(c)) d = TAU;
+    else if (d <= 0) d += TAU;
+  }
+  return reversed ? -d : d;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -356,6 +375,15 @@ export function buildPlanar(domain: Domain, pieces: Piece[]): Planar {
     half.push({ edge: id, reversed: false, origin: u, next: -1, cycle: -1 }, { edge: id, reversed: true, origin: v, next: -1, cycle: -1 });
   });
 
+  // Task 6 pairs L/R and D/U virtual edges index by index: their intervals must be identical.
+  const sideList = (k: Side) => edges.filter(e => e.virtual === k).map(e => e.side!).sort((x, y) => x[0] - y[0]);
+  for (const [a, b] of [['L', 'R'], ['D', 'U']] as const) {
+    const x = sideList(a), y = sideList(b);
+    const ok = x.length === y.length && x.length > 0 && x[0][0] === 0 && x[x.length - 1][1] === 1
+      && x.every((iv, i) => iv[0] === y[i][0] && iv[1] === y[i][1] && (i === 0 || iv[0] === x[i - 1][1]));
+    if (!ok) throw new GeometryError('internal', `planar: virtual sides ${a} and ${b} are split differently (${JSON.stringify(x)} vs ${JSON.stringify(y)})`);
+  }
+
   // 5. Rotation order; next(h) is the outgoing half-edge just clockwise of twin(h) at h's end.
   const around: Out[][] = vertices.map(() => []);
   half.forEach((h, i) => {
@@ -413,7 +441,14 @@ export function buildPlanar(domain: Domain, pieces: Piece[]): Planar {
     faces.push({ id: faces.length, outerCycle: ci, holeCycles: [], ring: ringOf(cyc), holes: [], areaMm2: cycleArea[ci] });
   });
 
-  // 7. Each hole goes to the smallest outer cycle, of another component, that contains it.
+  // 7. Each hole goes to the smallest outer cycle, of another component, that contains it. The
+  // test is exact (winding number on the true curves), not on the flattened rings: an island may
+  // sit closer than flatMm to its container's arcs, where flattened chords cut inside the arc.
+  const winding = (cyc: number[], p: Vec2): number => {
+    let sum = 0;
+    for (const h of cyc) sum += subtended(edges[half[h].edge].curve, half[h].reversed, p);
+    return Math.round(sum / TAU);
+  };
   const uf = new UnionFind();
   vertices.forEach(() => uf.make());
   for (let e = 0; e < edges.length; e++) uf.union(half[2 * e].origin, half[2 * e + 1].origin);
@@ -424,7 +459,7 @@ export function buildPlanar(domain: Domain, pieces: Piece[]): Planar {
     let best = -1;
     for (const f of faces) {
       if (uf.find(half[cycles[f.outerCycle][0]].origin) === uf.find(v)) continue;
-      if (!inRing(f.ring, p)) continue;
+      if (winding(cycles[f.outerCycle], p) === 0) continue;
       if (best < 0 || cycleArea[f.outerCycle] < cycleArea[faces[best].outerCycle]) best = f.id;
     }
     if (best < 0) throw new GeometryError('internal', `planar: hole cycle ${ci} at [${p[0]}, ${p[1]}] lies in no face`);
