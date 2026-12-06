@@ -1,0 +1,29 @@
+import { expect, test } from 'vitest';
+import { gridSnapCandidates, resolveGridSnap } from '../../src/kernel/snaps';
+import { skeletonStrokes } from '../../src/kernel/skeleton';
+import type { Rat } from '../../src/kernel/types';
+import { g, hex, sq, tri } from './helpers';
+
+test('square candidates d=2', () => expect(gridSnapCandidates(sq(300,300), 2, [0,0])).toHaveLength(9));
+test('square candidates d=4', () => expect(gridSnapCandidates(sq(300,300), 4, [0,0])).toHaveLength(17));
+test('triangle candidates d=2', () => expect(gridSnapCandidates(tri(100), 2, [0,0])).toHaveLength(11));
+test('hexagon candidates d=2', () => expect(gridSnapCandidates(hex(100), 2, [0,0])).toHaveLength(13));
+test('density 3 works and candidates are in the given cell', () => {
+  const c = gridSnapCandidates(sq(300,300), 3, [2,1]);
+  expect(c).toHaveLength(4 + 1 + 4 * 2);
+  expect(c.every(r => r.i === 2 && r.j === 1)).toBe(true);
+});
+test('hex top vertex', () => { const p = resolveGridSnap(hex(100), g(0,0,[-1,3],[2,3]) as any); expect(p[0]).toBeCloseTo(0); expect(p[1]).toBeCloseTo(100); });
+test('running-bond vertical joint is vertical', () => {
+  const s = { ...sq(600,300), drop:[1,2] as Rat }; const v = skeletonStrokes(s,[1,1]).find(k => k.id === 'sk.v.0.0')!;
+  const [p,q] = [resolveGridSnap(s, (v as any).p), resolveGridSnap(s, (v as any).q)]; expect(p[0]).toBeCloseTo(q[0]); expect(q[1]-p[1]).toBeCloseTo(300);
+});
+test('stroke counts', () => {
+  expect(skeletonStrokes(sq(300,300),[2,2])).toHaveLength(8);
+  expect(skeletonStrokes(tri(100),[1,1])).toHaveLength(3);
+  expect(skeletonStrokes(hex(100),[1,1])).toHaveLength(3);
+  expect(skeletonStrokes({ ...sq(450,450), intervals:{ x:[2,3], y:[2,3] } },[1,1])).toHaveLength(4);
+});
+test('stroke ids ordered by cell then family', () => {
+  expect(skeletonStrokes(sq(300,300),[2,1]).map(k => k.id)).toEqual(['sk.h.0.0','sk.v.0.0','sk.h.1.0','sk.v.1.0']);
+});
