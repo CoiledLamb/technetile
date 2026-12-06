@@ -1,3 +1,6 @@
+import { intersect, tangentAt, type Curve } from '../../src/kernel/curves';
+import { resolveStrokes } from '../../src/kernel/instantiate';
+import type { Planar } from '../../src/kernel/planar';
 import type { Geometry, Rat, Skeleton, SnapRef, Stroke, Vec2 } from '../../src/kernel/types';
 
 export const sq = (w: number, h: number): Skeleton => ({ lattice: 'square', cellMm: [w, h], rotationDeg: 0, drop: [0, 1] });
@@ -16,3 +19,69 @@ export const arc = (id: string, c: SnapRef, r: SnapRef): ArcStroke => ({ id, kin
 export const xs = (a: string, b: string, near: Vec2): SnapRef => ({ k: 'x', a, b, near });
 /** Full circle centred at the cell centre (150,150) with radius snap (650,150): r = 500 mm. */
 export const bigArc500 = (): ArcStroke => arc('big', g(0, 0, [1, 2], [1, 2]), g(2, 0, [1, 6], [1, 2]));
+
+// ---------------------------------------------------------------------------------------------
+// Task 5: planar arrangement helpers
+
+const halvesAt = (P: Planar, v: number) => P.half.filter(h => h.origin === v && !P.edges[h.edge].virtual);
+
+/** Largest number of real (non-virtual) half-edges leaving one vertex. */
+export const maxDegree = (P: Planar): number => P.vertices.reduce((m, _, v) => Math.max(m, halvesAt(P, v).length), 0);
+
+/** Carrier key: a line (unit direction up to sign + offset) or a circle (centre + radius), rounded. */
+function carrierKey(c: Curve): string {
+  const k = (x: number) => Math.round(x * 1e4) / 1e4 + 0;
+  if (c.kind === 'arc') return `c ${k(c.c[0])} ${k(c.c[1])} ${k(c.r)}`;
+  let dx = c.b[0] - c.a[0], dy = c.b[1] - c.a[1];
+  const L = Math.hypot(dx, dy);
+  dx /= L; dy /= L;
+  if (dx < -1e-9 || (Math.abs(dx) <= 1e-9 && dy < 0)) { dx = -dx; dy = -dy; }
+  return `l ${k(dx)} ${k(dy)} ${k(dx * c.a[1] - dy * c.a[0])}`;
+}
+
+/**
+ * Vertices that are pure tangential contacts: real (has a real edge, not a `loop` vertex), at least
+ * two distinct carriers meet, and every incident real half-edge tangent is parallel or
+ * anti-parallel to one line.
+ */
+export function touchVertices(P: Planar): number {
+  let n = 0;
+  P.vertices.forEach((v, i) => {
+    if (v.loop) return;
+    const hs = halvesAt(P, i);
+    if (hs.length === 0) return;
+    const carriers = new Set(hs.map(h => carrierKey(P.edges[h.edge].curve)));
+    if (carriers.size < 2) return;
+    const tans = hs.map(h => { const c = P.edges[h.edge].curve; return tangentAt(c, h.reversed ? (c.kind === 'seg' ? 1 : c.t1) : (c.kind === 'seg' ? 0 : c.t0), h.reversed); });
+    if (tans.every(t => Math.abs(t[0] * tans[0][1] - t[1] * tans[0][0]) < 1e-7)) n++;
+  });
+  return n;
+}
+
+/** Grey cube plus six segments through the cell centre (150,150), endpoints on the joints. */
+export const sixLinesThroughCentre = (): Geometry => withStrokes(greyCube(), [
+  seg('h', g(0, 0, [0, 1], [1, 2]), g(0, 0, [1, 1], [1, 2])),
+  seg('v', g(0, 0, [1, 2], [0, 1]), g(0, 0, [1, 2], [1, 1])),
+  seg('d', g(0, 0, [0, 1], [0, 1]), g(0, 0, [1, 1], [1, 1])),
+  seg('ad', g(0, 0, [1, 1], [0, 1]), g(0, 0, [0, 1], [1, 1])),
+  seg('s1', g(0, 0, [0, 1], [1, 4]), g(0, 0, [1, 1], [3, 4])),
+  seg('s2', g(0, 0, [1, 4], [0, 1]), g(0, 0, [3, 4], [1, 1])),
+]);
+
+/**
+ * Grey cube plus the periodic diagonal y = x and a circle centred (150,75) whose radius snap is the
+ * foot of the perpendicular (112.5,112.5): r = 75/√2, tangent to y = x there and nowhere else on
+ * the torus (the next diagonal translate is 150/√2 away, the joints are ≥ 22 mm away).
+ */
+export function circleTangentToDiagonal(): Geometry {
+  const geom = withStrokes(greyCube(), [
+    line('diag', g(0, 0, [0, 1], [0, 1]), g(0, 0, [1, 1], [1, 1])),
+    arc('c', g(0, 0, [1, 2], [1, 4]), g(0, 0, [3, 8], [3, 8])),
+  ]);
+  const { resolved } = resolveStrokes(geom);
+  const diag = resolved.find(r => r.stroke === 'diag')!.curves[0];
+  const circle = resolved.find(r => r.stroke === 'c')!.curves[0];
+  const hits = intersect(diag, circle, 1e-6 * 300);
+  if (hits.length !== 1 || Math.hypot(hits[0].pt[0] - 112.5, hits[0].pt[1] - 112.5) > 1e-9) throw new Error('circleTangentToDiagonal: expected one tangency at (112.5,112.5)');
+  return geom;
+}
