@@ -262,51 +262,96 @@ function cutParams(S: Resolved, ci: number, resolved: Resolved[], ctx: Ctx): num
   return ts;
 }
 
-/** Removes the span of open curve c containing t; returns what is left (0..2 curves). */
-function eraseOpen(c: Curve, ts: number[], t: number, tolMm: number): Curve[] {
-  const lo = startOf(c), hi = endOf(c);
-  const pt = paramTol(c, tolMm);
-  const cuts = [lo];
-  for (const x of ts.filter(x => x > lo + pt && x < hi - pt).sort((x, y) => x - y)) {
-    if (x - cuts[cuts.length - 1] > pt) cuts.push(x);
-  }
-  cuts.push(hi);
-  let i = 0;
-  while (i + 2 < cuts.length && cuts[i + 1] <= t) i++;
-  const out: Curve[] = [];
-  if (i > 0) out.push(subCurve(c, lo, cuts[i]));
-  if (i + 2 < cuts.length) out.push(subCurve(c, cuts[i + 1], hi));
-  return out;
+/** Point of a closed periodic line at cyclic parameter u ∈ [0, 2) (past 1 = beyond p + L). */
+function lineAt(c: Seg, u: number): Vec2 {
+  if (u <= 1) return pointAt(c, u);
+  return [c.b[0] + (u - 1) * (c.b[0] - c.a[0]), c.b[1] + (u - 1) * (c.b[1] - c.a[1])];
+}
+
+/** The part of c over [s, e]; for a closed curve e may run past its end (one period at most). */
+function spanCurve(c: Curve, s: number, e: number, closed: boolean): Curve {
+  if (closed && c.kind === 'seg') return { kind: 'seg', a: lineAt(c, s), b: lineAt(c, e) };
+  return subCurve(c, s, e);
 }
 
 /**
- * Removes the cyclic span of closed curve c containing t. Fewer than two distinct cuts leave a
- * single span, the whole loop. Otherwise the rest is one open curve, starting at the cut after
- * the removed span (so it never straddles the seam).
+ * The span of c (between consecutive cut parameters) containing t, as [s, e] in c's parameter
+ * space. Closed curves have cyclic spans (e may exceed the end); with fewer than two distinct
+ * cuts the span is the whole loop.
  */
-function eraseClosed(c: Curve, ts: number[], t: number, tolMm: number): Curve[] {
-  const P = c.kind === 'seg' ? 1 : TAU;
-  const base = startOf(c);
+function spanAt(c: Curve, ts: number[], t: number, closed: boolean, tolMm: number): [number, number] {
+  const lo = startOf(c), hi = endOf(c);
   const pt = paramTol(c, tolMm);
+  if (!closed) {
+    const cuts = [lo];
+    for (const x of ts.filter(x => x > lo + pt && x < hi - pt).sort((x, y) => x - y)) if (x - cuts[cuts.length - 1] > pt) cuts.push(x);
+    cuts.push(hi);
+    let i = 0;
+    while (i + 2 < cuts.length && cuts[i + 1] <= t) i++;
+    return [cuts[i], cuts[i + 1]];
+  }
+  const P = hi - lo;
   const norm = (x: number): number => {
-    let y = (x - base) % P;
+    let y = (x - lo) % P;
     if (y < 0) y += P;
     return y > P - pt ? 0 : y;
   };
   const xs: number[] = [];
   for (const x of ts.map(norm).sort((x, y) => x - y)) if (xs.length === 0 || x - xs[xs.length - 1] > pt) xs.push(x);
-  if (xs.length <= 1) return [];
+  if (xs.length <= 1) return [lo, hi];
   const x = norm(t);
-  let s: number, e: number;
   const i = xs.findIndex((v, k) => k + 1 < xs.length && v <= x && x < xs[k + 1]);
-  if (i < 0) { s = xs[0]; e = xs[xs.length - 1]; } // removed span wraps the seam
-  else { s = xs[i + 1]; e = xs[i] + P; }
-  if (c.kind === 'arc') return [{ kind: 'arc', c: [c.c[0], c.c[1]], r: c.r, t0: base + s, t1: base + e }];
-  const d = sub(c.b, c.a);
-  const at = (u: number): Vec2 => (u <= 1 ? pointAt(c, u) : [c.b[0] + (u - 1) * d[0], c.b[1] + (u - 1) * d[1]]);
-  return [{ kind: 'seg', a: at(s), b: at(e) }];
+  return i < 0 ? [lo + xs[xs.length - 1], lo + xs[0] + P] : [lo + xs[i], lo + xs[i + 1]];
 }
 
+/**
+ * c minus the parameter intervals `cut` (each [a, b] with a ≤ b). Open curves keep the gaps
+ * inside [start, end]. Closed curves treat intervals cyclically; each remaining gap becomes one
+ * open curve starting after a removed interval (so it never straddles the seam). Gaps no longer
+ * than tolMm are dropped.
+ */
+function subtract(c: Curve, cut: [number, number][], closed: boolean, tolMm: number): Curve[] {
+  const lo = startOf(c), hi = endOf(c);
+  const pt = paramTol(c, tolMm);
+  const P = hi - lo;
+  let iv: [number, number][] = [];
+  if (!closed) {
+    for (const [a, b] of cut) { const x = Math.max(a, lo), y = Math.min(b, hi); if (y > x) iv.push([x, y]); }
+  } else {
+    for (const [a, b] of cut) {
+      if (b - a >= P - pt) return [];
+      let x = (a - lo) % P;
+      if (x < 0) x += P;
+      const y = x + (b - a);
+      if (y <= P) iv.push([lo + x, lo + y]);
+      else iv.push([lo + x, hi], [lo, lo + y - P]);
+    }
+  }
+  iv.sort((u, v) => u[0] - v[0]);
+  const merged: [number, number][] = [];
+  for (const [a, b] of iv) {
+    const last = merged[merged.length - 1];
+    if (last && a <= last[1] + pt) last[1] = Math.max(last[1], b);
+    else merged.push([a, b]);
+  }
+  iv = merged;
+  const gaps: [number, number][] = [];
+  if (!closed) {
+    let from = lo;
+    for (const [a, b] of iv) { gaps.push([from, a]); from = b; }
+    gaps.push([from, hi]);
+  } else {
+    if (iv.length === 0) return [c];
+    for (let k = 0; k < iv.length; k++) gaps.push([iv[k][1], k + 1 < iv.length ? iv[k + 1][0] : iv[0][0] + P]);
+  }
+  return gaps.filter(([a, b]) => b - a > pt).map(([a, b]) => spanCurve(c, a, b, closed));
+}
+
+/**
+ * Applies the erasures in order. The span picked on S is removed together with every part of S,
+ * in any translate, that overlaps a translate of it, so the edge disappears on the torus even when
+ * S overlaps its own translates.
+ */
 function applyErasures(g: Geometry, ctx: Ctx, resolved: Resolved[], notices: string[]): void {
   const byId = new Map(resolved.map(r => [r.stroke, r]));
   const reach = ERASE_REACH * ctx.minCellMm;
@@ -316,21 +361,29 @@ function applyErasures(g: Geometry, ctx: Ctx, resolved: Resolved[], notices: str
     if (!S) { notices.push(miss); return; }
     const target = fromLattice(ctx.s, er.near);
     const tbox = pad([target, target], reach);
-    // Ties within tolMm (a stroke overlapping its own translate) go to the copy nearest the drawn one.
-    let ci = -1, bestT = 0, bestD = Infinity, bestK = Infinity;
+    let ci = -1, bestT = 0, bestD = Infinity;
     for (let i = 0; i < S.curves.length; i++) {
       const c = S.curves[i];
       for (const [m, n] of translatesNear(bbox(c), tbox, ctx)) {
         const cp = closestParam(translate(c, shiftOf(ctx, m, n)), target);
-        const kk = m * m + n * n;
-        if (cp.dist < bestD - ctx.tolMm || (cp.dist <= bestD + ctx.tolMm && kk < bestK)) { ci = i; bestT = cp.t; bestD = cp.dist; bestK = kk; }
+        if (cp.dist < bestD) { ci = i; bestT = cp.t; bestD = cp.dist; }
       }
     }
     if (ci < 0 || !(bestD <= reach)) { notices.push(miss); return; }
     const c = S.curves[ci];
-    const ts = cutParams(S, ci, resolved, ctx);
-    const rest = S.closed ? eraseClosed(c, ts, bestT, ctx.tolMm) : eraseOpen(c, ts, bestT, ctx.tolMm);
-    S.curves.splice(ci, 1, ...rest);
+    const [s, e] = spanAt(c, cutParams(S, ci, resolved, ctx), bestT, S.closed, ctx.tolMm);
+    const removed = spanCurve(c, s, e, S.closed);
+    const next: Curve[] = [];
+    S.curves.forEach((cj, j) => {
+      const cut: [number, number][] = j === ci ? [[s, e]] : [];
+      for (const [m, n] of translatesNear(bbox(removed), pad(bbox(cj), BOX_PAD * ctx.tolMm), ctx)) {
+        for (const ov of overlap(cj, translate(removed, shiftOf(ctx, m, n)), ctx.tolMm)) {
+          cut.push([Math.min(ov.p[0], ov.p[1]), Math.max(ov.p[0], ov.p[1])]);
+        }
+      }
+      next.push(...(cut.length === 0 ? [cj] : subtract(cj, cut, S.closed, ctx.tolMm)));
+    });
+    S.curves = next;
     S.closed = false;
   });
 }

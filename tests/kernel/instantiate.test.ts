@@ -145,7 +145,7 @@ describe('erasures', () => {
     expect(c.curves[0]).toMatchObject({ kind: 'arc', t0: expect.closeTo(Math.PI / 2, 9), t1: expect.closeTo(2 * Math.PI, 9) });
     expect(total(r.pieces.filter(p => p.stroke === 'c'))).toBeCloseTo(0.75 * 2 * Math.PI * 150, 6);
   });
-  test('cuts come from the stroke\'s own translates (900 mm seg on a 300 mm period)', () => {
+  test('erasing a span of a self-overlapping stroke removes the edge on the torus (900 mm seg, 300 mm period)', () => {
     const geom = {
       ...withStrokes(greyCube(), [seg('s', g(0,0,[0,1],[1,2]), g(3,0,[0,1],[1,2]))]),
       erasures: [
@@ -157,17 +157,45 @@ describe('erasures', () => {
     const r = instantiate(geom);
     expect(r.notices).toEqual([]);
     expect(r.resolved.find(k => k.stroke === 'sk.v.0.0')!.curves).toEqual([]);
+    expect(r.resolved.find(k => k.stroke === 's')!.curves).toEqual([]);
+    expect(r.pieces.filter(p => p.stroke === 's')).toEqual([]);
+  });
+  test('partial self-overlap: erasing [0, 150] of a 450 mm seg also removes [300, 450]', () => {
+    // Cuts at x = 0, 300 (v) and 150, 300 (own-translate overlap ends) → spans [0,150], [150,300], [300,450].
+    const geom = { ...withStrokes(greyCube(), [seg('s', g(0,0,[0,1],[1,2]), g(1,0,[1,2],[1,2]))]), erasures: [{ stroke: 's', near: [0.25, 0.5] as Vec2 }] };
+    const r = instantiate(geom);
+    expect(r.notices).toEqual([]);
     const s = r.resolved.find(k => k.stroke === 's')!;
-    expect(s.curves.map(length)).toEqual([expect.closeTo(300, 9), expect.closeTo(300, 9)]);
+    expect(s.curves).toHaveLength(1);
+    const [a, b] = ends(s.curves[0]);
+    expect(a[0]).toBeCloseTo(150, 9); expect(b[0]).toBeCloseTo(300, 9);
+    expect(total(r.pieces.filter(p => p.stroke === 's'))).toBeCloseTo(150, 6);
+  });
+  test('a closed periodic line overlapping a skeleton line: erasing one span leaves the rest', () => {
+    // l lies on y = 0 (on top of sk.h); cuts by v at x = 0 (seam) and m at x = 150.
+    const geom = {
+      ...withStrokes(greyCube(), [line('l', g(0,0,[0,1],[0,1]), g(0,0,[1,1],[0,1])), seg('m', g(0,0,[1,2],[0,1]), g(0,0,[1,2],[1,1]))]),
+      erasures: [{ stroke: 'l', near: [0.75, 0] as Vec2 }],
+    };
+    const l = resolveStrokes(geom).resolved.find(k => k.stroke === 'l')!;
+    expect(l.closed).toBe(false);
+    expect(l.curves.map(length)).toEqual([expect.closeTo(150, 9)]);
   });
   test('erasure on an unknown stroke → notice', () => {
     expect(instantiate({ ...greyCube(), erasures: [{ stroke: 'nope', near: [0, 0] }] }).notices).toEqual(['erasure 0: no edge near [0, 0] on nope']);
   });
-  test('erasure of a middle span splits an open segment in two', () => {
+  test('erasing a span of a 600 mm seg on a 300 mm period removes the whole torus edge', () => {
     const geom = { ...withStrokes(greyCube(), [seg('s', g(0,0,[0,1],[1,2]), g(2,0,[0,1],[1,2]))]), erasures: [{ stroke: 's', near: [0.5, 0.5] as Vec2 }] };
+    expect(resolveStrokes(geom).resolved.find(k => k.stroke === 's')!.curves).toEqual([]);
+  });
+  test('erasure of a middle span splits a non-overlapping open segment in two', () => {
+    // s: x 75 → 375 at y = 150; cut by m (x = 150) and v (x = 300) → remove [150, 300].
+    const geom = {
+      ...withStrokes(greyCube(), [seg('s', g(0,0,[1,4],[1,2]), g(1,0,[1,4],[1,2])), seg('m', g(0,0,[1,2],[0,1]), g(0,0,[1,2],[1,1]))]),
+      erasures: [{ stroke: 's', near: [0.75, 0.5] as Vec2 }],
+    };
     const s = resolveStrokes(geom).resolved.find(k => k.stroke === 's')!;
-    // cuts at x = 0, 300, 600 (v and own translate overlap ends) → removing [0, 300] leaves [300, 600]
-    expect(s.curves.map(length)).toEqual([expect.closeTo(300, 9)]);
+    expect(s.curves.map(length)).toEqual([expect.closeTo(75, 9), expect.closeTo(75, 9)]);
   });
 });
 
