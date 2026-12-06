@@ -228,3 +228,68 @@ test('tangency at any angle is exactly one hit (RF5 sweep)', () => {
     expect(intersect(C(c, r), C([c[0]+25*u[0], c[1]+25*u[1]], 50), tol)).toHaveLength(1);
   }
 });
+
+// ---- full circles: arbitrary t0, seamless split and overlap ----
+let seed = 20261206;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const t0Sweep = Array.from({ length: 50 }, () => (rnd() - 0.5) * 4 * PI);
+const circAt = (t0: number) => A([12.5, -7.25], 60, t0, t0 + 2 * PI);
+
+test('full circle with any t0: closes exactly, exact area and bbox, seam hit once at t0', () => {
+  for (const t0 of t0Sweep) {
+    const c = circAt(t0);
+    expect(pointAt(c, c.t1)).toEqual(pointAt(c, c.t0));
+    expect(greenArea(c, false)).toBeCloseTo(PI * 3600, 9);
+    const ring = flatten(c, 0.01);
+    expect(ring[ring.length - 1]).toEqual(ring[0]);
+    expect(bbox(c)).toEqual([[12.5 - 60, -7.25 - 60], [12.5 + 60, -7.25 + 60]]);
+    const s0 = pointAt(c, t0), dir: Vec2 = [s0[0] - 12.5, s0[1] + 7.25];
+    const hits = intersect(S([12.5, -7.25], [12.5 + 2 * dir[0], -7.25 + 2 * dir[1]]), c, 1e-6);
+    expect(hits).toHaveLength(1);
+    expect(hits[0].tq).toBe(t0);
+  }
+});
+test('split of a full circle: k cuts → k pieces, wrap piece, bit-identical joints', () => {
+  for (const t0 of t0Sweep) {
+    const c = circAt(t0);
+    const one = split(c, [t0 + 1]) as Arc[];
+    expect(one).toHaveLength(1);
+    expect(one[0].t0).toBe(t0 + 1);
+    expect(one[0].t1 - one[0].t0).toBeCloseTo(2 * PI, 12);
+    expect(pointAt(one[0], one[0].t1)).toEqual(pointAt(one[0], one[0].t0));
+    expect(greenArea(one[0], false)).toBeCloseTo(PI * 3600, 9);
+    for (const cuts of [[t0 + 1, t0 + 4], [t0 + 0.5, t0 + 2 - 2 * PI, t0 + 5]]) {   // second set has a cut given outside the window
+      const parts = split(c, cuts) as Arc[];
+      expect(parts).toHaveLength(cuts.length);
+      for (let i = 0; i < parts.length; i++) {
+        const nx = parts[(i + 1) % parts.length];
+        expect(pointAt(parts[i], parts[i].t1)).toEqual(pointAt(nx, nx.t0));
+        expect(parts[i].t1).toBeGreaterThan(parts[i].t0);
+      }
+      const last = parts[parts.length - 1];
+      expect(last.t1 - parts[0].t0).toBeCloseTo(2 * PI, 12);
+      expect(parts[0].t0).toBeCloseTo(t0 + cuts.map(t => ((t - t0) % (2*PI) + 2*PI) % (2*PI)).sort((x, y) => x - y)[0], 12);
+      expect(parts.reduce((s, k) => s + greenArea(k, false), 0)).toBeCloseTo(PI * 3600, 9);
+    }
+  }
+});
+test('coincident full circles with different t0 overlap as one 2π interval each', () => {
+  for (const [a, b] of [[0, 1], [1, 0], [-3, 5.5], [2, 2 + 1e-13]]) {
+    const o = overlap(circAt(a), circAt(b), 1e-6);
+    expect(o).toHaveLength(1);
+    expect(o[0].p[1] - o[0].p[0]).toBeCloseTo(2 * PI, 12);
+    expect(o[0].q[1] - o[0].q[0]).toBeCloseTo(2 * PI, 12);
+    expect(o[0].q[0]).toBeGreaterThanOrEqual(b); expect(o[0].q[0]).toBeLessThan(b + 2 * PI);
+    expect(intersect(circAt(a), circAt(b), 1e-6)).toEqual([]);
+  }
+});
+test('full circle vs arc across its seam: one interval, running past t1', () => {
+  const c = C([0,0],100), arc = A([0,0],100,-0.5,0.5);
+  const o = overlap(c, arc, 1e-6);
+  expect(o).toHaveLength(1);
+  expectIntervals([o[0].p, o[0].q], [[2*PI - 0.5, 2*PI + 0.5], [-0.5, 0.5]]);
+  const r = overlap(arc, c, 1e-6);
+  expect(r).toHaveLength(1);
+  expectIntervals([r[0].p, r[0].q], [[-0.5, 0.5], [2*PI - 0.5, 2*PI + 0.5]]);
+  expect(intersect(c, arc, 1e-6)).toEqual([]);
+});

@@ -6,9 +6,20 @@
 // - Every tolerance derives from the `tolMm` argument. A distance tolerance is converted to
 //   parameter space as tolMm / length (seg) or tolMm / r (arc), and a hit within that slack of a
 //   curve end is clamped to the exact end parameter.
-// - A full circle (t1 − t0 = 2π) has no real endpoints: its seam at t0 ≡ t1 is never treated as an
-//   endpoint for endpoint-proximity checks, hits near the seam are reported at t0, and
-//   pointAt(t1) returns exactly pointAt(t0) so rings close exactly.
+// - Full circles. An arc is full when t1 − t0 ≥ 2π·(1 − 1e-12) (a dimensionless test: t0 + 2π
+//   does not always round back to a span of exactly 2π). A full circle has no real endpoints:
+//   - its seam t0 ≡ t1 is never an endpoint for endpoint-proximity checks, and hits near the seam
+//     are reported at t0;
+//   - its end point is always computed from t0, so pointAt(t1) === pointAt(t0) bit for bit, rings
+//     close exactly and greenArea is exactly the disk term ½r²·2π;
+//   - split(full, ts) with k distinct cut angles (wrapped into the window) gives k pieces, the
+//     last wrapping as [t_k, t_1 + 2π]; with k = 1 it returns one full arc re-based to [t, t + 2π]
+//     (a loop with one vertex at its t0);
+//   - an overlap interval on a full circle may run past t1 (start in [t0, t1), end ≤ start + 2π),
+//     so overlaps involving a full circle never break at its seam.
+// - pointAt evaluates cos/sin at the angle reduced exactly (fmod) into [0, 2π), so angles that
+//   differ by an exact multiple of the float 2π give bit-identical points. split uses this to make
+//   the wrap piece's end bit-identical to the first piece's start.
 // - Curves shorter than tolMm (or arcs with r ≤ tolMm) are point-like: they only produce hits
 //   when their start point is within tolMm of the other curve, and never overlap.
 
@@ -38,7 +49,34 @@ const modTau = (x: number): number => {
   return m < 0 ? m + TAU : m;
 };
 
-const isFull = (a: Arc): boolean => a.t1 - a.t0 >= TAU;
+/** Full-circle test, relative so it is robust to t0 + 2π rounding (see header). */
+const FULL_REL = 1e-12;
+const isFull = (a: Arc): boolean => a.t1 - a.t0 >= TAU * (1 - FULL_REL);
+
+/**
+ * Deterministic reduction into [0, 2π] used by pointAt. `t % TAU` is exact (fmod). For two angles
+ * u, v = u + k·TAU (exactly, in real arithmetic) the remainders are equal when u and v have the
+ * same sign; otherwise the positive one is exactly the negative one + TAU, which is then a
+ * representable double, so `m + TAU` reproduces it bit for bit. −0 becomes +0.
+ */
+const canonicalAngle = (t: number): number => {
+  const m = t % TAU;
+  return m < 0 ? m + TAU : m + 0;
+};
+
+/**
+ * Returns [u', v] with u' ≈ u (within a few ulps) and v = u' + TAU exactly in real arithmetic,
+ * so canonicalAngle(u') === canonicalAngle(v). Checked with an error-free TwoSum.
+ */
+function exactWrap(u: number): [number, number] {
+  for (let i = 0; i < 16; i++) {
+    const v = u + TAU;
+    const bv = v - u;
+    if (u - (v - bv) + (TAU - bv) === 0) return [u, v];
+    u = v - TAU;
+  }
+  return [u, u + TAU];
+}
 
 function checkTol(tolMm: number): void {
   if (!(tolMm > 0) || !Number.isFinite(tolMm)) throw new RangeError(`tolMm must be positive and finite, got ${tolMm}`);
@@ -53,7 +91,7 @@ export function pointAt(c: Curve, t: number): Vec2 {
     if (t === 1) return [c.b[0], c.b[1]];
     return [c.a[0] + t * (c.b[0] - c.a[0]), c.a[1] + t * (c.b[1] - c.a[1])];
   }
-  const ang = t === c.t1 && isFull(c) ? c.t0 : t; // a full circle closes exactly
+  const ang = canonicalAngle(t === c.t1 && isFull(c) ? c.t0 : t); // a full circle closes exactly
   return [c.c[0] + c.r * Math.cos(ang), c.c[1] + c.r * Math.sin(ang)];
 }
 
@@ -88,6 +126,7 @@ export function bbox(c: Curve): [Vec2, Vec2] {
   const p1 = pointAt(c, c.kind === 'seg' ? 1 : c.t1);
   let lo: Vec2 = [Math.min(p0[0], p1[0]), Math.min(p0[1], p1[1])];
   let hi: Vec2 = [Math.max(p0[0], p1[0]), Math.max(p0[1], p1[1])];
+  if (c.kind === 'arc' && isFull(c)) return [[c.c[0] - c.r, c.c[1] - c.r], [c.c[0] + c.r, c.c[1] + c.r]];
   if (c.kind === 'arc') {
     const q = Math.PI / 2;
     const kEnd = Math.floor(c.t1 / q);
@@ -115,6 +154,7 @@ export function closestParam(c: Curve, p: Vec2): { t: number; dist: number } {
   if (rho === 0) return { t: c.t0, dist: c.r };
   const x = modTau(Math.atan2(v[1], v[0]) - c.t0);
   if (x <= c.t1 - c.t0) return { t: c.t0 + x, dist: Math.abs(rho - c.r) };
+  if (isFull(c)) return { t: c.t0, dist: Math.abs(rho - c.r) }; // x within ~1e-12 of 2π: the seam
   const d0 = dist(p, pointAt(c, c.t0));
   const d1 = dist(p, pointAt(c, c.t1));
   return d0 <= d1 ? { t: c.t0, dist: d0 } : { t: c.t1, dist: d1 };
@@ -122,9 +162,14 @@ export function closestParam(c: Curve, p: Vec2): { t: number; dist: number } {
 
 /**
  * Splits c at the given parameters (in c's own space). Parameters at or beyond the ends and exact
- * duplicates are ignored. Pieces are returned in parameter order and share exact endpoints.
+ * duplicates are ignored. Pieces are returned in parameter order and share bit-identical endpoints.
+ *
+ * A full circle has no ends: every parameter is wrapped into [t0, t0 + 2π) and counts as a cut.
+ * k distinct cuts give k pieces, the last wrapping as [t_k, t_1 + 2π]; k = 1 gives one full arc
+ * re-based to [t_1, t_1 + 2π].
  */
 export function split(c: Curve, ts: number[]): Curve[] {
+  if (c.kind === 'arc' && isFull(c)) return splitFull(c, ts);
   const lo = c.kind === 'seg' ? 0 : c.t0;
   const hi = c.kind === 'seg' ? 1 : c.t1;
   const inner = ts.filter(t => t > lo && t < hi).sort((x, y) => x - y).filter((t, i, s) => i === 0 || t !== s[i - 1]);
@@ -137,6 +182,25 @@ export function split(c: Curve, ts: number[]): Curve[] {
   } else {
     for (let i = 0; i + 1 < cuts.length; i++) out.push({ kind: 'arc', c: [c.c[0], c.c[1]], r: c.r, t0: cuts[i], t1: cuts[i + 1] });
   }
+  return out;
+}
+
+function splitFull(c: Arc, ts: number[]): Curve[] {
+  const xs = ts
+    .filter(Number.isFinite)
+    .map(t => { const x = modTau(t - c.t0); return x >= TAU ? 0 : x; })
+    .sort((x, y) => x - y)
+    .filter((x, i, s) => i === 0 || x !== s[i - 1]);
+  if (xs.length === 0) return [c];
+  const cuts = xs.map(x => (x === 0 ? c.t0 : c.t0 + x));
+  const arc = (t0: number, t1: number): Arc => ({ kind: 'arc', c: [c.c[0], c.c[1]], r: c.r, t0, t1 });
+  if (cuts.length === 1) return [arc(cuts[0], cuts[0] + TAU)];
+  // The wrap piece ends at first + 2π exactly, so pointAt gives the first piece's start bit for bit.
+  const [first, wrapEnd] = exactWrap(cuts[0]);
+  cuts[0] = first;
+  const out: Curve[] = [];
+  for (let i = 0; i + 1 < cuts.length; i++) if (cuts[i] < cuts[i + 1]) out.push(arc(cuts[i], cuts[i + 1]));
+  out.push(arc(cuts[cuts.length - 1], wrapEnd));
   return out;
 }
 
@@ -169,8 +233,8 @@ export function greenArea(c: Curve, reversed: boolean): number {
   if (c.kind === 'seg') {
     v = 0.5 * cross(c.a, c.b);
   } else {
-    const p0 = pointAt(c, c.t0), p1 = pointAt(c, c.t1);
-    const dth = c.t1 - c.t0;
+    const p0 = pointAt(c, c.t0), p1 = pointAt(c, c.t1); // identical for a full circle
+    const dth = isFull(c) ? TAU : c.t1 - c.t0;
     v = 0.5 * cross(p0, p1) + 0.5 * c.r * c.r * (dth - Math.sin(dth));
   }
   return reversed ? -v : v;
@@ -201,6 +265,7 @@ function snapSeg(t: number, s: number): number | null {
 function snapArc(a: Arc, phi: number, s: number): number | null {
   const span = a.t1 - a.t0;
   const x = modTau(phi - a.t0);
+  if (isFull(a)) return x <= s || TAU - x <= s || x > span ? a.t0 : a.t0 + x;
   let t: number;
   if (x <= span) {
     t = a.t0 + x;
@@ -210,7 +275,6 @@ function snapArc(a: Arc, phi: number, s: number): number | null {
     return dStart <= dEnd ? a.t0 : a.t1;
   }
   const d0 = t - a.t0, d1 = a.t1 - t;
-  if (isFull(a)) return d0 <= s || d1 <= s ? a.t0 : t;
   if (d0 <= s && d1 <= s) return d0 <= d1 ? a.t0 : a.t1;
   return d0 <= s ? a.t0 : d1 <= s ? a.t1 : t;
 }
@@ -320,12 +384,31 @@ function segCarrier(p: Seg, q: Seg, tolMm: number): Carrier | null {
  * Co-circular within tolMm (|c1 − c2| + |r1 − r2| ≤ tolMm, so every point of one circle is within
  * tolMm of the other). The common angular set of two windows on one circle has at most two
  * components; each is an overlap (arc length > tolMm) or a touch. Touches adjacent (within slack)
- * to an overlap are its endpoints and are dropped. Returns null when not co-circular.
+ * to an overlap are its endpoints and are dropped. When either arc is a full circle the common set
+ * is one interval (see overlap()). Returns null when not co-circular.
  */
 function arcCarrier(p: Arc, q: Arc, tolMm: number): Carrier | null {
   if (dist(p.c, q.c) + Math.abs(p.r - q.r) > tolMm) return null;
   const s = tolMm / p.r, sq = tolMm / q.r;
   const Lp = p.t1 - p.t0, Lq = q.t1 - q.t0;
+  if (isFull(p) || isFull(q)) {
+    // The common set is the whole circle or the non-full arc's whole window: one interval, never
+    // broken at a full circle's seam. On a full circle it starts in [t0, t1) and may end past t1.
+    const startOn = (full: Arc, slack: number, phi: number) => {
+      const x = modTau(phi - full.t0);
+      return x <= slack || TAU - x <= slack ? full.t0 : full.t0 + x;
+    };
+    if (isFull(p) && isFull(q)) {
+      const qs = startOn(q, sq, p.t0);
+      return { overlaps: [{ p: [p.t0, p.t1], q: [qs, qs === q.t0 ? q.t1 : qs + TAU] }], touches: [] };
+    }
+    if (isFull(q)) {
+      const qs = startOn(q, sq, p.t0);
+      return { overlaps: [{ p: [p.t0, p.t1], q: [qs, qs + Lp] }], touches: [] };
+    }
+    const ps = startOn(p, s, q.t0);
+    return { overlaps: [{ p: [ps, ps + Lq], q: [q.t0, q.t1] }], touches: [] };
+  }
   const q0 = modTau(q.t0 - p.t0); // q's start relative to p.t0
   // Components in p-relative angle α ∈ [0, Lp]; q param = q.t0 + α − shift.
   const comps: { lo: number; hi: number; shift: number }[] = [];
@@ -337,7 +420,6 @@ function arcCarrier(p: Arc, q: Arc, tolMm: number): Carrier | null {
   const toP = (alpha: number) => snapParam(p, p.t0 + alpha, s) ?? p.t0 + alpha;
   const toQ = (alpha: number, shift: number) => {
     const t = q.t0 + (alpha - shift);
-    // snapArc would wrap a full circle's t1 to t0; keep intervals monotone instead.
     if (Math.abs(t - q.t0) <= sq) return q.t0;
     if (Math.abs(t - q.t1) <= sq) return q.t1;
     return t;
@@ -488,6 +570,8 @@ export function intersect(p: Curve, q: Curve, tolMm: number): Hit[] {
  * Overlap intervals of collinear segments or co-circular arcs (0..2 intervals, sorted by p),
  * each in the curve's own parameter space. Intervals of length ≤ tolMm are touches and are
  * reported by `intersect` instead. For anti-parallel segments the q interval is [hi, lo].
+ * With a full circle on either side the result is a single interval that is not broken at the
+ * seam: on a full circle it starts in [t0, t1) and may end past t1 (end ≤ start + 2π).
  */
 export function overlap(p: Curve, q: Curve, tolMm: number): OverlapInterval[] {
   checkTol(tolMm);
