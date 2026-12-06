@@ -1,0 +1,504 @@
+// Stroke resolution, erasures and periodic clipping.
+//
+// A recipe (skeleton + user strokes + erasures) becomes the curves of one period (`Resolved`),
+// then every periodic translate of those curves is clipped to the fundamental parallelogram
+// F = O + [0,1]·A + [0,1]·B (`Piece`s; Task 5 arranges them, Task 6 glues F's sides).
+//
+// Conventions
+// - Closed strokes have exactly one curve. A periodic line is the segment p → p + L, where L is
+//   the smallest period vector along its direction; its parameter space [0,1] is cyclic (0 ≡ 1)
+//   and p is a representation seam, never a vertex. A full circle is the arc [0, 2π] (see the
+//   full-circle conventions in curves.ts).
+// - Wherever two curves may meet (x-snaps, erasure cuts, erasure picking, domain validation,
+//   clipping), the translates to test come from `translatesNear` on bounding boxes, so strokes
+//   longer than the period behave like any other.
+// - Every tolerance derives from tolMm = 1e-6·min(|a|, |b|).
+
+import { bbox, closestParam, intersect, length, overlap, pointAt, split, translate, type Arc, type Curve, type Seg } from './curves';
+import { GeometryError } from './errors';
+import { fromLattice, latticeBasis, periodVectors, validateSkeleton } from './lattice';
+import { ratAdd, ratSub } from './rational';
+import { skeletonStrokes } from './skeleton';
+import { resolveGridSnap } from './snaps';
+import type { Geometry, Rat, Skeleton, SnapRef, Stroke, Vec2 } from './types';
+
+export interface Domain { O: Vec2; A: Vec2; B: Vec2; tolMm: number; flatMm: number; minCellMm: number }
+/** Geometry of one period, after erasures. `closed` = one curve that is a whole closed loop on the torus. */
+export interface Resolved { stroke: string; strokeIndex: number; guide: boolean; curves: Curve[]; closed: boolean }
+/** A curve clipped to F; closedLoop = a whole closed curve lying strictly inside F. */
+export interface Piece { curve: Curve; stroke: string; strokeIndex: number; closedLoop: boolean }
+
+const TAU = 2 * Math.PI;
+const TOL_REL = 1e-6; // tolMm = TOL_REL·min(|a|,|b|)
+const FLAT_REL = 1e-4; // flatMm = FLAT_REL·min(|a|,|b|)
+const O_FRAC: Vec2 = [0.38196601125, 0.27639320225]; // first offset of F, in fractions of a, b
+const O_STEP: Vec2 = [0.0137, 0.0071]; // retry step of the offset, in fractions of a, b
+const O_RETRIES = 8;
+const SIDE_CLEAR = 10; // × tolMm: features closer than this to an F side reject the offset
+const ERASE_REACH = 0.25; // × minCellMm: farthest an erasure may be from its stroke
+const BOX_PAD = 2; // × tolMm: slack on target boxes so touching bboxes are not missed
+const FULL_REL = 1e-12; // same full-circle test as curves.ts
+
+type Box = [Vec2, Vec2];
+type GSnap = Extract<SnapRef, { k: 'g' }>;
+interface Ctx { s: Skeleton; repeat: [number, number]; a: Vec2; b: Vec2; A: Vec2; B: Vec2; tolMm: number; minCellMm: number }
+
+// ---------------------------------------------------------------------------------------------
+// Small helpers
+
+const add = (p: Vec2, q: Vec2): Vec2 => [p[0] + q[0], p[1] + q[1]];
+const sub = (p: Vec2, q: Vec2): Vec2 => [p[0] - q[0], p[1] - q[1]];
+const cross = (p: Vec2, q: Vec2): number => p[0] * q[1] - p[1] * q[0];
+const dist = (p: Vec2, q: Vec2): number => Math.hypot(p[0] - q[0], p[1] - q[1]);
+const pad = (bx: Box, d: number): Box => [[bx[0][0] - d, bx[0][1] - d], [bx[1][0] + d, bx[1][1] + d]];
+const shiftOf = (d: { A: Vec2; B: Vec2 }, m: number, n: number): Vec2 => [m * d.A[0] + n * d.B[0], m * d.A[1] + n * d.B[1]];
+const modTau = (x: number): number => { const m = x % TAU; return m < 0 ? m + TAU : m; };
+const isFullArc = (c: Curve): boolean => c.kind === 'arc' && c.t1 - c.t0 >= TAU * (1 - FULL_REL);
+const startOf = (c: Curve): number => (c.kind === 'seg' ? 0 : c.t0);
+const endOf = (c: Curve): number => (c.kind === 'seg' ? 1 : c.t1);
+/** tolMm in c's parameter space. */
+const paramTol = (c: Curve, tolMm: number): number => tolMm / (c.kind === 'seg' ? length(c) : c.r);
+
+function gcd(x: number, y: number): number {
+  x = Math.abs(x); y = Math.abs(y);
+  while (y !== 0) [x, y] = [y, x % y];
+  return x;
+}
+const lcm = (x: number, y: number): number => (x / gcd(x, y)) * y;
+
+function context(g: Geometry): Ctx {
+  validateSkeleton(g.skeleton, g.repeat);
+  const { a, b } = latticeBasis(g.skeleton);
+  const { A, B } = periodVectors(g.skeleton, g.repeat);
+  const minCellMm = Math.min(Math.hypot(a[0], a[1]), Math.hypot(b[0], b[1]));
+  return { s: g.skeleton, repeat: g.repeat, a, b, A, B, tolMm: TOL_REL * minCellMm, minCellMm };
+}
+
+/** Sub-curve of c over [s, e] in c's own parameter space (exact end points where s, e are ends). */
+function subCurve(c: Curve, s: number, e: number): Curve {
+  if (c.kind === 'seg') return { kind: 'seg', a: pointAt(c, s), b: pointAt(c, e) };
+  return { kind: 'arc', c: [c.c[0], c.c[1]], r: c.r, t0: s, t1: e };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Translates
+
+/**
+ * All (m, n) whose translate curveBox + m·A + n·B overlaps targetBox (inclusive). The translation
+ * must lie in the Minkowski box [target.lo − curve.hi, target.hi − curve.lo]; candidates come from
+ * that box's corners in (A, B) coordinates and are then tested exactly.
+ */
+export function translatesNear(curveBox: [Vec2, Vec2], targetBox: [Vec2, Vec2], d: { A: Vec2; B: Vec2 }): [number, number][] {
+  const lo: Vec2 = [targetBox[0][0] - curveBox[1][0], targetBox[0][1] - curveBox[1][1]];
+  const hi: Vec2 = [targetBox[1][0] - curveBox[0][0], targetBox[1][1] - curveBox[0][1]];
+  const det = cross(d.A, d.B);
+  if (det === 0 || !Number.isFinite(det) || ![...lo, ...hi].every(Number.isFinite) || lo[0] > hi[0] || lo[1] > hi[1]) return [];
+  let mLo = Infinity, mHi = -Infinity, nLo = Infinity, nHi = -Infinity;
+  for (const v of [lo, hi, [lo[0], hi[1]], [hi[0], lo[1]]] as Vec2[]) {
+    const m = cross(v, d.B) / det, n = cross(d.A, v) / det;
+    mLo = Math.min(mLo, m); mHi = Math.max(mHi, m);
+    nLo = Math.min(nLo, n); nHi = Math.max(nHi, n);
+  }
+  const out: [number, number][] = [];
+  for (let m = Math.floor(mLo); m <= Math.ceil(mHi); m++) {
+    for (let n = Math.floor(nLo); n <= Math.ceil(nHi); n++) {
+      const t = shiftOf(d, m, n);
+      if (t[0] >= lo[0] && t[0] <= hi[0] && t[1] >= lo[1] && t[1] <= hi[1]) out.push([m, n]);
+    }
+  }
+  return out;
+}
+
+/**
+ * Every point where curve set P meets curve set Q, over Q's translates: isolated hits plus overlap
+ * interval endpoints. `same` excludes each curve's identity translate against itself, and for a
+ * closed periodic line also its own continuation (translates along its direction), whose touches
+ * are only the representation seam.
+ */
+function meetPoints(P: Curve[], Q: Curve[], ctx: Ctx, same: false | { closedLine: boolean }): Vec2[] {
+  const pts: Vec2[] = [];
+  const det = Math.abs(cross(ctx.A, ctx.B));
+  P.forEach((p, i) => {
+    const box = pad(bbox(p), BOX_PAD * ctx.tolMm);
+    Q.forEach((q, j) => {
+      const self = same !== false && i === j;
+      for (const [m, n] of translatesNear(bbox(q), box, ctx)) {
+        if (self && m === 0 && n === 0) continue;
+        const v = shiftOf(ctx, m, n);
+        if (self && same.closedLine && p.kind === 'seg' && Math.abs(cross(v, sub(p.b, p.a))) < 0.5 * det) continue;
+        const qT = translate(q, v);
+        for (const h of intersect(p, qT, ctx.tolMm)) pts.push(h.pt);
+        for (const ov of overlap(p, qT, ctx.tolMm)) pts.push(pointAt(p, ov.p[0]), pointAt(p, ov.p[1]));
+      }
+    });
+  });
+  return pts;
+}
+
+/** p shifted by the period vector that brings it nearest to target. */
+function nearestCopy(p: Vec2, target: Vec2, ctx: Ctx): Vec2 {
+  const w = sub(target, p);
+  const det = cross(ctx.A, ctx.B);
+  const m0 = Math.round(cross(w, ctx.B) / det), n0 = Math.round(cross(ctx.A, w) / det);
+  let best: Vec2 = p, bestD = Infinity;
+  for (let m = m0 - 2; m <= m0 + 2; m++) {
+    for (let n = n0 - 2; n <= n0 + 2; n++) {
+      const q = add(p, shiftOf(ctx, m, n));
+      const d = dist(q, target);
+      if (d < bestD) { best = q; bestD = d; }
+    }
+  }
+  return best;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Stroke resolution
+
+type Outcome = { curves: Curve[]; closed: boolean } | { notice: string };
+
+function snapPoint(ref: SnapRef, ctx: Ctx, done: Map<string, Resolved>): Vec2 | null {
+  if (ref.k === 'g') return resolveGridSnap(ctx.s, ref);
+  const ra = done.get(ref.a), rb = done.get(ref.b);
+  if (!ra || !rb) return null;
+  const pts = meetPoints(ra.curves, rb.curves, ctx, ra === rb ? { closedLine: ra.closed && ra.curves[0]?.kind === 'seg' } : false);
+  const target = fromLattice(ctx.s, ref.near);
+  let best: Vec2 | null = null, bestD = Infinity;
+  for (const p of pts) {
+    const q = nearestCopy(p, target, ctx);
+    const d = dist(q, target);
+    if (d < bestD) { best = q; bestD = d; }
+  }
+  return best;
+}
+
+const latticeRat = (r: GSnap): [Rat, Rat] => [ratAdd([r.i, 1], r.u), ratAdd([r.j, 1], r.v)];
+
+function lineGeometry(st: Extract<Stroke, { kind: 'line' }>, ctx: Ctx): Outcome {
+  if (st.p.k !== 'g' || st.q.k !== 'g') return { notice: `stroke ${st.id}: periodic line needs grid snaps` };
+  const [pu, pv] = latticeRat(st.p), [qu, qv] = latticeRat(st.q);
+  const [nu, du0] = ratSub(qu, pu), [nv, dv0] = ratSub(qv, pv);
+  const den = lcm(du0, dv0);
+  const iu = nu * (den / du0), iv = nv * (den / dv0);
+  const h = gcd(iu, iv);
+  if (h === 0) return { notice: `stroke ${st.id}: degenerate` };
+  const du = iu / h, dv = iv / h; // primitive direction
+  const [N, M] = ctx.repeat;
+  const k = lcm(N / gcd(N, du), M / gcd(M, dv)); // smallest k with k·du ≡ 0 (N), k·dv ≡ 0 (M)
+  const p = resolveGridSnap(ctx.s, st.p);
+  const q = add(p, shiftOf(ctx, (k * du) / N, (k * dv) / M)); // p + L, L a period vector
+  if (dist(p, q) < ctx.tolMm) return { notice: `stroke ${st.id}: degenerate` };
+  return { curves: [{ kind: 'seg', a: p, b: q }], closed: true };
+}
+
+function strokeGeometry(st: Stroke, ctx: Ctx, done: Map<string, Resolved>): Outcome {
+  const unresolved = { notice: `stroke ${st.id}: snap did not resolve` };
+  const degenerate = { notice: `stroke ${st.id}: degenerate` };
+  const tol = ctx.tolMm;
+  if (st.kind === 'seg') {
+    const p = snapPoint(st.p, ctx, done), q = snapPoint(st.q, ctx, done);
+    if (!p || !q) return unresolved;
+    if (!(dist(p, q) >= tol)) return degenerate;
+    return { curves: [{ kind: 'seg', a: p, b: q }], closed: false };
+  }
+  if (st.kind === 'line') return lineGeometry(st, ctx);
+  if ((st.from === undefined) !== (st.to === undefined)) return degenerate;
+  const c = snapPoint(st.c, ctx, done), rp = snapPoint(st.r, ctx, done);
+  const from = st.from && snapPoint(st.from, ctx, done), to = st.to && snapPoint(st.to, ctx, done);
+  if (!c || !rp || from === null || to === null) return unresolved;
+  const r = dist(rp, c);
+  if (!(r >= tol)) return degenerate;
+  if (!from || !to) return { curves: [{ kind: 'arc', c, r, t0: 0, t1: TAU }], closed: true };
+  if (!(dist(from, c) >= tol) || !(dist(to, c) >= tol)) return degenerate;
+  const t0 = Math.atan2(from[1] - c[1], from[0] - c[0]);
+  const span = modTau(Math.atan2(to[1] - c[1], to[0] - c[0]) - t0);
+  if (!(Math.min(span, TAU - span) >= tol / r)) return degenerate;
+  return { curves: [{ kind: 'arc', c, r, t0, t1: t0 + span }], closed: false };
+}
+
+function resolveSnaps(g: Geometry, ctx: Ctx): { resolved: Resolved[]; notices: string[] } {
+  const all = [...skeletonStrokes(g.skeleton, g.repeat), ...g.strokes];
+  const ids = new Set<string>();
+  for (const st of all) {
+    if (ids.has(st.id)) throw new GeometryError('duplicate-id', `stroke id ${st.id} appears more than once`);
+    ids.add(st.id);
+  }
+  const done = new Map<string, Resolved>();
+  const resolved: Resolved[] = [];
+  const notices: string[] = [];
+  all.forEach((st, strokeIndex) => {
+    const out = strokeGeometry(st, ctx, done);
+    if ('notice' in out) { notices.push(out.notice); return; }
+    const r: Resolved = { stroke: st.id, strokeIndex, guide: st.guide === true, curves: out.curves, closed: out.closed };
+    resolved.push(r);
+    done.set(st.id, r);
+  });
+  return { resolved, notices };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Erasures
+
+/** Cut parameters on S.curves[ci]: hits and overlap ends with non-guide curves and with S's own translates. */
+function cutParams(S: Resolved, ci: number, resolved: Resolved[], ctx: Ctx): number[] {
+  const c = S.curves[ci];
+  const box = pad(bbox(c), BOX_PAD * ctx.tolMm);
+  const det = Math.abs(cross(ctx.A, ctx.B));
+  const ts: number[] = [];
+  for (const R of resolved) {
+    if (R !== S && R.guide) continue;
+    R.curves.forEach((o, oj) => {
+      const self = R === S && oj === ci;
+      for (const [m, n] of translatesNear(bbox(o), box, ctx)) {
+        if (self && m === 0 && n === 0) continue;
+        const v = shiftOf(ctx, m, n);
+        // A closed periodic line only touches its own continuation at the representation seam.
+        if (self && S.closed && c.kind === 'seg' && Math.abs(cross(v, sub(c.b, c.a))) < 0.5 * det) continue;
+        const oT = translate(o, v);
+        for (const h of intersect(c, oT, ctx.tolMm)) ts.push(h.tp);
+        for (const ov of overlap(c, oT, ctx.tolMm)) ts.push(ov.p[0], ov.p[1]);
+      }
+    });
+  }
+  return ts;
+}
+
+/** Removes the span of open curve c containing t; returns what is left (0..2 curves). */
+function eraseOpen(c: Curve, ts: number[], t: number, tolMm: number): Curve[] {
+  const lo = startOf(c), hi = endOf(c);
+  const pt = paramTol(c, tolMm);
+  const cuts = [lo];
+  for (const x of ts.filter(x => x > lo + pt && x < hi - pt).sort((x, y) => x - y)) {
+    if (x - cuts[cuts.length - 1] > pt) cuts.push(x);
+  }
+  cuts.push(hi);
+  let i = 0;
+  while (i + 2 < cuts.length && cuts[i + 1] <= t) i++;
+  const out: Curve[] = [];
+  if (i > 0) out.push(subCurve(c, lo, cuts[i]));
+  if (i + 2 < cuts.length) out.push(subCurve(c, cuts[i + 1], hi));
+  return out;
+}
+
+/**
+ * Removes the cyclic span of closed curve c containing t. Fewer than two distinct cuts leave a
+ * single span, the whole loop. Otherwise the rest is one open curve, starting at the cut after
+ * the removed span (so it never straddles the seam).
+ */
+function eraseClosed(c: Curve, ts: number[], t: number, tolMm: number): Curve[] {
+  const P = c.kind === 'seg' ? 1 : TAU;
+  const base = startOf(c);
+  const pt = paramTol(c, tolMm);
+  const norm = (x: number): number => {
+    let y = (x - base) % P;
+    if (y < 0) y += P;
+    return y > P - pt ? 0 : y;
+  };
+  const xs: number[] = [];
+  for (const x of ts.map(norm).sort((x, y) => x - y)) if (xs.length === 0 || x - xs[xs.length - 1] > pt) xs.push(x);
+  if (xs.length <= 1) return [];
+  const x = norm(t);
+  let s: number, e: number;
+  const i = xs.findIndex((v, k) => k + 1 < xs.length && v <= x && x < xs[k + 1]);
+  if (i < 0) { s = xs[0]; e = xs[xs.length - 1]; } // removed span wraps the seam
+  else { s = xs[i + 1]; e = xs[i] + P; }
+  if (c.kind === 'arc') return [{ kind: 'arc', c: [c.c[0], c.c[1]], r: c.r, t0: base + s, t1: base + e }];
+  const d = sub(c.b, c.a);
+  const at = (u: number): Vec2 => (u <= 1 ? pointAt(c, u) : [c.b[0] + (u - 1) * d[0], c.b[1] + (u - 1) * d[1]]);
+  return [{ kind: 'seg', a: at(s), b: at(e) }];
+}
+
+function applyErasures(g: Geometry, ctx: Ctx, resolved: Resolved[], notices: string[]): void {
+  const byId = new Map(resolved.map(r => [r.stroke, r]));
+  const reach = ERASE_REACH * ctx.minCellMm;
+  g.erasures.forEach((er, k) => {
+    const miss = `erasure ${k}: no edge near [${er.near[0]}, ${er.near[1]}] on ${er.stroke}`;
+    const S = byId.get(er.stroke);
+    if (!S) { notices.push(miss); return; }
+    const target = fromLattice(ctx.s, er.near);
+    const tbox = pad([target, target], reach);
+    // Ties within tolMm (a stroke overlapping its own translate) go to the copy nearest the drawn one.
+    let ci = -1, bestT = 0, bestD = Infinity, bestK = Infinity;
+    for (let i = 0; i < S.curves.length; i++) {
+      const c = S.curves[i];
+      for (const [m, n] of translatesNear(bbox(c), tbox, ctx)) {
+        const cp = closestParam(translate(c, shiftOf(ctx, m, n)), target);
+        const kk = m * m + n * n;
+        if (cp.dist < bestD - ctx.tolMm || (cp.dist <= bestD + ctx.tolMm && kk < bestK)) { ci = i; bestT = cp.t; bestD = cp.dist; bestK = kk; }
+      }
+    }
+    if (ci < 0 || !(bestD <= reach)) { notices.push(miss); return; }
+    const c = S.curves[ci];
+    const ts = cutParams(S, ci, resolved, ctx);
+    const rest = S.closed ? eraseClosed(c, ts, bestT, ctx.tolMm) : eraseOpen(c, ts, bestT, ctx.tolMm);
+    S.curves.splice(ci, 1, ...rest);
+    S.closed = false;
+  });
+}
+
+export function resolveStrokes(g: Geometry): { resolved: Resolved[]; notices: string[] } {
+  const ctx = context(g);
+  const { resolved, notices } = resolveSnaps(g, ctx);
+  applyErasures(g, ctx, resolved, notices);
+  return { resolved, notices };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Domain
+
+/** Points that must stay clear of F's sides: open-curve ends, meets, side-direction arc extrema. */
+function specialPoints(solid: Resolved[], ctx: Ctx): Vec2[] {
+  const pts: Vec2[] = [];
+  const angA = Math.atan2(ctx.A[1], ctx.A[0]), angB = Math.atan2(ctx.B[1], ctx.B[0]);
+  const extrema = [angA + Math.PI / 2, angA - Math.PI / 2, angB + Math.PI / 2, angB - Math.PI / 2];
+  for (const R of solid) {
+    for (const c of R.curves) {
+      if (!R.closed) pts.push(pointAt(c, startOf(c)), pointAt(c, endOf(c)));
+      if (c.kind === 'arc') {
+        for (const th of extrema) {
+          const x = modTau(th - c.t0);
+          if (isFullArc(c) || x <= c.t1 - c.t0) pts.push(pointAt(c, c.t0 + x));
+        }
+      }
+    }
+  }
+  for (let i = 0; i < solid.length; i++) {
+    const Ri = solid[i];
+    pts.push(...meetPoints(Ri.curves, Ri.curves, ctx, { closedLine: Ri.closed && Ri.curves[0]?.kind === 'seg' }));
+    for (let j = i + 1; j < solid.length; j++) pts.push(...meetPoints(Ri.curves, solid[j].curves, ctx, false));
+  }
+  return pts;
+}
+
+function offsetClear(O: Vec2, pts: Vec2[], closedLines: Seg[], curves: Curve[], ctx: Ctx): boolean {
+  const { A, B } = ctx;
+  const det = cross(A, B);
+  const hA = Math.abs(det) / Math.hypot(B[0], B[1]); // spacing of the L/R side lines
+  const hB = Math.abs(det) / Math.hypot(A[0], A[1]); // spacing of the D/U side lines
+  const clear = SIDE_CLEAR * ctx.tolMm;
+  const fr = (x: number): number => Math.abs(x - Math.round(x));
+  const alpha = (p: Vec2): number => cross(sub(p, O), B) / det;
+  const beta = (p: Vec2): number => cross(A, sub(p, O)) / det;
+  for (const p of pts) if (fr(alpha(p)) * hA < clear || fr(beta(p)) * hB < clear) return false;
+  for (const l of closedLines) {
+    const d = sub(l.b, l.a);
+    if (Math.abs(cross(d, A)) < 0.5 * Math.abs(det) && fr(beta(l.a)) * hB < clear) return false;
+    if (Math.abs(cross(d, B)) < 0.5 * Math.abs(det) && fr(alpha(l.a)) * hA < clear) return false;
+  }
+  const corner = pad([O, O], clear);
+  for (const c of curves) {
+    for (const [m, n] of translatesNear(bbox(c), corner, ctx)) {
+      if (closestParam(translate(c, shiftOf(ctx, m, n)), O).dist < clear) return false;
+    }
+  }
+  return true;
+}
+
+export function makeDomain(g: Geometry, resolved: Resolved[]): Domain {
+  const ctx = context(g);
+  const solid = resolved.filter(r => !r.guide);
+  const pts = specialPoints(solid, ctx);
+  const closedLines = solid.filter(r => r.closed && r.curves[0]?.kind === 'seg').map(r => r.curves[0] as Seg);
+  const curves = solid.flatMap(r => r.curves);
+  const { a, b } = ctx;
+  for (let k = 0; k <= O_RETRIES; k++) {
+    const fa = O_FRAC[0] + k * O_STEP[0], fb = O_FRAC[1] + k * O_STEP[1];
+    const O: Vec2 = [fa * a[0] + fb * b[0], fa * a[1] + fb * b[1]];
+    if (offsetClear(O, pts, closedLines, curves, ctx)) {
+      return { O, A: ctx.A, B: ctx.B, tolMm: ctx.tolMm, flatMm: FLAT_REL * ctx.minCellMm, minCellMm: ctx.minCellMm };
+    }
+  }
+  throw new GeometryError('domain-degenerate', `no offset keeps F's sides clear after ${O_RETRIES} retries`);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Clipping
+
+interface Frame { O: Vec2; A: Vec2; B: Vec2; det: number; tolMm: number; sides: Seg[]; box: Box }
+
+function frame(d: Domain): Frame {
+  const { O, A, B } = d;
+  const OA = add(O, A), OB = add(O, B), OAB = add(OA, B);
+  const xs = [O[0], OA[0], OB[0], OAB[0]], ys = [O[1], OA[1], OB[1], OAB[1]];
+  const sides: Seg[] = [
+    { kind: 'seg', a: O, b: OA }, { kind: 'seg', a: OB, b: OAB },
+    { kind: 'seg', a: O, b: OB }, { kind: 'seg', a: OA, b: OAB },
+  ];
+  const box = pad([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], BOX_PAD * d.tolMm);
+  return { O, A, B, det: cross(A, B), tolMm: d.tolMm, sides, box };
+}
+
+const affine = (F: Frame, p: Vec2): Vec2 => {
+  const r = sub(p, F.O);
+  return [cross(r, F.B) / F.det, cross(F.A, r) / F.det];
+};
+const strictlyInside = (F: Frame, p: Vec2): boolean => {
+  const [al, be] = affine(F, p);
+  return al > 0 && al < 1 && be > 0 && be < 1;
+};
+
+/** The part of segment s inside F; `infinite` clips the whole carrier line instead (periodic lines). */
+function clipSeg(F: Frame, s: Seg, infinite: boolean): Seg | null {
+  const p0 = affine(F, s.a), p1 = affine(F, s.b);
+  let lo = infinite ? -Infinity : 0, hi = infinite ? Infinity : 1;
+  for (let k = 0; k < 2; k++) {
+    const x0 = p0[k], dx = p1[k] - p0[k];
+    if (dx === 0) {
+      if (!(x0 > 0 && x0 < 1)) return null;
+      continue;
+    }
+    let t1 = -x0 / dx, t2 = (1 - x0) / dx;
+    if (t1 > t2) [t1, t2] = [t2, t1];
+    lo = Math.max(lo, t1);
+    hi = Math.min(hi, t2);
+  }
+  if (!(hi > lo) || !Number.isFinite(lo) || !Number.isFinite(hi) || (hi - lo) * length(s) <= F.tolMm) return null;
+  return { kind: 'seg', a: pointAt(s, lo), b: pointAt(s, hi) };
+}
+
+/** The parts of arc c inside F, split only at side hits. A full circle with no side hits inside F is a closed loop. */
+function clipArc(F: Frame, c: Arc): { curve: Curve; closedLoop: boolean }[] {
+  const full = isFullArc(c);
+  const ts: number[] = [];
+  for (const side of F.sides) for (const h of intersect(c, side, F.tolMm)) ts.push(full ? c.t0 + modTau(h.tp - c.t0) : h.tp);
+  if (ts.length === 0) return strictlyInside(F, pointAt(c, (c.t0 + c.t1) / 2)) ? [{ curve: c, closedLoop: full }] : [];
+  const pt = paramTol(c, F.tolMm);
+  const cuts: number[] = [];
+  for (const t of ts.sort((x, y) => x - y)) if (cuts.length === 0 || t - cuts[cuts.length - 1] > pt) cuts.push(t);
+  if (full && cuts.length > 1 && cuts[0] + TAU - cuts[cuts.length - 1] <= pt) cuts.pop();
+  return split(c, cuts)
+    .filter(p => p.kind === 'arc' && length(p) > F.tolMm && strictlyInside(F, pointAt(p, (p.t0 + p.t1) / 2)))
+    .map(curve => ({ curve, closedLoop: false }));
+}
+
+function clipStroke(F: Frame, R: Resolved): { curve: Curve; closedLoop: boolean }[] {
+  const out: { curve: Curve; closedLoop: boolean }[] = [];
+  const near = (p: Vec2, q: Vec2): boolean => dist(p, q) <= SIDE_CLEAR * F.tolMm;
+  for (const c of R.curves) {
+    const periodicLine = R.closed && c.kind === 'seg';
+    const chords: Seg[] = [];
+    for (const [m, n] of translatesNear(bbox(c), F.box, F)) {
+      const cT = translate(c, shiftOf(F, m, n));
+      if (cT.kind === 'arc') { out.push(...clipArc(F, cT)); continue; }
+      const piece = clipSeg(F, cT, periodicLine);
+      if (!piece) continue;
+      // Translates along a periodic line's own direction give the same chord: keep one.
+      if (periodicLine && chords.some(k => near(k.a, piece.a) && near(k.b, piece.b))) continue;
+      chords.push(piece);
+      out.push({ curve: piece, closedLoop: false });
+    }
+  }
+  return out;
+}
+
+export function instantiate(g: Geometry): { domain: Domain; resolved: Resolved[]; pieces: Piece[]; guides: Piece[]; notices: string[] } {
+  const { resolved, notices } = resolveStrokes(g);
+  const domain = makeDomain(g, resolved);
+  const F = frame(domain);
+  const pieces: Piece[] = [];
+  const guides: Piece[] = [];
+  for (const R of resolved) {
+    const sink = R.guide ? guides : pieces;
+    for (const p of clipStroke(F, R)) sink.push({ curve: p.curve, stroke: R.stroke, strokeIndex: R.strokeIndex, closedLoop: p.closedLoop });
+  }
+  return { domain, resolved, pieces, guides, notices };
+}
