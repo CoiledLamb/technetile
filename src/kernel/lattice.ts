@@ -1,0 +1,119 @@
+import { GeometryError } from './errors';
+import { rat, ratValue } from './rational';
+import type { Rat, Skeleton, Vec2 } from './types';
+
+const SQRT3 = Math.sqrt(3);
+const MAX_PERIOD_CELLS = 64;
+const SEARCH = 16;
+// Allowed rotated-square aspects w:h (inverses are checked too).
+const ROTATED_ASPECTS: Rat[] = [[1, 1], [2, 1], [3, 2], [4, 3], [3, 1]];
+
+const isRat = (r: unknown): r is Rat =>
+  Array.isArray(r) && r.length === 2 && Number.isInteger(r[0]) && Number.isInteger(r[1]) && r[1] > 0;
+
+function sameRat(r: Rat, n: number, d: number): boolean {
+  const q = rat(r[0], r[1]);
+  return q[0] === n && q[1] === d;
+}
+
+export function validateSkeleton(s: Skeleton, repeat: [number, number]): void {
+  for (const n of repeat) {
+    if (!Number.isInteger(n) || n < 1 || n > 4) throw new GeometryError('repeat-range', `repeat ${repeat[0]}x${repeat[1]} outside 1..4`);
+  }
+  const [w, h] = s.cellMm;
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) {
+    throw new GeometryError('size-invalid', `cell ${w}x${h} must be finite and positive`);
+  }
+  const square = s.lattice === 'square';
+  if (!square && w !== h) throw new GeometryError('size-invalid', `${s.lattice} edges must be equal, got ${w}x${h}`);
+
+  const rotOk = square ? s.rotationDeg === 0 || s.rotationDeg === 45 : s.rotationDeg === 0 || s.rotationDeg === 30;
+  if (!rotOk) throw new GeometryError('rotation-invalid', `${s.rotationDeg}° on ${s.lattice}`);
+
+  if (square && s.rotationDeg === 45) {
+    const ok = ROTATED_ASPECTS.some(([n, d]) => {
+      const t = n / d;
+      return Math.abs(w / h - t) <= 1e-9 * t || Math.abs(h / w - t) <= 1e-9 * t;
+    });
+    if (!ok) throw new GeometryError('aspect-not-rational', `${w}x${h} at 45°`);
+  }
+
+  const dropOk = isRat(s.drop) && (sameRat(s.drop, 0, 1) || (square && (sameRat(s.drop, 1, 2) || sameRat(s.drop, 1, 3))));
+  if (!dropOk) throw new GeometryError('drop-invalid', `drop ${s.drop[0]}/${s.drop[1]} on ${s.lattice}`);
+
+  if (s.intervals) {
+    if (!square) throw new GeometryError('intervals-invalid', `intervals only apply to square lattices`);
+    for (const r of [s.intervals.x, s.intervals.y]) {
+      if (r !== undefined && !(isRat(r) && r[0] > 0 && r[0] < r[1])) {
+        throw new GeometryError('intervals-invalid', `${r[0]}/${r[1]} not in (0,1)`);
+      }
+    }
+  }
+}
+
+function rotate(v: Vec2, deg: number): Vec2 {
+  if (deg === 0) return v;
+  const t = (deg * Math.PI) / 180;
+  const c = Math.cos(t);
+  const sn = Math.sin(t);
+  return [v[0] * c - v[1] * sn, v[0] * sn + v[1] * c];
+}
+
+export function latticeBasis(s: Skeleton): { a: Vec2; b: Vec2 } {
+  const [w, h] = s.cellMm;
+  let a: Vec2;
+  let b: Vec2;
+  if (s.lattice === 'square') {
+    a = [w, 0];
+    b = [ratValue(s.drop) * w, h];
+  } else if (s.lattice === 'triangle') {
+    a = [w, 0];
+    b = [w / 2, (w * SQRT3) / 2];
+  } else {
+    a = [SQRT3 * w, 0];
+    b = [(SQRT3 * w) / 2, (3 * w) / 2];
+  }
+  return { a: rotate(a, s.rotationDeg), b: rotate(b, s.rotationDeg) };
+}
+
+export function periodVectors(s: Skeleton, repeat: [number, number]): { A: Vec2; B: Vec2 } {
+  const { a, b } = latticeBasis(s);
+  return { A: [repeat[0] * a[0], repeat[0] * a[1]], B: [repeat[1] * b[0], repeat[1] * b[1]] };
+}
+
+/** Exact lattice point (cell i,j plus fractions u,v of the basis) to mm. */
+export function lift(s: Skeleton, i: number, j: number, u: Rat, v: Rat): Vec2 {
+  return fromLattice(s, [i + ratValue(u), j + ratValue(v)]);
+}
+
+export function fromLattice(s: Skeleton, p: Vec2): Vec2 {
+  const { a, b } = latticeBasis(s);
+  return [p[0] * a[0] + p[1] * b[0], p[0] * a[1] + p[1] * b[1]];
+}
+
+export function toLattice(s: Skeleton, p: Vec2): Vec2 {
+  const { a, b } = latticeBasis(s);
+  const det = a[0] * b[1] - a[1] * b[0];
+  return [(p[0] * b[1] - p[1] * b[0]) / det, (a[0] * p[1] - a[1] * p[0]) / det];
+}
+
+/** Smallest axis-aligned rectangle that tiles the period lattice (the rectangular texture period). */
+export function rectPeriod(s: Skeleton, repeat: [number, number]): { wMm: number; hMm: number } {
+  const { A, B } = periodVectors(s, repeat);
+  const tol = 1e-6 * Math.hypot(A[0], A[1]);
+  let wMm = Infinity;
+  let hMm = Infinity;
+  for (let m = -SEARCH; m <= SEARCH; m++) {
+    for (let n = -SEARCH; n <= SEARCH; n++) {
+      const x = m * A[0] + n * B[0];
+      const y = m * A[1] + n * B[1];
+      if (Math.abs(y) < tol && x > 0 && x < wMm) wMm = x;
+      if (Math.abs(x) < tol && y > 0 && y < hMm) hMm = y;
+    }
+  }
+  if (!Number.isFinite(wMm) || !Number.isFinite(hMm)) throw new GeometryError('period-too-large', 'no rectangular period within search range');
+  const { a, b } = latticeBasis(s);
+  const cells = (wMm * hMm) / Math.abs(a[0] * b[1] - a[1] * b[0]);
+  if (cells > MAX_PERIOD_CELLS + 1e-9) throw new GeometryError('period-too-large', `${Math.round(cells)} cells exceeds ${MAX_PERIOD_CELLS}`);
+  return { wMm, hMm };
+}

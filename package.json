@@ -1,0 +1,24 @@
+{
+    "name":  "technetile",
+    "version":  "1.0.0",
+    "description":  "Browser tool that generates periodic floor-tile patterns",
+    "scripts":  {
+                    "test":  "vitest run",
+                    "typecheck":  "tsc -p tsconfig.json --noEmit \u0026\u0026 tsc -p tsconfig.kernel.json --noEmit"
+                },
+    "keywords":  [
+
+                 ],
+    "author":  "",
+    "license":  "MIT",
+    "type":  "module",
+    "devDependencies":  {
+                            "typescript":  "^7.0.2",
+                            "vite":  "^8.4.1",
+                            "vitest":  "^5.1.2"
+                        },
+    "dependencies":  {
+                         "polylabel":  "^2.1.0",
+                         "robust-predicates":  "^3.0.3"
+                     }
+}
