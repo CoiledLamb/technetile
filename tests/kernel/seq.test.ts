@@ -67,7 +67,7 @@ describe('normalizeSeq', () => {
     expect(b.notices).toEqual(a.notices);
   });
 
-  test('strokes default to 0, erasures and roles to 1 + the largest stroke seq', () => {
+  test('strokes default to 0, erasures and roles to 1 + the largest seq', () => {
     const geom: Geometry = {
       ...withStrokes(greyCube(), [
         { id: 'a', kind: 'seg', p: g(0, 0, [0, 1], [1, 2]), q: g(0, 0, [1, 2], [1, 2]), seq: 4 },
@@ -82,6 +82,19 @@ describe('normalizeSeq', () => {
     expect(n.roles.map(r => r.at.seq)).toEqual([5]);
     expect(normalizeSeq(greyCube()).erasures).toEqual([]);
     expect(normalizeSeq({ ...greyCube(), erasures: [{ stroke: 'sk.v.0.0', near: [0, 0.5] }] }).erasures[0].seq).toBe(1);
+  });
+
+  test('unstamped erasures and roles come after every seq in the recipe, not just strokes', () => {
+    const geom: Geometry = {
+      ...withStrokes(greyCube(), [{ id: 'a', kind: 'seg', p: g(0, 0, [0, 1], [1, 2]), q: g(0, 0, [1, 2], [1, 2]), seq: 4 }]),
+      erasures: [{ stroke: 'sk.h.0.0', near: [0.75, 0], seq: 9 }, { stroke: 'sk.h.0.0', near: [0.25, 0] }],
+      roles: [{ at: { stroke: 'a', near: [0.25, 0.5], seq: 11 }, role: 'groove' }, { at: { stroke: 'a', near: [0.25, 0.5] }, role: 'inlay' }],
+    };
+    const n = normalizeSeq(geom);
+    expect(n.erasures.map(e => e.seq)).toEqual([9, 12]);
+    expect(n.roles.map(r => r.at.seq)).toEqual([11, 12]);
+    expect(normalizeSeq(n)).toEqual(n);
+    expect(buildArrangement(n).hash).toBe(buildArrangement(geom).hash);
   });
 });
 

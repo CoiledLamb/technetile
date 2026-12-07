@@ -19,7 +19,8 @@
 //   non-guide strokes edited before the erasure: stroke `seq` (default 0) < erasure `seq` (default
 //   +∞, i.e. after every stroke, which is how recipes without `seq` behave). A stroke drawn later
 //   across an erased span therefore never brings part of it back. The other strokes are cut against
-//   as they stand when the erasure applies (after the erasures before it).
+//   as they stand when the erasure applies (after the erasures before it). Roles pick their span
+//   the same way (`spanOf`, used by classes.ts).
 
 import { bbox, closestParam, intersect, length, overlap, pointAt, split, translate, type Arc, type Curve, type Seg } from './curves';
 import { GeometryError } from './errors';
@@ -27,7 +28,7 @@ import { fromLattice, latticeBasis, periodVectors, validateSkeleton } from './la
 import { ratAdd, ratSub } from './rational';
 import { skeletonStrokes } from './skeleton';
 import { resolveGridSnap } from './snaps';
-import type { Geometry, Rat, Skeleton, SnapRef, Stroke, Vec2 } from './types';
+import type { EdgeRef, Geometry, Rat, Skeleton, SnapRef, Stroke, Vec2 } from './types';
 
 export interface Domain { O: Vec2; A: Vec2; B: Vec2; tolMm: number; flatMm: number; minCellMm: number }
 /** Geometry of one period, after erasures. `closed` = one curve that is a whole closed loop on the torus. */
@@ -271,9 +272,19 @@ function resolveSnaps(g: Geometry, ctx: Ctx): { resolved: Resolved[]; notices: s
 // ---------------------------------------------------------------------------------------------
 // Erasures
 
+/** c and d lie on one line or one circle (within tolMm). */
+function sameCarrier(c: Curve, d: Curve, tolMm: number): boolean {
+  if (c.kind === 'arc' || d.kind === 'arc') return c.kind === 'arc' && d.kind === 'arc' && dist(c.c, d.c) + Math.abs(c.r - d.r) <= tolMm;
+  const u = sub(c.b, c.a), L = Math.hypot(u[0], u[1]);
+  return Math.abs(cross(u, sub(d.a, c.a))) / L <= tolMm && Math.abs(cross(u, sub(d.b, c.a))) / L <= tolMm;
+}
+
 /**
  * Cut parameters on S.curves[ci]: hits and overlap ends with S's own translates and with the
- * non-guide strokes whose seq is lower than `seq` (+∞: every non-guide stroke).
+ * non-guide strokes whose seq is lower than `seq` (+∞: every non-guide stroke). Only real ends
+ * cut: an overlap end counts where the other curve ends there (where only c ends, it is c's own
+ * end, or for a closed S its representation seam), and a closed stroke (periodic line, full circle)
+ * on c's own carrier never ends, so its translates there give no cuts at all.
  */
 function cutParams(S: Resolved, ci: number, resolved: Resolved[], ctx: Ctx, seq: number): number[] {
   const c = S.curves[ci];
@@ -290,8 +301,10 @@ function cutParams(S: Resolved, ci: number, resolved: Resolved[], ctx: Ctx, seq:
         // A closed periodic line only touches its own continuation at the representation seam.
         if (self && S.closed && c.kind === 'seg' && Math.abs(cross(v, sub(c.b, c.a))) < 0.5 * det) continue;
         const oT = translate(o, v);
+        if (R.closed && sameCarrier(c, oT, ctx.tolMm)) continue;
         for (const h of intersect(c, oT, ctx.tolMm)) ts.push(h.tp);
-        for (const ov of overlap(c, oT, ctx.tolMm)) ts.push(ov.p[0], ov.p[1]);
+        // Overlap q-ends are snapped exactly to oT's end parameters (curves.ts' carriers).
+        for (const ov of overlap(c, oT, ctx.tolMm)) for (let k = 0; k < 2; k++) if (ov.q[k] === startOf(oT) || ov.q[k] === endOf(oT)) ts.push(ov.p[k]);
       }
     });
   }
@@ -384,31 +397,53 @@ function subtract(c: Curve, cut: [number, number][], closed: boolean, tolMm: num
 }
 
 /**
- * Applies the erasures in order. The span picked on S (cut as cutParams says, against strokes
- * before the erasure's seq) is removed together with every part of S, in any translate, that
- * overlaps a translate of it, so the edge disappears on the torus even when S overlaps its own
- * translates.
+ * The span an edge ref picks: the curve of its stroke S nearest `near` (any translate, within
+ * ERASE_REACH × minCellMm), between the neighbouring cuts around the nearest point, cut as
+ * cutParams says against the strokes with seq below the ref's (none: +∞, every stroke). null when
+ * S is not among `resolved` or too far.
+ */
+function pickSpan(ctx: Ctx, byId: Map<string, Resolved>, resolved: Resolved[], ref: EdgeRef): { S: Resolved; ci: number; s: number; e: number } | null {
+  const S = byId.get(ref.stroke);
+  if (!S) return null;
+  const reach = ERASE_REACH * ctx.minCellMm;
+  const target = fromLattice(ctx.s, ref.near);
+  const tbox = pad([target, target], reach);
+  let ci = -1, bestT = 0, bestD = Infinity;
+  for (let i = 0; i < S.curves.length; i++) {
+    const c = S.curves[i];
+    for (const [m, n] of translatesNear(bbox(c), tbox, ctx)) {
+      const cp = closestParam(translate(c, shiftOf(ctx, m, n)), target);
+      if (cp.dist < bestD) { ci = i; bestT = cp.t; bestD = cp.dist; }
+    }
+  }
+  if (ci < 0 || !(bestD <= reach)) return null;
+  const [s, e] = spanAt(S.curves[ci], cutParams(S, ci, resolved, ctx, ref.seq ?? Infinity), bestT, S.closed, ctx.tolMm);
+  return { S, ci, s, e };
+}
+
+/**
+ * The span (one curve, one period copy) that edge ref `ref` picks among the strokes `resolved` as
+ * they stand, exactly as an erasure picks it: see pickSpan. Roles use it (classes.ts). null when
+ * the ref finds no curve within reach.
+ */
+export function spanOf(g: Geometry, resolved: Resolved[], ref: EdgeRef): Curve | null {
+  const p = pickSpan(context(g), new Map(resolved.map(r => [r.stroke, r])), resolved, ref);
+  return p && spanCurve(p.S.curves[p.ci], p.s, p.e, p.S.closed);
+}
+
+/**
+ * Applies the erasures in order. The span picked on S (pickSpan: cut as cutParams says, against
+ * strokes before the erasure's seq) is removed together with every part of S, in any translate,
+ * that overlaps a translate of it, so the edge disappears on the torus even when S overlaps its
+ * own translates.
  */
 function applyErasures(g: Geometry, ctx: Ctx, resolved: Resolved[], notices: string[]): void {
   const byId = new Map(resolved.map(r => [r.stroke, r]));
-  const reach = ERASE_REACH * ctx.minCellMm;
   g.erasures.forEach((er, k) => {
-    const miss = `erasure ${k}: no edge near [${er.near[0]}, ${er.near[1]}] on ${er.stroke}`;
-    const S = byId.get(er.stroke);
-    if (!S) { notices.push(miss); return; }
-    const target = fromLattice(ctx.s, er.near);
-    const tbox = pad([target, target], reach);
-    let ci = -1, bestT = 0, bestD = Infinity;
-    for (let i = 0; i < S.curves.length; i++) {
-      const c = S.curves[i];
-      for (const [m, n] of translatesNear(bbox(c), tbox, ctx)) {
-        const cp = closestParam(translate(c, shiftOf(ctx, m, n)), target);
-        if (cp.dist < bestD) { ci = i; bestT = cp.t; bestD = cp.dist; }
-      }
-    }
-    if (ci < 0 || !(bestD <= reach)) { notices.push(miss); return; }
+    const picked = pickSpan(ctx, byId, resolved, er);
+    if (!picked) { notices.push(`erasure ${k}: no edge near [${er.near[0]}, ${er.near[1]}] on ${er.stroke}`); return; }
+    const { S, ci, s, e } = picked;
     const c = S.curves[ci];
-    const [s, e] = spanAt(c, cutParams(S, ci, resolved, ctx, er.seq ?? Infinity), bestT, S.closed, ctx.tolMm);
     const removed = spanCurve(c, s, e, S.closed);
     const next: Curve[] = [];
     S.curves.forEach((cj, j) => {

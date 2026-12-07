@@ -15,7 +15,7 @@
 import { GeometryError } from './errors';
 import { linePeriod } from './instantiate';
 import { show, validateSkeleton } from './lattice';
-import type { Geometry, SnapRef } from './types';
+import type { FaceRef, Geometry, SnapRef } from './types';
 
 /** Largest |lattice coordinate| a snap or `near` may have: far beyond any drawing, small enough that translate searches stay bounded. */
 export const MAX_LATTICE_COORD = 64;
@@ -112,5 +112,15 @@ export function validateGeometry(g: unknown): asserts g is Geometry {
     if (!isObject(r)) throw invalid(`roles[${k}]`, 'must be { at, role }');
     checkEdgeRef(r.at, `roles[${k}].at`);
     if (!ROLES.includes(r.role as string)) throw invalid(`roles[${k}]`, `unknown role ${show(r.role)}`);
+  });
+}
+
+/** Throws GeometryError('recipe-invalid') unless refs is an array of face refs `{ near, seq? }`. */
+export function validateFaceRefs(refs: unknown): asserts refs is FaceRef[] {
+  if (!Array.isArray(refs)) throw invalid('face refs', 'must be an array');
+  refs.forEach((r, k) => {
+    if (!isObject(r)) throw invalid(`face refs[${k}]`, 'must be { near, seq? }');
+    checkVec(r.near, `face refs[${k}].near`);
+    checkSeq(r, `face refs[${k}]`);
   });
 }

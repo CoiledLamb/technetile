@@ -5,8 +5,13 @@
 // drawn arrangement onto itself, and which faces and edges those isometries make congruent.
 //
 // Conventions
-// - Roles resolve like erasures: the torus edge carrying the stroke whose curve (any period copy)
-//   is nearest `fromLattice(near)`, within ROLE_REACH × minCellMm. Later roles override earlier ones.
+// - Roles follow splits (spec §12.5). A role covers the span its edge had when it was assigned:
+//   the span an erasure with the same ref would pick (instantiate.ts' spanOf: its stroke's curve
+//   nearest `fromLattice(near)` within ¼ minCellMm, cut only against strokes with a lower seq, as
+//   they stand after every erasure; no seq = after every stroke). Every torus edge carrying the
+//   stroke with a planar piece whose midpoint lies within POS_TOL × tolMm of the span (any period
+//   copy) takes the role, so a later stroke that cuts the edge leaves both halves with it. A role
+//   that covers no edge is a notice. Later roles in array order override earlier ones.
 // - Physical pieces reuse Task 6's gluing: torus faces already carry each planar face's period
 //   offset, so a groove or inlay across planar edge e (planar faces f1, f2, offsets o1, o2 within
 //   torus faces T1, T2) is the offset link offset(T2) − offset(T1) = o1 − o2 in a weighted
@@ -44,8 +49,7 @@
 // - Output is JSON-lossless: no Infinity, NaN or −0, no undefined fields.
 
 import { bbox, closestParam, pointAt, tangentAt, translate, type Curve } from './curves';
-import { translatesNear, type Domain } from './instantiate';
-import { fromLattice } from './lattice';
+import { resolveStrokes, spanOf, translatesNear, type Domain, type Resolved } from './instantiate';
 import type { Planar } from './planar';
 import { momentAxis, OffsetUnionFind, partMoments, reduceLattice, wrapAxis, type Torus, type TorusEdge, type TorusFace } from './torus';
 import type { EdgeRole, Geometry, Vec2 } from './types';
@@ -70,7 +74,6 @@ type IVec = [number, number];
 interface Sym { L: Lin; t: Vec2 }
 
 const POS_TOL = 4; // × tolMm: points this close are the same point (welding snaps by up to tolMm)
-const ROLE_REACH = 0.25; // × minCellMm: farthest a role may be from its edge
 const TAN_MIN = 1e-9; // dimensionless bounds on the |cross| of unit tangents for collinearity
 const TAN_MAX = 1e-2;
 const UNIT_TOL = 1e-6; // dimensionless: orthogonality of L, near-integer lattice coordinates
@@ -175,25 +178,26 @@ function canonical(v: Vec2, tol: number): Vec2 {
 // ---------------------------------------------------------------------------------------------
 // Roles
 
-function resolveRoles(g: Geometry, domain: Domain, P: Planar, T: Torus, notices: string[]): EdgeRole[] {
+function resolveRoles(g: Geometry, domain: Domain, P: Planar, T: Torus, resolved: Resolved[] | undefined, notices: string[]): EdgeRole[] {
   const roles: EdgeRole[] = T.edges.map(() => 'joint');
-  const reach = ROLE_REACH * domain.minCellMm;
+  if (g.roles.length === 0) return roles;
+  const strokes = resolved ?? resolveStrokes(g).resolved;
+  const pos = POS_TOL * domain.tolMm;
   g.roles.forEach((r, k) => {
-    const target = fromLattice(g.skeleton, r.at.near);
-    const tbox: [Vec2, Vec2] = [[target[0] - reach, target[1] - reach], [target[0] + reach, target[1] + reach]];
-    let best = -1, bestD = Infinity;
-    for (const e of T.edges) {
-      if (!e.strokes.includes(r.at.stroke)) continue;
-      for (const pc of e.pieces) {
-        const c = P.edges[pc.edge].curve;
-        for (const [m, n] of translatesNear(bbox(c), tbox, domain)) {
-          const d = closestParam(translate(c, combo(m, n, domain.A, domain.B)), target).dist;
-          if (d < bestD) { bestD = d; best = e.id; }
-        }
+    const span = spanOf(g, strokes, r.at);
+    let hit = false;
+    if (span) {
+      const box = bbox(span);
+      const onSpan = (p: Vec2): boolean => translatesNear(box, [[p[0] - pos, p[1] - pos], [p[0] + pos, p[1] + pos]], domain)
+        .some(([m, n]) => closestParam(translate(span, combo(m, n, domain.A, domain.B)), p).dist <= pos);
+      for (const e of T.edges) {
+        if (!e.strokes.includes(r.at.stroke)) continue;
+        if (!e.pieces.some(pc => { const c = P.edges[pc.edge].curve; return onSpan(pointAt(c, (startOf(c) + endOf(c)) / 2)); })) continue;
+        roles[e.id] = r.role;
+        hit = true;
       }
     }
-    if (best < 0 || !(bestD <= reach)) notices.push(`role ${k}: no edge near [${r.at.near[0]}, ${r.at.near[1]}] on ${r.at.stroke}`);
-    else roles[best] = r.role;
+    if (!hit) notices.push(`role ${k}: no edge near [${r.at.near[0]}, ${r.at.near[1]}] on ${r.at.stroke}`);
   });
   return roles;
 }
@@ -554,9 +558,10 @@ function reflectionOf(symmetries: Sym[], basis: [Vec2, Vec2], pos: number): 'non
 
 // ---------------------------------------------------------------------------------------------
 
-export function classify(g: Geometry, domain: Domain, P: Planar, T: Torus): Classified {
+/** `resolved`: the strokes instantiate built P from (re-resolved from g when omitted and g has roles). */
+export function classify(g: Geometry, domain: Domain, P: Planar, T: Torus, resolved?: Resolved[]): Classified {
   const notices: string[] = [];
-  const edgeRoles = resolveRoles(g, domain, P, T, notices);
+  const edgeRoles = resolveRoles(g, domain, P, T, resolved, notices);
   const pieces = physicalPieces(domain, P, T, edgeRoles);
   const r = analyse(domain, P, T, notices);
   return {

@@ -8,13 +8,14 @@
 import { classify, type Classified } from './classes';
 import type { Curve } from './curves';
 import { GeometryError } from './errors';
+import { faceRefOwners } from './faceRefs';
 import { varietyHash } from './hash';
 import { instantiate, resolveStrokes, strokeMeets, translatesNear, type Domain } from './instantiate';
 import { findRectPeriod, latticeBasis, periodTooLarge, periodVectors, toLattice } from './lattice';
 import { buildPlanar, type Planar } from './planar';
 import { glue, locateFace as locateTorusFace, type Torus } from './torus';
-import type { Geometry, SnapRef, Vec2 } from './types';
-import { MAX_LATTICE_COORD, validateGeometry } from './validate';
+import type { FaceRef, Geometry, SnapRef, Vec2 } from './types';
+import { MAX_LATTICE_COORD, validateFaceRefs, validateGeometry } from './validate';
 
 export type * from './types';
 export type { Arc, Curve, Seg } from './curves';
@@ -67,7 +68,7 @@ export function buildArrangement(g: Geometry): Arrangement {
   const { domain } = inst;
   const planar = buildPlanar(domain, inst.pieces);
   const torus = glue(domain, planar);
-  const classified = classify(g, domain, planar, torus);
+  const classified = classify(g, domain, planar, torus, inst.resolved);
   const hash = varietyHash(torus, classified);
   const guides = inst.resolved.filter(r => r.guide).flatMap(r => r.curves);
   const rect = findRectPeriod(g.skeleton, g.repeat);
@@ -86,19 +87,34 @@ export function buildArrangement(g: Geometry): Arrangement {
 
 /**
  * A copy of g with every `seq` explicit (spec §12.4): strokes without one get 0; erasures and roles
- * without one get 1 + the largest stroke seq, i.e. after every stroke, which is what a missing seq
- * means on them. So the built arrangement never changes, and normalizing twice changes nothing.
+ * without one get 1 + the largest seq in the recipe (strokes, erasures and roles), i.e. after every
+ * stroke, which is what a missing seq means on them, and after every stamped edit. So the built
+ * arrangement never changes, and normalizing twice changes nothing.
  * g must have the shape of a Geometry (validateGeometry); it is not modified.
  */
 export function normalizeSeq(g: Geometry): Geometry {
   const strokes = g.strokes.map(s => ({ ...s, seq: s.seq ?? 0 }));
-  const after = 1 + strokes.reduce((m, s) => Math.max(m, s.seq), 0);
+  const stamped = [...strokes.map(s => s.seq), ...g.erasures.map(e => e.seq ?? 0), ...g.roles.map(r => r.at.seq ?? 0)];
+  const after = 1 + stamped.reduce((m, s) => Math.max(m, s), 0);
   return {
     ...g,
     strokes,
     erasures: g.erasures.map(e => ({ ...e, seq: e.seq ?? after })),
     roles: g.roles.map(r => ({ ...r, at: { ...r.at, seq: r.at.seq ?? after } })),
   };
+}
+
+/**
+ * Which current torus face each face ref owns (spec §6.1, §12.5; conventions in faceRefs.ts): a
+ * split face's children all inherit, a merge keeps the larger old face's ref. owner[f] is the index
+ * of the ref owning torus face f, or −1; a ref that resolves to no face is a notice naming its index.
+ * `arr` must be buildArrangement(g) (fresh, or cloned across the worker boundary). Malformed g or
+ * refs throw GeometryError. Builds one old arrangement per distinct old recipe.
+ */
+export function resolveFaceRefs(g: Geometry, arr: Arrangement, refs: FaceRef[]): { owner: number[]; notices: string[] } {
+  validateGeometry(g);
+  validateFaceRefs(refs);
+  return faceRefOwners(normalizeSeq(g), arr, refs, buildArrangement);
 }
 
 /**
