@@ -4,6 +4,7 @@ import { createKernelClient, type Built, type WorkerLike } from './editor/kernel
 import { createHistory, type History } from './editor/history';
 import type { Recipe } from './editor/recipe';
 import { buildLayout, isViewOnly } from './ui/layout';
+import { createCanvas } from './ui/canvas';
 import { createPersistence, loadInitial } from './ui/persistence';
 
 const host = document.getElementById('app');
@@ -32,8 +33,9 @@ let startupNotices: string[] = [];
 let kernelNotice = '';
 const showStatus = (): void => { layout.status.textContent = [...startupNotices, kernelNotice].filter(Boolean).join('  '); };
 
-/** Task 6 draws the 2D view here; called with every finished build. */
-function redraw(_b: Built): void { /* Task 6 */ }
+const view2d = createCanvas(layout.canvas);
+/** Every finished build repaints the 2D view; a failed build leaves the last drawing alone. */
+function redraw(b: Built): void { view2d.setArrangement(b.arrangement); }
 
 kernel.onBuilt(b => { kernelNotice = ''; showStatus(); redraw(b); });
 kernel.onFailed(f => { kernelNotice = f.code; showStatus(); });
@@ -57,10 +59,12 @@ async function start(): Promise<void> {
   kernel.request(history.present().geometry);
 
   window.addEventListener('keydown', e => {
-    if (!(e.ctrlKey || e.metaKey) || e.altKey || isViewOnly()) return;
+    if (e.altKey) return;
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
     const k = e.key.toLowerCase();
+    if (k === 'f' && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); view2d.fit(); return; } // also view-only
+    if (!(e.ctrlKey || e.metaKey) || isViewOnly()) return;
     let moved: Recipe | null;
     if (k === 'z' && !e.shiftKey) moved = history.undo();
     else if ((k === 'z' && e.shiftKey) || k === 'y') moved = history.redo();
@@ -70,7 +74,7 @@ async function start(): Promise<void> {
   });
   window.addEventListener('pagehide', () => persistence.flush());
 
-  if (import.meta.env.DEV) (window as unknown as { __tt: unknown }).__tt = { history, commit };
+  if (import.meta.env.DEV) (window as unknown as { __tt: unknown }).__tt = { history, commit, redrawMs: () => view2d.redrawMs() };
 }
 
 void start();

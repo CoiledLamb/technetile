@@ -3,6 +3,9 @@
   --bg: #fff;
   --fg: #111;
   --rule: #c8c8c8;
+  --fill: #ececec;
+  --tint: #f3cfbd;
+  --guide: #8a8a8a;
   --font: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
   --sidebar-w: 280px;
   --status-h: 24px;

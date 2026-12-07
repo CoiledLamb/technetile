@@ -1,0 +1,209 @@
+// The 2D canvas: turns a Scene into cached Path2Ds (once per arrangement) and draws them per
+// period copy. Line widths and dashes are constant in CSS px at every zoom: paths are in mm, the
+// transform scales them, so widths are divided by the scale. The canvas draws no text.
+
+import { periodCopies } from '../editor/copies';
+import { sceneOf, type Scene } from '../editor/scene';
+import { fit, toMm, zoomAt, type View } from '../editor/view';
+import type { Arrangement, Curve } from '../kernel/index';
+import { isViewOnly } from './layout';
+
+export interface DrawState { selectedClass?: number; hoverFace?: number }
+
+export interface CanvasHandle {
+  setArrangement(a: Arrangement): void;   // draws at once; fits on the first one only
+  setDrawState(s: DrawState): void;       // selection / hover; repaints on the next frame
+  invalidate(): void;                     // repaint on the next frame
+  fit(): void;
+  view(): View;
+  redrawMs(): number;                     // one full redraw now, its performance.now() delta
+  dispose(): void;
+}
+
+interface Colors { accent: string; bg: string; fg: string; fill: string; tint: string; guide: string }
+interface Paths {
+  arr: Arrangement; // the cache key: arrangement.hash is a shape hash (scale- and position-blind), so it can't key geometry
+  period: Arrangement['period'];
+  faces: { id: number; cls: number; path: Path2D; sliver: boolean }[];
+  joint: Path2D; inlay: Path2D; groove: Path2D; guides: Path2D; slivers: Path2D; outline: Path2D;
+}
+
+const WIDTH = { ink: 1, grooveOuter: 4, grooveInner: 2, inlay: 3, hair: 1, hover: 2 };
+const DASH_GUIDE = [4, 4];
+const DASH_SLIVER = [6, 4];
+
+function addCurve(p: Path2D, c: Curve): void {
+  if (c.kind === 'seg') { p.moveTo(c.a[0], c.a[1]); p.lineTo(c.b[0], c.b[1]); return; }
+  p.moveTo(c.c[0] + c.r * Math.cos(c.t0), c.c[1] + c.r * Math.sin(c.t0));
+  p.arc(c.c[0], c.c[1], c.r, c.t0, c.t1, false);
+}
+
+function buildPaths(arr: Arrangement, scene: Scene): Paths {
+  const ringsPath = (rings: Scene['faces'][number]['rings']): Path2D => {
+    const p = new Path2D();
+    for (const r of rings) { p.moveTo(r[0][0], r[0][1]); for (let k = 1; k < r.length; k++) p.lineTo(r[k][0], r[k][1]); p.closePath(); }
+    return p;
+  };
+  const joint = new Path2D(), inlay = new Path2D(), groove = new Path2D(), guides = new Path2D(), slivers = new Path2D(), outline = new Path2D();
+  for (const e of scene.edges) { const t = e.role === 'inlay' ? inlay : e.role === 'groove' ? groove : joint; for (const c of e.curves) addCurve(t, c); }
+  for (const c of scene.guides) addCurve(guides, c);
+  const faces = scene.faces.map(f => {
+    const path = ringsPath(f.rings);
+    if (f.sliver) slivers.addPath(path);
+    return { id: f.id, cls: f.cls, path, sliver: f.sliver };
+  });
+  const o = scene.outline;
+  outline.moveTo(o[0][0], o[0][1]);
+  for (let k = 1; k < o.length; k++) outline.lineTo(o[k][0], o[k][1]);
+  outline.closePath();
+  return { arr, period: arr.period, faces, joint, inlay, groove, guides, slivers, outline };
+}
+
+function readColors(): Colors {
+  const cs = getComputedStyle(document.documentElement);
+  const v = (name: string): string => cs.getPropertyValue(name).trim();
+  return { accent: v('--accent'), bg: v('--bg'), fg: v('--fg'), fill: v('--fill'), tint: v('--tint'), guide: v('--guide') };
+}
+
+export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2d context unavailable');
+  const colors = readColors();
+  let paths: Paths | null = null;
+  let state: DrawState = {};
+  let view: View = { cx: 0, cy: 0, pxPerMm: 1, w: 1, h: 1 };
+  let fitted = false;
+  let sized = false; // the first real size has arrived: fitting before it would fit a 1 px view
+  let raf = 0;
+  let dpr = 1;
+
+  canvas.style.touchAction = 'none';
+
+  function resize(w: number, h: number): void {
+    dpr = window.devicePixelRatio || 1;
+    if (w > 0 && h > 0) sized = true;
+    view = { ...view, w: Math.max(1, w), h: Math.max(1, h) };
+    canvas.width = Math.max(1, Math.round(view.w * dpr));
+    canvas.height = Math.max(1, Math.round(view.h * dpr));
+    if (paths && !fitted) doFit();
+    draw();
+  }
+
+  function doFit(): void {
+    if (!paths || !sized) return;
+    view = fit(view, paths.period);
+    fitted = true;
+  }
+
+  function draw(): void {
+    const c = ctx!;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.fillStyle = colors.bg;
+    c.fillRect(0, 0, canvas.width, canvas.height);
+    if (!paths) return;
+    const p = paths;
+    const s = view.pxPerMm;
+    const k = s * dpr; // device px per mm
+    const lo = toMm(view, 0, view.h), hi = toMm(view, view.w, 0);
+    const copies = periodCopies(p.period, lo, hi);
+    const { A, B } = p.period;
+    const place = (i: number, j: number): void => {
+      const dx = i * A[0] + j * B[0], dy = i * A[1] + j * B[1];
+      c.setTransform(k, 0, 0, -k, dpr * view.w / 2 + (dx - view.cx) * k, dpr * view.h / 2 + (view.cy - dy) * -k * -1);
+    };
+    // Screen y of mm y is h/2 - (y - cy)·s: device = dpr·h/2 + (cy - y)·k, and the path's y enters as -k·y.
+    const each = (fn: () => void): void => { for (const [i, j] of copies) { place(i, j); fn(); } };
+    const px = (n: number): number => n / s; // CSS px → mm under the transform (dpr is in the transform)
+    c.lineJoin = 'round';
+    c.lineCap = 'butt';
+    c.setLineDash([]);
+
+    each(() => {
+      c.fillStyle = colors.fill;
+      for (const f of p.faces) if (f.cls !== state.selectedClass) c.fill(f.path, 'evenodd');
+      if (state.selectedClass !== undefined) {
+        c.fillStyle = colors.tint;
+        for (const f of p.faces) if (f.cls === state.selectedClass) c.fill(f.path, 'evenodd');
+      }
+    });
+    c.strokeStyle = colors.fg;
+    c.lineWidth = px(WIDTH.ink);
+    each(() => c.stroke(p.joint));
+    c.lineWidth = px(WIDTH.inlay);
+    each(() => c.stroke(p.inlay));
+    c.lineWidth = px(WIDTH.grooveOuter);
+    each(() => c.stroke(p.groove));
+    c.strokeStyle = colors.bg;
+    c.lineWidth = px(WIDTH.grooveInner);
+    each(() => c.stroke(p.groove));
+
+    c.strokeStyle = colors.guide;
+    c.lineWidth = px(WIDTH.ink);
+    c.setLineDash(DASH_GUIDE.map(px));
+    each(() => c.stroke(p.guides));
+    c.strokeStyle = colors.accent;
+    c.setLineDash(DASH_SLIVER.map(px));
+    each(() => c.stroke(p.slivers));
+    c.setLineDash([]);
+    c.lineWidth = px(WIDTH.hair);
+    each(() => c.stroke(p.outline));
+    if (state.hoverFace !== undefined) {
+      const f = p.faces.find(q => q.id === state.hoverFace);
+      if (f) { c.lineWidth = px(WIDTH.hover); each(() => c.stroke(f.path)); }
+    }
+    c.setTransform(1, 0, 0, 1, 0, 0);
+  }
+
+  function schedule(): void {
+    if (raf) return;
+    raf = requestAnimationFrame(() => { raf = 0; draw(); });
+  }
+
+  // Pan: middle or right drag; a primary or touch drag too while view-only.
+  let pan: { id: number; x: number; y: number } | null = null;
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  canvas.addEventListener('pointerdown', e => {
+    if (!(e.button === 1 || e.button === 2 || (e.button === 0 && isViewOnly()))) return;
+    e.preventDefault();
+    pan = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (!pan || pan.id !== e.pointerId) return;
+    view = { ...view, cx: view.cx - (e.clientX - pan.x) / view.pxPerMm, cy: view.cy + (e.clientY - pan.y) / view.pxPerMm };
+    pan.x = e.clientX; pan.y = e.clientY;
+    schedule();
+  });
+  const endPan = (e: PointerEvent): void => { if (pan && pan.id === e.pointerId) pan = null; };
+  canvas.addEventListener('pointerup', endPan);
+  canvas.addEventListener('pointercancel', endPan);
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    const r = canvas.getBoundingClientRect();
+    const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+    view = zoomAt(view, e.clientX - r.left, e.clientY - r.top, Math.exp(-dy * 0.0015));
+    schedule();
+  }, { passive: false });
+
+  const ro = new ResizeObserver(entries => {
+    const r = entries[0].contentRect;
+    resize(r.width, r.height); // keeps centre and scale
+  });
+  ro.observe(canvas);
+  const r0 = canvas.getBoundingClientRect();
+  if (r0.width > 0 && r0.height > 0) resize(r0.width, r0.height);
+
+  return {
+    setArrangement(a) {
+      if (!paths || paths.arr !== a) paths = buildPaths(a, sceneOf(a));
+      if (!fitted) doFit();
+      draw();
+    },
+    setDrawState(s) { state = s; schedule(); },
+    invalidate: schedule,
+    fit() { doFit(); schedule(); },
+    view: () => view,
+    redrawMs() { const t = performance.now(); draw(); return performance.now() - t; },
+    dispose() { ro.disconnect(); if (raf) cancelAnimationFrame(raf); },
+  };
+}

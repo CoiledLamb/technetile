@@ -1,0 +1,34 @@
+// The geometry of one period, ready to draw: faces grouped by torus face, real edges with their
+// roles and exact curves, guides, and F's outline. Everything is in F (mm, untranslated); the
+// canvas repeats it per period copy. Pure ES2022.
+
+import { isSliver } from '../kernel/index';
+import type { Arrangement, Curve, EdgeRole, Vec2 } from '../kernel/index';
+
+export interface Scene {
+  faces: { id: number; cls: number; rings: Vec2[][]; sliver: boolean }[]; // planar faces (ring + holes), grouped by torus face
+  edges: { torusEdge: number; role: EdgeRole; curves: Curve[] }[];        // non-virtual planar edges, exact curves
+  guides: Curve[];
+  outline: Vec2[];                                                        // F's parallelogram
+}
+
+export function sceneOf(arr: Arrangement): Scene {
+  const { planar, torus, classified, period } = arr;
+  const faces = torus.faces.map(f => {
+    const rings: Vec2[][] = [];
+    for (const part of f.parts) {
+      const pf = planar.faces[part.planarFace];
+      if (pf.ring.length > 0) rings.push(pf.ring);
+      for (const h of pf.holes) if (h.length > 0) rings.push(h);
+    }
+    return { id: f.id, cls: classified.faceClass[f.id] ?? 0, rings, sliver: isSliver(f) };
+  });
+  const edges = torus.edges.map(e => ({
+    torusEdge: e.id,
+    role: classified.edgeRoles[e.id] ?? 'joint',
+    curves: e.pieces.map(p => planar.edges[p.edge].curve).filter((_, k) => !planar.edges[e.pieces[k].edge].virtual),
+  }));
+  const { O, A, B } = period;
+  const outline: Vec2[] = [O, [O[0] + A[0], O[1] + A[1]], [O[0] + A[0] + B[0], O[1] + A[1] + B[1]], [O[0] + B[0], O[1] + B[1]]];
+  return { faces, edges, guides: arr.guides, outline };
+}
