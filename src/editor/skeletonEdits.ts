@@ -52,12 +52,12 @@ const same = (a: unknown, b: unknown): boolean =>
 // Skeleton and snap density
 
 /** True when w:h is one of the rotated-square aspects (or an inverse). */
-export function aspectOnList(w: number, h: number): boolean {
+function aspectOnList(w: number, h: number): boolean {
   return ASPECTS.some(([n, d]) => { const t = n / d; return Math.abs(w / h - t) <= 1e-9 * t || Math.abs(h / w - t) <= 1e-9 * t; });
 }
 
 /** The height for width w nearest h (by |log ratio|) among the rotated-square aspects; h itself when on the list. */
-export function nearestAspectH(w: number, h: number): number {
+function nearestAspectH(w: number, h: number): number {
   if (aspectOnList(w, h)) return h;
   const r = Math.log(w / h);
   let best = h, bd = Infinity;

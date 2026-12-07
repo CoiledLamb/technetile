@@ -6,8 +6,7 @@
 import type { Built, Failed } from '../editor/kernelClient';
 import type { Recipe } from '../editor/recipe';
 import {
-  aspectOnList, failedRepeat, nearestAspectH, presentRepeat, requestRepeat, retryRepeat, setSkeleton,
-  setSnapDensity, type PendingRepeat,
+  failedRepeat, presentRepeat, requestRepeat, retryRepeat, setSkeleton, setSnapDensity, type PendingRepeat,
 } from '../editor/skeletonEdits';
 import type { LatticeType, Rat, Skeleton } from '../kernel/index';
 import { loadLibrary, menuSections } from './library';
@@ -95,8 +94,6 @@ export function createSidebar(d: SidebarDeps): Sidebar {
   };
   cw.addEventListener('change', onCell);
   ch.addEventListener('change', onCell);
-  const aspectFix = mk('button', 'sd-btn sd-fix');
-  aspectFix.addEventListener('click', () => { skel({ rotationDeg: 45 }, cellErr); d.focusCanvas(); });
 
   const drop = group(DROPS, v => skel({ drop: v }, dropErr));
   const splitSel = (axis: 'x' | 'y'): HTMLSelectElement => {
@@ -156,7 +153,7 @@ export function createSidebar(d: SidebarDeps): Sidebar {
   d.host.replaceChildren(
     row('', lat.el), latErr,
     row('rotate', rotEl),
-    cellRow, aspectFix, cellErr,
+    cellRow, cellErr,
     dropRow, splitRow, dropErr,
     row('repeat', rn, mk('span', 'sd-x', '×'), rm), repErr, repNote,
     row('snap', snap.el),
@@ -181,9 +178,6 @@ export function createSidebar(d: SidebarDeps): Sidebar {
     cw.value = fmt(sk.cellMm[0]);
     ch.value = fmt(sk.cellMm[1]);
     ch.hidden = !square; times.hidden = !square;
-    const off = square && sk.rotationDeg === 45 && !aspectOnList(sk.cellMm[0], sk.cellMm[1]);
-    aspectFix.hidden = !off;
-    if (off) aspectFix.textContent = `${fmt(sk.cellMm[0])} × ${fmt(nearestAspectH(sk.cellMm[0], sk.cellMm[1]))} mm`;
     dropRow.hidden = !square; splitRow.hidden = !square;
     for (const [v, b] of drop.btns) b.setAttribute('aria-pressed', String(sameRat(v, sk.drop)));
     fillSplit(ix, sk.intervals?.x);
