@@ -21,6 +21,14 @@
 //   one curve whose parameters are within tolMm of arc length. Runs of consecutive records with one
 //   weld component collapse to one cut, so no edge shorter than tolMm survives (RF2). Segment ends
 //   are snapped to their vertex's representative point; arcs keep their angles.
+// - Accepted spec deviation: the weld is distance-only. Spec §6.1 asks for "symbolic identity
+//   first, distance second"; the plan dropped the symbolic step (pieces reach this stage as plain
+//   curves, without the snap identities they came from). The evidence that distance alone suffices
+//   at tolMm = 1e-6·cell: the robustness fuzz (tests/kernel/fuzz.test.ts, 5000 recipes whose
+//   segment ends are often x-snaps of earlier strokes) builds every recipe with exact area sums,
+//   the torus Euler relation and interior points that locate back to their faces, and the
+//   tangency, overlap and near-coincident-cut tests (RF1, RF2) pass without a symbolic merge.
+//   Revisit if a recipe ever welds two distinct snaps closer than tolMm or splits one snap.
 // - Overlaps (RF1). Overlapping pieces are cut at each other's overlap ends; the coincident
 //   sub-edges that result (same two vertices, same geometry) merge into one edge owned by the lowest
 //   strokeIndex. Other contributing strokes are listed in `mergedFrom` (deduped, never the owner).
