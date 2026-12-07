@@ -7,7 +7,7 @@ import type { Arrangement, Vec2 } from '../kernel/index';
 import type { Recipe } from './recipe';
 
 export interface EdgeHit { kind: 'edge'; torusEdge: number; planarEdge: number; strokes: string[]; mid: Vec2 /* mm, base copy */; copy: [number, number]; distMm: number }
-export interface GuideHit { kind: 'guide'; stroke: string; distMm: number }
+export interface GuideHit { kind: 'guide'; stroke: string; curves: Curve[] /* the guide, mm, base copy */; mid: Vec2 /* on the hit curve */; distMm: number }
 
 interface Cache { box: [Vec2, Vec2][]; torusOf: Int32Array; guideBox: [Vec2, Vec2][]; guideIds: string[] | null }
 const caches = new WeakMap<Arrangement, Cache>();
@@ -84,9 +84,10 @@ export function hitEdge(arr: Arrangement, r: Recipe, cursor: Vec2, maxMm: number
   });
   const e = edge as { id: number; d: number; copy: [number, number] } | null;
   const gd = guide as { k: number; d: number } | null;
-  if (gd && (!e || gd.d < e.d - 1e-9)) {
-    const stroke = guideIds(arr, r, c)[gd.k];
-    return stroke ? { kind: 'guide', stroke, distMm: gd.d } : null;
+  const ids = gd ? guideIds(arr, r, c) : [];
+  const gStroke = gd ? ids[gd.k] : '';
+  if (gd && gStroke && (!e || gd.d < e.d - 1e-9)) { // a guide with no known stroke falls through to the edge
+    return { kind: 'guide', stroke: gStroke, curves: arr.guides.filter((_, k) => ids[k] === gStroke), mid: curveMid(arr.guides[gd.k]), distMm: gd.d };
   }
   if (!e) return null;
   const pe = arr.planar.edges[e.id];

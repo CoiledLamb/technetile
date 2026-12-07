@@ -3,7 +3,8 @@
 
 import { cancel, dropCursor, drawClick, drawMove, initDraw, isDrawingTool, preview, setTool, toggleGuide, type DrawState, type Tool } from '../editor/tools/draw';
 import type { Built } from '../editor/kernelClient';
-import { hitEdge, type EdgeHit, type GuideHit } from '../editor/hit';
+import { createEraseTracker, type EraseTarget } from '../editor/eraseTracker';
+import type { EdgeHit, GuideHit } from '../editor/hit';
 import { sameRecipe, type Recipe } from '../editor/recipe';
 import { eraseEdge, eraseWhole } from '../editor/tools/erase';
 import type { Arrangement } from '../kernel/index';
@@ -34,21 +35,15 @@ export function createInput(d: InputDeps): Input {
   let state: DrawState = initDraw('segment'); // default tool on load
   let cursor: Vec2 | null = null;
 
-  let scrub: { arr: Arrangement; r: Recipe; erased: Set<number>; whole: boolean } | null = null;
+  const tracker = createEraseTracker();
+  let scrub: { t: EraseTarget; whole: boolean } | null = null;
 
-  /** The latest build and a recipe for it, once it is the present's build: edits aimed at older geometry could miss. */
-  const synced = (): { arr: Arrangement; r: Recipe } | null => {
+  /** What erasing aims at: the last good build (what is on screen), never waiting for the present's. */
+  const target = (): EraseTarget | null => {
     const b = d.built();
-    if (!b) return null;
-    const r: Recipe = { ...d.recipe(), geometry: b.geometry };
-    return sameRecipe(r, d.recipe()) ? { arr: b.arrangement, r } : null;
+    return b ? tracker.target(b.arrangement, b.geometry, d.recipe()) : null;
   };
   const reachMm = (): number => REACH_PX / d.view.view().pxPerMm;
-  const hitAt = (c: Vec2): { hit: EdgeHit | GuideHit; arr: Arrangement } | null => {
-    const s = synced();
-    const hit = s && hitEdge(s.arr, s.r, c, reachMm());
-    return s && hit ? { hit, arr: s.arr } : null;
-  };
   /** Erase what a hit names: the edge, or with `whole` its line; a guide goes whole. */
   const apply = (hit: EdgeHit | GuideHit, arr: Arrangement, whole: boolean): void => {
     const r = d.recipe();
@@ -56,11 +51,16 @@ export function createInput(d: InputDeps): Input {
     if (!sameRecipe(next, r)) d.commit(next);
     d.view.setEdgeHover(null);
   };
-  /** The highlight and × on the hovered edge: only in erase and select. */
+  /** The highlight and × on the hovered edge or guide: only in erase and select. */
   const showHover = (): void => {
-    const h = cursor && (state.tool === 'erase' || state.tool === 'select') && !scrub ? hitAt(cursor) : null;
-    if (h?.hit.kind === 'edge') d.view.setEdgeHover({ curves: [h.arr.planar.edges[h.hit.planarEdge].curve], mid: h.hit.mid });
-    else d.view.setEdgeHover(null);
+    const t = cursor && (state.tool === 'erase' || state.tool === 'select') && !scrub ? target() : null;
+    const hit = t && cursor ? tracker.peek(t, cursor, reachMm()) : null;
+    if (!t || !hit) { d.view.setEdgeHover(null); return; }
+    if (hit.kind === 'guide') { d.view.setEdgeHover({ curves: hit.curves, mid: hit.mid }); return; }
+    // The whole span goes, not just the piece under the cursor.
+    const pl = t.arr.planar;
+    const curves = t.arr.torus.edges[hit.torusEdge].pieces.filter(p => !pl.edges[p.edge].virtual).map(p => pl.edges[p.edge].curve);
+    d.view.setEdgeHover({ curves, mid: hit.mid });
   };
 
   const label = (): string => LETTER[state.tool] + (state.guide ? ' G' : '');
@@ -88,25 +88,20 @@ export function createInput(d: InputDeps): Input {
     },
     down(c, shift) {
       if (state.tool !== 'erase') return false;
-      const s = synced();
-      if (!s) return false;
+      const t = target();
+      if (!t) return false;
       d.begin();
-      scrub = { arr: s.arr, r: s.r, erased: new Set(), whole: shift };
+      scrub = { t, whole: shift };
       d.view.setEdgeHover(null);
-      const hit = hitEdge(s.arr, s.r, c, reachMm());
-      if (hit) {
-        if (hit.kind === 'edge') scrub.erased.add(hit.torusEdge);
-        apply(hit, s.arr, shift);
-      }
+      const hit = tracker.take(t, c, reachMm(), shift);
+      if (hit) apply(hit, t.arr, shift);
       return true;
     },
     drag(c) {
       if (!scrub || scrub.whole) return;
       // Hits stay on the arrangement the drag began with; each torus edge goes once.
-      const hit = hitEdge(scrub.arr, scrub.r, c, reachMm());
-      if (hit?.kind !== 'edge' || scrub.erased.has(hit.torusEdge)) return;
-      scrub.erased.add(hit.torusEdge);
-      apply(hit, scrub.arr, false);
+      const hit = tracker.take(scrub.t, c, reachMm(), false);
+      if (hit?.kind === 'edge') apply(hit, scrub.t.arr, false);
     },
     up() { if (scrub) { scrub = null; d.end(); showHover(); } },
     click(at) {
@@ -143,8 +138,9 @@ export function createInput(d: InputDeps): Input {
     if ((k === 'x' || k === 'delete' || k === 'backspace') && !scrub) {
       e.preventDefault();
       if (e.repeat || !cursor) return;
-      const h = hitAt(cursor);
-      if (h) apply(h.hit, h.arr, e.shiftKey);
+      const t = target();
+      const hit = t && tracker.take(t, cursor, reachMm(), e.shiftKey);
+      if (t && hit) apply(hit, t.arr, e.shiftKey);
       return;
     }
     if (e.shiftKey) return;

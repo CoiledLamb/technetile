@@ -51,9 +51,13 @@ function eraseSkeleton(r: Recipe, arr: Arrangement, id: string): Recipe {
  * roles); a referenced one becomes a guide, stamped anew. A skeleton line gets erasures. A guide is
  * deleted if unreferenced, else the recipe is returned as is.
  */
+export function wholeStroke(hit: EdgeHit | GuideHit): string | undefined {
+  return hit.kind === 'guide' ? hit.stroke : [...hit.strokes].reverse().find(s => !s.startsWith('sk.')) ?? hit.strokes[0];
+}
+
 export function eraseWhole(r: Recipe, arr: Arrangement, hit: EdgeHit | GuideHit): Recipe {
   const strokes = r.geometry.strokes;
-  const id = hit.kind === 'guide' ? hit.stroke : [...hit.strokes].reverse().find(s => !s.startsWith('sk.')) ?? hit.strokes[0];
+  const id = wholeStroke(hit);
   if (id === undefined) return r;
   if (id.startsWith('sk.')) return eraseSkeleton(r, arr, id);
   const s = strokes.find(x => x.id === id);

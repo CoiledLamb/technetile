@@ -113,13 +113,14 @@ describe('erase', () => {
     const arr = buildArrangement(r.geometry);
     const hit = hitEdge(arr, r, [152, 150], 5) as GuideHit;
     expect(hit).toMatchObject({ kind: 'guide', stroke: 'u1' });
+    expect(hit.curves).toHaveLength(1);
     expect(eraseWhole(r, arr, hit).geometry.strokes.some(s => s.id === 'u1')).toBe(false);
     const cand = intersectionSnapCandidates(r.geometry, [[-10, -10], [310, 310]]).find(c => c.ref.k === 'x' && (c.ref.a === 'u1' || c.ref.b === 'u1'));
     // a stroke whose endpoint is an x-snap on the guide
     expect(cand).toBeDefined();
     const r2 = withStrokes(r, [stamp(seg('u2', g(0, 0, [0, 1], [0, 1]), cand!.ref), 2)]);
     const arr2 = buildArrangement(r2.geometry);
-    expect(sameRecipe(eraseWhole(r2, arr2, { kind: 'guide', stroke: 'u1', distMm: 0 }), r2)).toBe(true);
+    expect(sameRecipe(eraseWhole(r2, arr2, { kind: 'guide', stroke: 'u1', curves: [], mid: [150, 150], distMm: 0 }), r2)).toBe(true);
   });
 });
 
