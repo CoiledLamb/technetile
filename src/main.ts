@@ -6,6 +6,7 @@ import type { Recipe } from './editor/recipe';
 import { buildLayout } from './ui/layout';
 import { createCanvas } from './ui/canvas';
 import { createInput, type Input } from './ui/input';
+import { createSidebar, type Sidebar } from './ui/sidebar';
 import { createStatusbar } from './ui/statusbar';
 import { createPersistence, loadInitial } from './ui/persistence';
 
@@ -49,9 +50,16 @@ const view2d = createCanvas(layout.canvas);
 /** Every finished build repaints the 2D view; a failed build leaves the last drawing alone. */
 let latestBuilt: Built | null = null;
 let input: Input | null = null;
-function redraw(b: Built): void { latestBuilt = b; view2d.setArrangement(b.arrangement); input?.rebuilt(); }
+let sidebar: Sidebar | null = null;
+let fitNext = false; // a starter was loaded: fit the view to its build
+function redraw(b: Built): void {
+  latestBuilt = b;
+  view2d.setArrangement(b.arrangement);
+  if (fitNext) { fitNext = false; view2d.fit(); }
+  input?.rebuilt();
+}
 
-kernel.onBuilt(b => { statusbar.setFailure(null); statusbar.setBuilt(b); redraw(b); });
+kernel.onBuilt(b => { statusbar.setFailure(null); statusbar.setBuilt(b); redraw(b); sidebar?.setBuilt(b); });
 kernel.onFailed(f => statusbar.setFailure({ code: f.code, message: f.message }));
 
 async function start(): Promise<void> {
@@ -67,8 +75,20 @@ async function start(): Promise<void> {
     const r = history.present();
     kernel.request(r.geometry);
     persistence.changed(r);
+    sidebar?.sync(r);
   };
   const commit = (r: Recipe): void => { if (history.commit(r)) changed(); };
+  const focusCanvas = (): void => layout.canvas.focus({ preventScroll: true });
+
+  // Skeleton, repeat, snap density and starters: one commit per control change.
+  sidebar = createSidebar({
+    host: layout.sidebar,
+    recipe: () => history.present(),
+    built: () => latestBuilt,
+    commit,
+    commitStarter: r => { if (history.commit(r)) { fitNext = true; changed(); } },
+    focusCanvas,
+  });
 
   kernel.request(history.present().geometry);
 

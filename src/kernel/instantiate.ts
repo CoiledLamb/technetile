@@ -443,7 +443,7 @@ export function spanOf(g: Geometry, resolved: Resolved[], ref: EdgeRef): Curve |
  * that overlaps a translate of it, so the edge disappears on the torus even when S overlaps its
  * own translates.
  */
-function applyErasures(g: Geometry, ctx: Ctx, resolved: Resolved[], notices: string[]): void {
+function applyErasures(g: Geometry, ctx: Ctx, resolved: Resolved[], notices: string[], spans?: (Curve | null)[]): void {
   const byId = new Map(resolved.map(r => [r.stroke, r]));
   // Erasures with one stamped seq are one edit: they cut against the other strokes as they stood
   // before the edit, so erasing a span where two strokes overlap picks the same span on both.
@@ -452,10 +452,11 @@ function applyErasures(g: Geometry, ctx: Ctx, resolved: Resolved[], notices: str
   g.erasures.forEach((er, k) => {
     if (er.seq === undefined || er.seq !== batchSeq) { batchSeq = er.seq; before = er.seq === undefined ? undefined : resolved.map(r => ({ ...r })); }
     const picked = pickSpan(ctx, byId, resolved, er, before);
-    if (!picked) { notices.push(`erasure ${k}: no edge near [${er.near[0]}, ${er.near[1]}] on ${er.stroke}`); return; }
+    if (!picked) { spans?.push(null); notices.push(`erasure ${k}: no edge near [${er.near[0]}, ${er.near[1]}] on ${er.stroke}`); return; }
     const { S, ci, s, e } = picked;
     const c = S.curves[ci];
     const removed = spanCurve(c, s, e, S.closed);
+    spans?.push(removed);
     const next: Curve[] = [];
     S.curves.forEach((cj, j) => {
       const cut: [number, number][] = j === ci ? [[s, e]] : [];
@@ -476,6 +477,19 @@ export function resolveStrokes(g: Geometry): { resolved: Resolved[]; notices: st
   const { resolved, notices } = resolveSnaps(g, ctx);
   applyErasures(g, ctx, resolved, notices);
   return { resolved, notices };
+}
+
+/**
+ * The span each erasure removes, in recipe order (null: it found no edge, a notice in the build):
+ * one curve on its stroke's own curve (period copy 0), exactly as applyErasures picks it. The
+ * editor rewrites erasures from these (a fresh `near` at the span's middle, never a boundary).
+ */
+export function erasureSpans(g: Geometry): (Curve | null)[] {
+  const ctx = context(g);
+  const { resolved, notices } = resolveSnaps(g, ctx);
+  const spans: (Curve | null)[] = [];
+  applyErasures(g, ctx, resolved, notices, spans);
+  return spans;
 }
 
 /**
