@@ -1,0 +1,17 @@
+{
+  "name": "Day's hexagram ground",
+  "geometry": {
+    "skeleton": { "lattice": "triangle", "cellMm": [100, 100], "rotationDeg": 0, "drop": [0, 1] },
+    "repeat": [2, 2],
+    "strokes": [],
+    "erasures": [
+      { "stroke": "sk.a.0.0", "near": [0.37, 0] },
+      { "stroke": "sk.a.1.0", "near": [1.63, 0] },
+      { "stroke": "sk.b.0.0", "near": [0, 0.37] },
+      { "stroke": "sk.b.0.1", "near": [0, 1.63] },
+      { "stroke": "sk.c.1.0", "near": [1.63, 0.37] },
+      { "stroke": "sk.c.0.1", "near": [0.37, 1.63] }
+    ],
+    "roles": []
+  }
+}

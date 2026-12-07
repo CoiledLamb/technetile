@@ -1,0 +1,19 @@
+{
+  "name": "Basketweave",
+  "geometry": {
+    "skeleton": { "lattice": "square", "cellMm": [100, 100], "rotationDeg": 0, "drop": [0, 1] },
+    "repeat": [4, 4],
+    "strokes": [],
+    "erasures": [
+      { "stroke": "sk.v.1.0", "near": [1, 0.37] },
+      { "stroke": "sk.v.1.1", "near": [1, 1.37] },
+      { "stroke": "sk.v.3.2", "near": [3, 2.37] },
+      { "stroke": "sk.v.3.3", "near": [3, 3.37] },
+      { "stroke": "sk.h.2.1", "near": [2.37, 1] },
+      { "stroke": "sk.h.3.1", "near": [3.37, 1] },
+      { "stroke": "sk.h.0.3", "near": [0.37, 3] },
+      { "stroke": "sk.h.1.3", "near": [1.37, 3] }
+    ],
+    "roles": []
+  }
+}

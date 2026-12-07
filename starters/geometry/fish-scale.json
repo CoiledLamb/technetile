@@ -1,0 +1,20 @@
+{
+  "name": "Fish scale",
+  "geometry": {
+    "skeleton": { "lattice": "square", "cellMm": [200, 100], "rotationDeg": 0, "drop": [1, 2] },
+    "repeat": [1, 1],
+    "strokes": [
+      { "id": "scale", "kind": "arc",
+        "c": { "k": "g", "i": 0, "j": 0, "u": [1, 2], "v": [0, 1] },
+        "r": { "k": "g", "i": 0, "j": 0, "u": [1, 1], "v": [0, 1] },
+        "from": { "k": "g", "i": 0, "j": 0, "u": [1, 1], "v": [0, 1] },
+        "to": { "k": "g", "i": 0, "j": 0, "u": [0, 1], "v": [0, 1] } }
+    ],
+    "erasures": [
+      { "stroke": "sk.h.0.0", "near": [0.19, 0] },
+      { "stroke": "sk.h.0.0", "near": [0.81, 0] },
+      { "stroke": "sk.v.0.0", "near": [-0.185, 0.37] }
+    ],
+    "roles": []
+  }
+}

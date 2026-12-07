@@ -1,0 +1,10 @@
+{
+  "name": "Triangle",
+  "geometry": {
+    "skeleton": { "lattice": "triangle", "cellMm": [200, 200], "rotationDeg": 0, "drop": [0, 1] },
+    "repeat": [1, 1],
+    "strokes": [],
+    "erasures": [],
+    "roles": []
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "Centre triangle",
+  "geometry": {
+    "skeleton": { "lattice": "square", "cellMm": [600, 300], "rotationDeg": 0, "drop": [0, 1] },
+    "repeat": [1, 1],
+    "strokes": [
+      { "id": "left", "kind": "seg",
+        "p": { "k": "g", "i": 0, "j": 0, "u": [1, 2], "v": [1, 1] },
+        "q": { "k": "g", "i": 0, "j": 0, "u": [0, 1], "v": [0, 1] } },
+      { "id": "right", "kind": "seg",
+        "p": { "k": "g", "i": 0, "j": 0, "u": [1, 2], "v": [1, 1] },
+        "q": { "k": "g", "i": 0, "j": 0, "u": [1, 1], "v": [0, 1] } }
+    ],
+    "erasures": [],
+    "roles": []
+  }
+}

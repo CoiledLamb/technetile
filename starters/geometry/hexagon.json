@@ -1,0 +1,10 @@
+{
+  "name": "Hexagon",
+  "geometry": {
+    "skeleton": { "lattice": "hexagon", "cellMm": [100, 100], "rotationDeg": 0, "drop": [0, 1] },
+    "repeat": [1, 1],
+    "strokes": [],
+    "erasures": [],
+    "roles": []
+  }
+}
