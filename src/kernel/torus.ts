@@ -33,8 +33,13 @@
 //   copies along its wrap (middle copy), a two-wrap face with any real boundary (holes, slits)
 //   across a 3 × 3 block of copies along its two wraps. A neck is a double-normal chord between two
 //   exact boundary curves (neck.ts), one end on the base copy, staying inside the copies. Only a
-//   face with no real boundary at all (the whole torus) reads the sentinel min(|A|, |B|). Copies are
-//   subsets of the unwrapped face, so the inradius can only under-read and every neck found is real.
+//   face with no real boundary at all (the whole torus) reads the sentinel min(|A|, |B|).
+//   Copies are subsets of the unwrapped face, so the inradius can only under-read and every neck
+//   found is real. The neck search is exact (no sampling); it can read wide only where (1) a neck's
+//   chord would leave the copies (cross a cap): past the ±M copies of a single-wrap strip, or out of
+//   the 3 × 3 block; (2) a chord passes within tolMm of another boundary curve or of the centre of a
+//   through-centre family (counted as blocked); (3) an end lies within tolMm of a real vertex. In
+//   cases (2) and (3) the error is tolMm-sized.
 // - Output is JSON-lossless: no Infinity, NaN or −0; optional fields are omitted, not undefined.
 
 import polylabel from 'polylabel';
