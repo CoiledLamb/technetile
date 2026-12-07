@@ -97,3 +97,36 @@ export function hitEdge(arr: Arrangement, r: Recipe, cursor: Vec2, maxMm: number
     mid: curveMid(pe.curve), copy: e.copy, distMm: e.d,
   };
 }
+
+/** The strokes a planar edge carries, as one comparable key. */
+export function strokeKey(arr: Arrangement, planarEdge: number): string {
+  const e = arr.planar.edges[planarEdge];
+  return [...new Set([e.stroke, ...e.mergedFrom])].sort().join('|');
+}
+
+/**
+ * The planar edges one erasure removes with the hit one: the run of its torus edge's chain, either
+ * way, that carries the same strokes. Overlapping curves are cut where each other ends, so a
+ * different stroke set is a different span even where the chain goes on smoothly. Virtual pieces
+ * (F's sides) are walked through, never returned.
+ */
+export function spanPieces(arr: Arrangement, hit: EdgeHit): number[] {
+  const te = arr.torus.edges[hit.torusEdge];
+  const n = te.pieces.length;
+  const at = te.pieces.findIndex(p => p.edge === hit.planarEdge);
+  if (at < 0) return [hit.planarEdge];
+  const key = strokeKey(arr, hit.planarEdge);
+  const real = (k: number): number => te.pieces[(k + n) % n].edge;
+  const same = (k: number): boolean => arr.planar.edges[real(k)].virtual !== false || strokeKey(arr, real(k)) === key;
+  const out = new Set<number>([hit.planarEdge]);
+  const walk = (dir: 1 | -1): void => {
+    for (let s = 1; s < n; s++) {
+      const k = at + dir * s;
+      if (!te.closed && (k < 0 || k >= n)) return;
+      if (!same(k)) return;
+      if (!arr.planar.edges[real(k)].virtual) out.add(real(k));
+    }
+  };
+  walk(1); walk(-1);
+  return [...out];
+}

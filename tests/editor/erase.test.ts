@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { hitEdge, type EdgeHit, type GuideHit } from '../../src/editor/hit';
+import { curveMid, hitEdge, spanPieces, type EdgeHit, type GuideHit } from '../../src/editor/hit';
+import { length as curveLength, type Curve } from '../../src/kernel/curves';
 import { eraseEdge, eraseWhole } from '../../src/editor/tools/erase';
 import { GREY_CUBE, nextSeq, sameRecipe, type Recipe } from '../../src/editor/recipe';
 import { buildArrangement, intersectionSnapCandidates, type Arrangement, type Geometry, type Stroke, type Vec2 } from '../../src/kernel';
@@ -158,5 +159,68 @@ describe('hit', () => {
 
   test('no-op: nothing in reach', () => {
     expect(hitEdge(arr, GREY_CUBE, [mid[0] + 100, mid[1]], 5)).toBeNull();
+  });
+});
+
+describe('coincident curves split each other and erase as one', () => {
+  const C = g(0, 0, [1, 2], [1, 2]), R = g(0, 0, [3, 4], [1, 2]); // centre (150,150), r 75
+  const P0 = R, P90 = g(0, 0, [1, 2], [3, 4]), P180 = g(0, 0, [1, 4], [1, 2]), P270 = g(0, 0, [1, 2], [1, 4]);
+  const circ = (id: string, seq: number): Stroke => stamp(arc(id, C, R), seq);
+  const part = (id: string, seq: number, from: typeof P0, to: typeof P0): Stroke => stamp({ ...arc(id, C, R), from, to }, seq);
+  // Planar pieces (torus edges chain through smooth vertices whatever strokes they carry): the real
+  // pieces carrying id, optionally also carrying `also`, and their total length.
+  const pieces = (arr: Arrangement, id: string, also?: string) => arr.planar.edges.filter(e => {
+    const ss = [e.stroke, ...e.mergedFrom];
+    return !e.virtual && ss.includes(id) && (also === undefined || ss.includes(also));
+  });
+  const total = (es: { curve: Curve }[]): number => es.reduce((a, e) => a + curveLength(e.curve), 0);
+  const hitPiece = (arr: Arrangement, r: Recipe, e: { curve: Curve }): EdgeHit => {
+    const h = hitEdge(arr, r, curveMid(e.curve), 2);
+    if (!h || h.kind !== 'edge') throw new Error('no edge hit');
+    return h;
+  };
+
+  test('an arc on a full circle splits it; the shared quarter is one merged edge and erases as one', () => {
+    const r = withStrokes(GREY_CUBE, [circ('u1', 1), part('u2', 2, P0, P90)]);
+    const arr = buildArrangement(r.geometry);
+    const shared = pieces(arr, 'u1', 'u2');
+    expect(total(shared)).toBeCloseTo(Math.PI / 2 * 75, 4);
+    expect(total(pieces(arr, 'u1'))).toBeCloseTo(2 * Math.PI * 75, 4);
+    expect(pieces(arr, 'u1').length).toBeGreaterThan(shared.length); // split at the arc's ends
+    const next = eraseEdge(r, hitPiece(arr, r, shared[0]));
+    const after = buildArrangement(next.geometry);
+    expect(pieces(after, 'u2')).toHaveLength(0);
+    expect(total(pieces(after, 'u1'))).toBeCloseTo(1.5 * Math.PI * 75, 4);
+  });
+
+  test('a segment on the middle third of an sk.h edge splits it; the outer thirds stay', () => {
+    const r: Recipe = { ...withStrokes(GREY_CUBE, [stamp(seg('u1', g(0, 0, [1, 3], [0, 1]), g(0, 0, [2, 3], [0, 1])), 1)]), snapDensity: 3 };
+    const arr = buildArrangement(r.geometry);
+    const shared = pieces(arr, 'sk.h.0.0', 'u1');
+    expect(total(shared)).toBeCloseTo(100, 4);
+    expect(total(pieces(arr, 'sk.h.0.0'))).toBeCloseTo(300, 4);
+    const after = buildArrangement(eraseEdge(r, hitPiece(arr, r, shared[0])).geometry);
+    expect(pieces(after, 'u1')).toHaveLength(0);
+    expect(total(pieces(after, 'sk.h.0.0'))).toBeCloseTo(200, 4);
+  });
+
+  test('two arcs on one circle overlapping partway split at all four ends and erase the overlap as one', () => {
+    const r = withStrokes(GREY_CUBE, [part('u1', 1, P0, P180), part('u2', 2, P90, P270)]);
+    const arr = buildArrangement(r.geometry);
+    const shared = pieces(arr, 'u1', 'u2');
+    expect(total(shared)).toBeCloseTo(Math.PI / 2 * 75, 4);
+    expect(total(pieces(arr, 'u1'))).toBeCloseTo(Math.PI * 75, 4);
+    expect(total(pieces(arr, 'u2'))).toBeCloseTo(Math.PI * 75, 4);
+    const after = buildArrangement(eraseEdge(r, hitPiece(arr, r, shared[0])).geometry);
+    expect(pieces(after, 'u1', 'u2')).toHaveLength(0);
+    expect(total(pieces(after, 'u1'))).toBeCloseTo(Math.PI / 2 * 75, 4);
+    expect(total(pieces(after, 'u2'))).toBeCloseTo(Math.PI / 2 * 75, 4);
+  });
+
+  test('the span an erase removes is the run of equal strokes, not the whole smooth chain', () => {
+    const r = withStrokes(GREY_CUBE, [circ('u1', 1), part('u2', 2, P0, P90)]);
+    const arr = buildArrangement(r.geometry);
+    const h = hitPiece(arr, r, pieces(arr, 'u1', 'u2')[0]);
+    expect(total(spanPieces(arr, h).map(i => arr.planar.edges[i]))).toBeCloseTo(Math.PI / 2 * 75, 4);
   });
 });

@@ -19,7 +19,7 @@
 //   non-guide strokes edited before the erasure: stroke `seq` (default 0) < erasure `seq` (default
 //   +∞, i.e. after every stroke, which is how recipes without `seq` behave). A stroke drawn later
 //   across an erased span therefore never brings part of it back. The other strokes are cut against
-//   as they stand when the erasure applies (after the erasures before it). Roles pick their span
+//   as they stand when the erasure applies (after the erasures before it, except those of the same stamped `seq`: one edit). Roles pick their span
 //   the same way (`spanOf`, used by classes.ts).
 
 import { bbox, closestParam, intersect, length, overlap, pointAt, split, translate, type Arc, type Curve, type Seg } from './curves';
@@ -402,7 +402,7 @@ function subtract(c: Curve, cut: [number, number][], closed: boolean, tolMm: num
  * cutParams says against the strokes with seq below the ref's (none: +∞, every stroke). null when
  * S is not among `resolved` or too far.
  */
-function pickSpan(ctx: Ctx, byId: Map<string, Resolved>, resolved: Resolved[], ref: EdgeRef): { S: Resolved; ci: number; s: number; e: number } | null {
+function pickSpan(ctx: Ctx, byId: Map<string, Resolved>, resolved: Resolved[], ref: EdgeRef, before?: Resolved[]): { S: Resolved; ci: number; s: number; e: number } | null {
   const S = byId.get(ref.stroke);
   if (!S) return null;
   const reach = ERASE_REACH * ctx.minCellMm;
@@ -417,7 +417,7 @@ function pickSpan(ctx: Ctx, byId: Map<string, Resolved>, resolved: Resolved[], r
     }
   }
   if (ci < 0 || !(bestD <= reach)) return null;
-  const [s, e] = spanAt(S.curves[ci], cutParams(S, ci, resolved, ctx, ref.seq ?? Infinity), bestT, S.closed, ctx.tolMm);
+  const [s, e] = spanAt(S.curves[ci], cutParams(S, ci, before ? before.map(r => (r.stroke === S.stroke ? S : r)) : resolved, ctx, ref.seq ?? Infinity), bestT, S.closed, ctx.tolMm);
   return { S, ci, s, e };
 }
 
@@ -445,8 +445,13 @@ export function spanOf(g: Geometry, resolved: Resolved[], ref: EdgeRef): Curve |
  */
 function applyErasures(g: Geometry, ctx: Ctx, resolved: Resolved[], notices: string[]): void {
   const byId = new Map(resolved.map(r => [r.stroke, r]));
+  // Erasures with one stamped seq are one edit: they cut against the other strokes as they stood
+  // before the edit, so erasing a span where two strokes overlap picks the same span on both.
+  let batchSeq: number | undefined;
+  let before: Resolved[] | undefined;
   g.erasures.forEach((er, k) => {
-    const picked = pickSpan(ctx, byId, resolved, er);
+    if (er.seq === undefined || er.seq !== batchSeq) { batchSeq = er.seq; before = er.seq === undefined ? undefined : resolved.map(r => ({ ...r })); }
+    const picked = pickSpan(ctx, byId, resolved, er, before);
     if (!picked) { notices.push(`erasure ${k}: no edge near [${er.near[0]}, ${er.near[1]}] on ${er.stroke}`); return; }
     const { S, ci, s, e } = picked;
     const c = S.curves[ci];

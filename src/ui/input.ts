@@ -4,7 +4,7 @@
 import { cancel, dropCursor, drawClick, drawMove, initDraw, isDrawingTool, preview, setTool, toggleGuide, type DrawState, type Tool } from '../editor/tools/draw';
 import type { Built } from '../editor/kernelClient';
 import { createEraseTracker, type EraseTarget } from '../editor/eraseTracker';
-import type { EdgeHit, GuideHit } from '../editor/hit';
+import { spanPieces, type EdgeHit, type GuideHit } from '../editor/hit';
 import { sameRecipe, type Recipe } from '../editor/recipe';
 import { eraseEdge, eraseWhole } from '../editor/tools/erase';
 import type { Arrangement } from '../kernel/index';
@@ -58,8 +58,7 @@ export function createInput(d: InputDeps): Input {
     if (!t || !hit) { d.view.setEdgeHover(null); return; }
     if (hit.kind === 'guide') { d.view.setEdgeHover({ curves: hit.curves, mid: hit.mid }); return; }
     // The whole span goes, not just the piece under the cursor.
-    const pl = t.arr.planar;
-    const curves = t.arr.torus.edges[hit.torusEdge].pieces.filter(p => !pl.edges[p.edge].virtual).map(p => pl.edges[p.edge].curve);
+    const curves = spanPieces(t.arr, hit).map(id => t.arr.planar.edges[id].curve);
     d.view.setEdgeHover({ curves, mid: hit.mid });
   };
 
@@ -131,6 +130,7 @@ export function createInput(d: InputDeps): Input {
       else return;
       e.preventDefault();
       state = cancel(state); // a pending point may not survive the step
+      tracker.reset(); // the recipe changes under what was erased
       refresh();
       if (undo) d.undo(); else d.redo();
       return;
