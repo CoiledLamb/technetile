@@ -28,6 +28,7 @@ import {
   fromLattice, GeometryError, latticeBasis, periodVectors, toLattice, validateGeometry,
   type EdgeRef, type EdgeRole, type Geometry, type Skeleton, type SnapRef, type Stroke, type Vec2,
 } from '../kernel/index';
+import { onBuild, onPresent } from './deferred';
 import { curveMid } from './hit';
 import type { Built } from './kernelClient';
 import { sameRecipe, type Recipe } from './recipe';
@@ -483,7 +484,7 @@ export function setRepeat(r: Recipe, n: number, m: number, built?: Built): Resul
 // tried once, when that build lands while that recipe (the same history entry) is still the
 // present; undo, redo, any other commit, or a failed build of that recipe drops it.
 
-export interface PendingRepeat { n: number; m: number; base: Recipe }
+export interface PendingRepeat { n: number; m: number; base: Recipe } // a deferred.ts Tied intent
 type Step = { result: Result | null; pending: PendingRepeat | null };
 
 /**
@@ -499,7 +500,7 @@ export function requestRepeat(r: Recipe, n: number, m: number, built: Built | nu
 
 /** The present is now r (an edit, undo or redo): the pending request survives only on its own base. */
 export function presentRepeat(pending: PendingRepeat | null, r: Recipe): PendingRepeat | null {
-  return pending && pending.base === r ? pending : null;
+  return onPresent(pending, r);
 }
 
 /**
@@ -508,13 +509,13 @@ export function presentRepeat(pending: PendingRepeat | null, r: Recipe): Pending
  * some other recipe leaves it waiting; a present other than the base drops it.
  */
 export function retryRepeat(pending: PendingRepeat | null, r: Recipe, built: Built): Step {
-  if (!pending || pending.base !== r) return { result: null, pending: null };
-  if (!same(built.geometry, r.geometry)) return { result: null, pending };
+  const next = onBuild(pending, r, built.geometry, true);
+  if (!pending || next === 'drop') return { result: null, pending: null };
+  if (next === 'wait') return { result: null, pending };
   return { result: setRepeat(r, pending.n, pending.m, built), pending: null };
 }
 
 /** A build of `geometry` failed; r is the present. A failed build of the base drops the request. */
 export function failedRepeat(pending: PendingRepeat | null, r: Recipe, geometry: Geometry): PendingRepeat | null {
-  const p = presentRepeat(pending, r);
-  return p && !same(geometry, r.geometry) ? p : null;
+  return onBuild(pending, r, geometry, false) === 'wait' ? pending : null;
 }
