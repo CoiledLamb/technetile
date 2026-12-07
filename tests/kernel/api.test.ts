@@ -115,7 +115,7 @@ describe('intersection snap candidates', () => {
     for (const s of out) {
       expect(s.ref.k).toBe('x');
       if (s.ref.k !== 'x') continue;
-      expect(order.indexOf(s.ref.a)).toBeLessThan(order.indexOf(s.ref.b));
+      expect(order.indexOf(s.ref.a)).toBeLessThanOrEqual(order.indexOf(s.ref.b)); // a === b: a stroke meets its own copies
       expect(s.ref.near).toEqual(toLattice(geom.skeleton, s.p));
       const tol = 1e-6 * 300; // the window is inclusive within tolMm
       expect(s.p[0]).toBeGreaterThanOrEqual(-tol); expect(s.p[0]).toBeLessThanOrEqual(300 + tol);
@@ -137,6 +137,30 @@ describe('intersection snap candidates', () => {
         expect(Math.hypot(a[0] - s.p[0], a[1] - s.p[1])).toBeLessThan(1e-9);
       }
     }
+  });
+  test('a stroke meeting its own period copies is offered with a === b (final-review I4)', () => {
+    // A full circle of r = 300 at the cell corner meets its copy one cell over at (150, ±259.81).
+    const geom = withStrokes(greyCube(), [arc('c', g(0,0,[0,1],[0,1]), g(1,0,[0,1],[0,1]))]);
+    const out = intersectionSnapCandidates(geom, [[0, 0], [300, 300]]);
+    const hit = out.find(s => Math.hypot(s.p[0] - 150, s.p[1] - 150 * Math.sqrt(3)) < 1e-9);
+    expect(hit).toBeDefined();
+    expect(hit!.ref).toMatchObject({ k: 'x', a: 'c', b: 'c' });
+    const selfRefs = out.filter(s => s.ref.k === 'x' && s.ref.a === s.ref.b);
+    expect(selfRefs.length).toBeGreaterThan(0);
+    for (const s of selfRefs) {
+      const probe = withStrokes(geom, [seg('probe', s.ref, g(7, 7, [1, 3], [1, 5]))]);
+      const r = resolveStrokes(probe).resolved.find(x => x.stroke === 'probe');
+      expect(r, JSON.stringify(s.ref)).toBeDefined();
+      const a = r!.curves[0].kind === 'seg' ? r!.curves[0].a : [NaN, NaN];
+      expect(Math.hypot(a[0] - s.p[0], a[1] - s.p[1])).toBeLessThan(1e-9);
+    }
+  });
+  test('self-meets never displace a two-stroke ref, and a closed line never meets itself', () => {
+    // Grey cube plus the periodic diagonal: every candidate is a two-stroke meet, as before.
+    const geom = withStrokes(greyCube(), [line('d', g(0,0,[0,1],[0,1]), g(0,0,[1,1],[1,1]))]);
+    const out = intersectionSnapCandidates(geom, [[-100, -100], [700, 500]]);
+    expect(out.length).toBeGreaterThan(0);
+    expect(out.every(s => s.ref.k === 'x' && s.ref.a !== s.ref.b)).toBe(true);
   });
   test('x-snaps of x-snapped strokes are found too', () => {
     const geom = withStrokes(greyCube(), [

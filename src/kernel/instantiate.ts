@@ -410,8 +410,10 @@ export function resolveStrokes(g: Geometry): { resolved: Resolved[]; notices: st
 /**
  * For each pair of resolved strokes (a before b in stroke order), every point where they meet:
  * exactly the points an x-snap { k: 'x', a, b } chooses from (each stands for all its period
- * copies; resolution takes the copy nearest `near`). Pass the pre-erasure strokes, as x-snap
- * resolution sees them.
+ * copies; resolution takes the copy nearest `near`). Then, for each stroke, where it meets its own
+ * period copies (a === b, with the same exclusions snapPoint applies). The self pairs come last so
+ * a point that is also a two-stroke meet keeps its two-stroke ref when callers deduplicate in order.
+ * Pass the pre-erasure strokes, as x-snap resolution sees them.
  */
 export function strokeMeets(g: Geometry, resolved: Resolved[]): { a: string; b: string; pts: Vec2[] }[] {
   const ctx = context(g);
@@ -420,6 +422,10 @@ export function strokeMeets(g: Geometry, resolved: Resolved[]): { a: string; b: 
     for (let j = i + 1; j < resolved.length; j++) {
       out.push({ a: resolved[i].stroke, b: resolved[j].stroke, pts: meetPoints(resolved[i].curves, resolved[j].curves, ctx, false) });
     }
+  }
+  for (const r of resolved) {
+    const pts = meetPoints(r.curves, r.curves, ctx, { closedLine: r.closed && r.curves[0]?.kind === 'seg' });
+    if (pts.length > 0) out.push({ a: r.stroke, b: r.stroke, pts });
   }
   return out;
 }

@@ -83,8 +83,9 @@ export function buildArrangement(g: Geometry): Arrangement {
 /**
  * Intersection snaps visible in the window [corner, corner] (mm, inclusive within tolMm): every point where two
  * strokes meet (skeleton, user strokes and guides; a before b in stroke order; erasures ignored,
- * as x-snap resolution ignores them), in every period copy inside the window, deduplicated within
- * tolMm. Each ref has `near` = toLattice(p), so used as a stroke endpoint it resolves to p. The
+ * as x-snap resolution ignores them), then every point where a stroke meets its own period copies
+ * (a === b), in every period copy inside the window, deduplicated within tolMm (a point that is
+ * both keeps its two-stroke ref). Each ref has `near` = toLattice(p), so used as a stroke endpoint it resolves to p. The
  * window's corners must lie within ±MAX_LATTICE_COORD lattice units (else GeometryError
  * 'window-invalid'), the range recipes accept, so every returned ref is valid by construction.
  */
