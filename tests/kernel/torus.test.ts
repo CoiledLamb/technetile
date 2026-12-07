@@ -3,6 +3,7 @@ import { closestParam, length, pointAt, type Curve } from '../../src/kernel/curv
 import type { Domain } from '../../src/kernel/instantiate';
 import type { Planar } from '../../src/kernel/planar';
 import { glue, locateFace, type Torus, type TorusFace } from '../../src/kernel/torus';
+import { isSliver } from '../../src/kernel/guards';
 import type { Geometry, Vec2 } from '../../src/kernel/types';
 import { arc, bigArc500, centreTriangle, circleInTile, circleTangentToDiagonal, cleanDeep, full, g, greyCube, hex, line, planks, poured, runningBond, seg, sixLinesThroughCentre, sq, T, tri, withStrokes } from './helpers';
 
@@ -245,11 +246,40 @@ describe('details', () => {
     expect(f.principalAxisRad).toBe(0);
     expect(f.interiorPoint).toEqual([domain.O[0] + 0.5 * domain.A[0] + 0.5 * domain.B[0], domain.O[1] + 0.5 * domain.A[1] + 0.5 * domain.B[1]]);
   });
-  test('poured with a circle: torus minus a disk has one hole and two wraps', () => {
-    const t = T({ ...circleInTile(75), erasures: poured().erasures });
+  // Two-wrap faces with holes are measured on a 3 × 3 block of copies (final-review I3); the width
+  // is 2 × inradius of the unwrapped face. Flattened arcs lie inside the circles, so the holes read
+  // slightly small and the width up to 2·flatMm (+ polylabel precision) long.
+  const discs = (r: number): Geometry => ({ ...circleInTile(r), erasures: poured().erasures });
+  test.each([75, 145])('poured with a circle r = %i: one hole, two wraps, width = the disc between four circles', r => {
+    const { domain, t } = full(discs(r));
     const f = t.faces.find(x => x.wraps.length === 2)!;
     expect(f.holeCount).toBe(1);
-    expect(f.minWidthMm).toBe(300);
+    const want = 2 * (150 * Math.SQRT2 - r); // largest disc: centred on a cell corner, touching 4 circles
+    expect(f.minWidthMm).toBeGreaterThan(want - domain.flatMm);
+    expect(f.minWidthMm).toBeLessThan(want + 4 * domain.flatMm);
+    expect(isSliver(f)).toBe(false); // the 10 mm bridges at r = 145 are necks, not the inradius
+  });
+  test('a two-wrap face of 10 mm channels between square holes is a sliver', () => {
+    // Poured plus a square from (5,5) to (295,295): the face around it is a grid of 10 mm channels
+    // whose widest disc sits at a crossing, touching four square corners 5√2 mm away.
+    const k = (u: number, v: number) => g(0, 0, [u, 60], [v, 60]);
+    const geom = { ...withStrokes(greyCube(), [seg('s1', k(1, 1), k(59, 1)), seg('s2', k(59, 1), k(59, 59)), seg('s3', k(59, 59), k(1, 59)), seg('s4', k(1, 59), k(1, 1))]), erasures: poured().erasures };
+    const { domain, t } = full(geom);
+    const f = t.faces.find(x => x.wraps.length === 2)!;
+    expect(f.holeCount).toBe(1);
+    expect(f.minWidthMm).toBeCloseTo(10 * Math.SQRT2, 1);
+    expect(f.minWidthMm).toBeLessThanOrEqual(10 * Math.SQRT2 + domain.flatMm);
+    expect(isSliver(f)).toBe(true);
+  });
+  test('a two-wrap face with only a slit is measured too, not read as the whole torus', () => {
+    // Poured plus one dangling slit from (100,150) to (200,150): real boundary but no area hole. The
+    // widest disc is centred on a cell corner, touching four slit ends √(100² + 150²) mm away.
+    const { domain, t } = full({ ...withStrokes(greyCube(), [seg('d', g(0, 0, [1, 3], [1, 2]), g(0, 0, [2, 3], [1, 2]))]), erasures: poured().erasures });
+    expect(t.faces).toHaveLength(1);
+    expect(t.faces[0].wraps).toHaveLength(2);
+    const want = 2 * Math.hypot(100, 150);
+    expect(t.faces[0].minWidthMm).toBeLessThanOrEqual(want + 1e-9 * want);
+    expect(t.faces[0].minWidthMm).toBeGreaterThan(want - domain.flatMm);
   });
   test.each([
     ['grey cube', greyCube(), 300, 300],

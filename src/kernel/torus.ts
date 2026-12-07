@@ -28,6 +28,11 @@
 // - Exact where it matters: areas are Task 5's exact areas, area moments are exact on the true
 //   curves (chord polygon plus circular segments), and so is `locateFace` (winding numbers). Only
 //   `minWidthMm` (polylabel) works on rings flattened at flatMm.
+// - `minWidthMm` is 2 × inradius of the face unwrapped into the plane: a 0-wrap face as is, a
+//   single-wrap face across enough copies along its wrap (middle copy), a two-wrap face with any
+//   real boundary (holes, slits) across a 3 × 3 block of copies along its two wraps. Only a face
+//   with no real boundary at all (the whole torus) reads the sentinel min(|A|, |B|). Copies are
+//   subsets of the unwrapped face, so the width can only under-read (a false sliver, never a missed one).
 // - Output is JSON-lossless: no Infinity, NaN or −0; optional fields are omitted, not undefined.
 
 import polylabel from 'polylabel';
@@ -44,7 +49,7 @@ export interface TorusFace {
   wraps: [number, number][];        // 0, 1 or 2 independent wrap vectors (periods)
   centroid: Vec2; principalAxisRad: number;
   minAngleDeg: number;              // 180 if the face has no corners
-  minWidthMm: number;               // 2 × inradius (polylabel); min(|A|,|B|) for a two-wrap face
+  minWidthMm: number;               // 2 × inradius (polylabel); min(|A|,|B|) for a two-wrap face with no boundary
   boundaryDegrees: number[];        // sorted degrees of the real vertices on this face's boundary, one per corner occurrence
   interiorPoint: Vec2;
 }
@@ -569,10 +574,19 @@ export function glue(domain: Domain, P: Planar): Torus {
 
     // Width: polylabel on the unwrapped rings.
     let minWidthMm: number;
-    if (w.length === 2) minWidthMm = Math.min(lenA, lenB);
+    if (w.length === 2 && cycles[id] === 0) minWidthMm = Math.min(lenA, lenB); // no real boundary: the whole torus
     else {
       const base = ps.map(p => ({ pf: p.planarFace, o: [p.offset[0], p.offset[1]] as IVec }));
-      if (w.length === 0) minWidthMm = widthOf(ringsOf(base), straightNormals(ps, []));
+      if (w.length === 2) {
+        // Holes (or slits) in a face that wraps both ways: measure on a 3 × 3 block of copies along
+        // the two wrap vectors, so the middle copy is surrounded by its neighbours' holes. The block
+        // is a subset of the unwrapped face, so this never reads wider than the truth.
+        const inst: { pf: number; o: IVec }[] = [];
+        for (let k = -1; k <= 1; k++) for (let l = -1; l <= 1; l++) {
+          for (const b of base) inst.push({ pf: b.pf, o: [b.o[0] + k * w[0][0] + l * w[1][0], b.o[1] + k * w[0][1] + l * w[1][1]] });
+        }
+        minWidthMm = widthOf(ringsOf(inst), straightNormals(ps, []));
+      } else if (w.length === 0) minWidthMm = widthOf(ringsOf(base), straightNormals(ps, []));
       else {
         // Enough copies along the wrap that the caps sit beyond the widest disc of the middle copy.
         const W = mmOf(domain, w[0]), lw = Math.hypot(W[0], W[1]);
