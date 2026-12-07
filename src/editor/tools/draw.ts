@@ -2,6 +2,8 @@
 // pointer and keyboard code lives in src/ui/input.ts.
 
 import type { Curve, Stroke, Vec2 } from '../../kernel/index';
+import { linePeriod } from '../../kernel/instantiate';
+import { MAX_LINE_CROSSINGS } from '../../kernel/validate';
 import { nextSeq, type Recipe } from '../recipe';
 import { normalizeStroke, type Snap } from '../snaps';
 import type { SymMode } from '../status';
@@ -68,6 +70,9 @@ export function drawClick(s: DrawState, at: Snap, r: Recipe): { state: DrawState
       if (at.ref.k !== 'g') return { state: s }; // the kernel needs grid refs
       if (!first) return { state: { ...s, pending: [at] } };
       if (dist(first.p, at.p) < SAME_MM) return { state: s };
+      if (first.ref.k !== 'g') return { state: s };
+      const lp = linePeriod(first.ref, at.ref, r.geometry.repeat); // the kernel refuses a line this fine
+      if (lp !== null && lp.crossings > MAX_LINE_CROSSINGS) return { state: s };
       return finish({ id: '', kind: 'line', p: first.ref, q: at.ref }, cancel(s));
     }
     case 'circle': {

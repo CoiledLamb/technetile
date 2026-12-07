@@ -57,6 +57,19 @@ describe('line', () => {
     expect(strokes[0].kind).toBe('line');
     expect(s.pending).toEqual([]);
   });
+  test('a line the kernel would refuse (over 128 period crossings) is ignored', () => {
+    // At snap ½: (0, 0) → (64, ½) runs 128 cells across per cell up: 128 + 1 crossings.
+    const far: Snap = { ref: g(64, 0, [0, 2], [1, 2]), p: [64 * 300, 150] };
+    const first = drawClick(initDraw('line'), sn(0, 0), grey());
+    const second = drawClick(first.state, far, grey());
+    expect(second.stroke).toBeUndefined();
+    expect(second.state).toEqual(first.state);
+    // 128 crossings exactly is fine, and builds.
+    const edge: Snap = { ref: g(63, 0, [1, 2], [1, 2]), p: [63.5 * 300, 150] };
+    const ok = drawClick(first.state, edge, grey());
+    expect(ok.stroke?.kind).toBe('line');
+    expect(() => buildArrangement(withStrokes(grey().geometry, [ok.stroke!]))).not.toThrow();
+  });
   test('an x-snap click is ignored', () => {
     const x: Snap = { ref: { k: 'x', a: 'a', b: 'b', near: [0.5, 0.5] }, p: [150, 150] };
     const out = drawClick(initDraw('line'), x, grey());
