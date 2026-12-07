@@ -7,16 +7,20 @@ import { createEraseTracker, type EraseTarget } from '../editor/eraseTracker';
 import { spanPieces, type EdgeHit, type GuideHit } from '../editor/hit';
 import { sameRecipe, type Recipe } from '../editor/recipe';
 import { eraseEdge, eraseWhole } from '../editor/tools/erase';
-import type { Arrangement } from '../kernel/index';
+import { locateFace, type Arrangement, type EdgeRole } from '../kernel/index';
+import { mergeFaces, selectAt, setRole, toggleGuide as toggleStrokeGuide, type Selection } from '../editor/tools/select';
+import { toPx } from '../editor/view';
 import { snapsNear } from '../editor/snaps';
 import type { Vec2 } from '../kernel/index';
 import type { CanvasHandle, SnapSource } from './canvas';
 import { isViewOnly } from './layout';
+import { createPopover, type PopoverModel } from './popover';
 import { isMac } from './platform';
 import { blockedBySpace, commandOf, needsFocus } from '../editor/keys';
 
 export interface InputDeps {
   view: CanvasHandle;
+  stage: HTMLElement;     // positioned parent of the canvas: the popover goes in it
   recipe(): Recipe;       // the present recipe
   built(): Built | null;  // the latest build: its snaps and tolerance
   commit(r: Recipe): void; // one finished stroke = one commit
@@ -26,11 +30,12 @@ export interface InputDeps {
   redo(): void;
   onTool(label: string): void; // the tool indicator, e.g. `A G`
 }
-export interface Input { tool(): Tool; dispose(): void }
+export interface Input { tool(): Tool; rebuilt(): void /* a new build is on screen: re-resolve the selection */; dispose(): void }
 
 const LETTER: Record<Tool, string> = { segment: 'S', line: 'L', circle: 'C', arc: 'A', erase: 'E', select: 'V' };
 const FALLBACK_TOL_MM = 1e-3;
 const REACH_PX = 8; // erase hit reach
+const SELECT_REACH_PX = 4; // select: an edge within this wins over the face
 
 export function createInput(d: InputDeps): Input {
   let state: DrawState = initDraw('segment'); // default tool on load
@@ -45,6 +50,7 @@ export function createInput(d: InputDeps): Input {
     return b ? tracker.target(b.arrangement, b.geometry, d.recipe()) : null;
   };
   const reachMm = (): number => REACH_PX / d.view.view().pxPerMm;
+  const reachMmNow = (): number => SELECT_REACH_PX / d.view.view().pxPerMm;
   /** Erase what a hit names: the edge, or with `whole` its line; a guide goes whole. */
   const apply = (hit: EdgeHit | GuideHit, arr: Arrangement, whole: boolean): void => {
     const r = d.recipe();
@@ -61,6 +67,66 @@ export function createInput(d: InputDeps): Input {
     // The whole span goes, not just the piece under the cursor.
     const curves = spanPieces(t.arr, hit).map(id => t.arr.planar.edges[id].curve);
     d.view.setEdgeHover({ curves, mid: hit.mid });
+  };
+
+  // Select: what was picked, where, and a face waiting for its merge neighbour.
+  interface Pick { cursor: Vec2; at: [number, number]; reachMm: number; sel: Selection; armed: number | null }
+  let pick: Pick | null = null;
+  const builtRecipe = (b: Built): Recipe => ({ version: 1, geometry: b.geometry, snapDensity: d.recipe().snapDensity });
+  const modelOf = (p: Pick, arr: Arrangement): PopoverModel | null => {
+    const { sel } = p;
+    if (sel.faces.length > 0) return { kind: 'face', count: sel.faces.length, single: sel.single, merging: p.armed !== null };
+    if (sel.edges.length === 0 && sel.stroke === undefined) return null;
+    const roles = new Set<EdgeRole>(sel.edges.map(e => arr.classified.edgeRoles[e]));
+    const s = sel.stroke === undefined ? undefined : d.recipe().geometry.strokes.find(x => x.id === sel.stroke);
+    return { kind: 'edge', role: roles.size === 1 ? [...roles][0] : null, roles: sel.edges.length > 0, guide: s ? s.guide === true : null };
+  };
+  const closePick = (): void => {
+    if (!pick && !popover.isOpen()) return;
+    pick = null;
+    popover.hide();
+    d.view.setDrawState({ selection: null });
+  };
+  const present = (): void => {
+    const b = d.built();
+    const model = pick && b ? modelOf(pick, b.arrangement) : null;
+    if (!pick || !model) { closePick(); return; }
+    d.view.setDrawState({ selection: { faces: pick.sel.faces, edges: pick.sel.edges } });
+    popover.show(pick.at, model);
+  };
+  const reselect = (single: boolean): void => {
+    const b = d.built();
+    if (!pick || !b) return;
+    pick.sel = selectAt(b.arrangement, builtRecipe(b), pick.cursor, single, pick.reachMm);
+    if (pick.sel.face === undefined) pick.armed = null;
+    present();
+  };
+  const commitIf = (next: Recipe): void => { if (!sameRecipe(next, d.recipe())) d.commit(next); };
+  const popover = createPopover(d.stage, d.view.canvas, {
+    single() { reselect(true); },
+    merge() { if (pick && pick.sel.face !== undefined) { pick.armed = pick.sel.face; present(); } },
+    role(role) {
+      const b = d.built();
+      if (pick && b) commitIf(setRole(d.recipe(), b.arrangement, pick.sel.edges, role));
+    },
+    guide() { if (pick?.sel.stroke !== undefined) commitIf(toggleStrokeGuide(d.recipe(), pick.sel.stroke)); },
+  });
+  /** A select press: pick what is under it, or with a merge armed, the neighbour. */
+  const selectDown = (c: Vec2, shift: boolean): void => {
+    const b = d.built();
+    if (!b) return;
+    if (pick?.armed != null) {
+      const other = locateFace(b.arrangement, c);
+      const a = pick.armed;
+      closePick();
+      if (other >= 0) commitIf(mergeFaces(d.recipe(), b.arrangement, a, other));
+      return;
+    }
+    const reachMm = reachMmNow();
+    const sel = selectAt(b.arrangement, builtRecipe(b), c, shift, reachMm);
+    if (sel.faces.length === 0 && sel.edges.length === 0 && sel.stroke === undefined) { closePick(); return; }
+    pick = { cursor: c, at: toPx(d.view.view(), c), reachMm, sel, armed: null };
+    present();
   };
 
   const label = (): string => LETTER[state.tool] + (state.guide ? ' G' : '');
@@ -87,6 +153,7 @@ export function createInput(d: InputDeps): Input {
       showHover();
     },
     down(c, shift) {
+      if (state.tool === 'select') { selectDown(c, shift); return false; }
       if (state.tool !== 'erase') return false;
       const t = target();
       if (!t) return false;
@@ -149,11 +216,12 @@ export function createInput(d: InputDeps): Input {
         if (t && hit) apply(hit, t.arr, cmd.whole);
         return;
       }
-      case 'cancel': state = cancel(state); refresh(); return;
+      case 'cancel': state = cancel(state); closePick(); refresh(); return;
       case 'guide': state = toggleGuide(state); d.onTool(label()); return;
       case 'symmetry': return; // Task 12
       case 'tool':
         state = setTool(state, cmd.tool);
+        closePick();
         d.view.setSnapSource(source); // clears the old tool's markers
         refresh();
         showHover();
@@ -170,6 +238,7 @@ export function createInput(d: InputDeps): Input {
 
   return {
     tool: () => state.tool,
-    dispose() { window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKeyUp); window.removeEventListener('blur', onBlur); canvas.removeEventListener('blur', onBlur); d.view.setHandlers({}); d.view.setSnapSource(null); d.view.setPreview([]); },
+    rebuilt() { if (pick) reselect(pick.sel.single); },
+    dispose() { window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKeyUp); window.removeEventListener('blur', onBlur); canvas.removeEventListener('blur', onBlur); popover.dispose(); d.view.setHandlers({}); d.view.setSnapSource(null); d.view.setPreview([]); },
   };
 }

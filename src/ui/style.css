@@ -65,3 +65,26 @@ body {
   .frame { grid-template-columns: 1fr; grid-template-areas: "stage" "status"; }
   .sidebar { display: none; }
 }
+
+.popover {
+  position: absolute;
+  display: flex;
+  align-items: stretch;
+  background: var(--bg);
+  border: 1px solid var(--fg);
+  z-index: 1;
+}
+.popover[hidden] { display: none; }
+.popover span, .popover button { padding: 2px 8px; line-height: 1.4; }
+.popover button {
+  font: inherit;
+  color: var(--fg);
+  background: var(--bg);
+  border: 0;
+  border-left: 1px solid var(--rule);
+  cursor: pointer;
+}
+.popover span + button { border-left: 1px solid var(--rule); }
+.popover > :first-child { border-left: 0; }
+.popover button[aria-pressed="true"] { color: var(--accent); }
+.popover button:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }

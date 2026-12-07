@@ -5,7 +5,7 @@ import { createHistory, type History } from './editor/history';
 import type { Recipe } from './editor/recipe';
 import { buildLayout } from './ui/layout';
 import { createCanvas } from './ui/canvas';
-import { createInput } from './ui/input';
+import { createInput, type Input } from './ui/input';
 import { createPersistence, loadInitial } from './ui/persistence';
 
 const host = document.getElementById('app');
@@ -38,7 +38,8 @@ const showStatus = (): void => { layout.status.textContent = [toolLabel, ...star
 const view2d = createCanvas(layout.canvas);
 /** Every finished build repaints the 2D view; a failed build leaves the last drawing alone. */
 let latestBuilt: Built | null = null;
-function redraw(b: Built): void { latestBuilt = b; view2d.setArrangement(b.arrangement); }
+let input: Input | null = null;
+function redraw(b: Built): void { latestBuilt = b; view2d.setArrangement(b.arrangement); input?.rebuilt(); }
 
 kernel.onBuilt(b => { kernelNotice = ''; showStatus(); redraw(b); });
 kernel.onFailed(f => { kernelNotice = f.code; showStatus(); });
@@ -62,8 +63,9 @@ async function start(): Promise<void> {
   kernel.request(history.present().geometry);
 
   // Tools, snap markers and the single keydown listener.
-  createInput({
+  input = createInput({
     view: view2d,
+    stage: layout.stage,
     recipe: () => history.present(),
     built: () => latestBuilt,
     commit,

@@ -1,8 +1,8 @@
 // Erase: one edge (an erasure per stroke it comes from) or a whole line. Pure ES2022, no DOM;
 // the pointer and key wiring lives in src/ui/input.ts.
 
-import { toLattice, type Arrangement, type SnapRef, type Stroke } from '../../kernel/index';
-import { curveMid, type EdgeHit, type GuideHit } from '../hit';
+import { toLattice, type Arrangement, type EdgeRef, type SnapRef, type Stroke, type Vec2 } from '../../kernel/index';
+import { curveMid, spanPieces, type EdgeHit, type GuideHit } from '../hit';
 import { nextSeq, type Recipe } from '../recipe';
 
 /** Strokes that name `id` in one of their snap refs (an x-snap's a or b). */
@@ -11,16 +11,41 @@ function referencedBy(strokes: Stroke[], id: string): boolean {
   return strokes.some(s => s.id !== id && (s.kind === 'arc' ? [s.c, s.r, s.from, s.to] : [s.p, s.q]).some(names));
 }
 
+/** A lattice `near` for a point in mm (no -0: it must survive JSON and deep equality). */
+export function nearOf(r: Recipe, mid: Vec2): Vec2 {
+  const near = toLattice(r.geometry.skeleton, mid);
+  return [near[0] + 0, near[1] + 0];
+}
+
+/**
+ * The erasures that remove one whole torus edge: for each span of its chain (the run spanPieces
+ * returns), one ref per stroke the span carries, at the middle of one of its pieces, all stamped
+ * `seq`. This is also what merging faces erases.
+ */
+export function edgeErasures(r: Recipe, arr: Arrangement, torusEdge: number, seq: number): EdgeRef[] {
+  const te = arr.torus.edges[torusEdge];
+  const out: EdgeRef[] = [];
+  const done = new Set<number>();
+  for (const p of te.pieces) {
+    const pe = arr.planar.edges[p.edge];
+    if (pe.virtual || done.has(p.edge)) continue;
+    for (const id of spanPieces(arr, { torusEdge, planarEdge: p.edge })) done.add(id);
+    const near = nearOf(r, curveMid(pe.curve));
+    for (const stroke of new Set([pe.stroke, ...pe.mergedFrom])) out.push({ stroke, near, seq });
+  }
+  return out;
+}
+
 /** The edge hit, erased: one erasure per contributing stroke at the edge's midpoint, all stamped alike. */
 export function eraseEdge(r: Recipe, hit: EdgeHit): Recipe {
   if (hit.strokes.length === 0) return r;
-  const near = toLattice(r.geometry.skeleton, hit.mid);
+  const near = nearOf(r, hit.mid);
   const seq = nextSeq(r);
-  const erasures = hit.strokes.map(stroke => ({ stroke, near: [near[0] + 0, near[1] + 0] as [number, number], seq }));
+  const erasures = hit.strokes.map(stroke => ({ stroke, near, seq }));
   return { ...r, geometry: { ...r.geometry, erasures: [...r.geometry.erasures, ...erasures] } };
 }
 
-const dropOf = (r: Recipe, id: string): Recipe => ({
+export const dropOf = (r: Recipe, id: string): Recipe => ({
   ...r,
   geometry: {
     ...r.geometry,
@@ -39,8 +64,7 @@ function eraseSkeleton(r: Recipe, arr: Arrangement, id: string): Recipe {
     const real = e.pieces.map(p => arr.planar.edges[p.edge]).filter(p => !p.virtual);
     const own = real.find(p => p.stroke === id || p.mergedFrom.includes(id)) ?? real[0];
     if (!own) continue;
-    const near = toLattice(r.geometry.skeleton, curveMid(own.curve));
-    erasures.push({ stroke: id, near: [near[0] + 0, near[1] + 0] as [number, number], seq });
+    erasures.push({ stroke: id, near: nearOf(r, curveMid(own.curve)), seq });
   }
   return erasures.length === 0 ? r : { ...r, geometry: { ...r.geometry, erasures: [...r.geometry.erasures, ...erasures] } };
 }

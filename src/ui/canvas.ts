@@ -13,7 +13,9 @@ import { isViewOnly } from './layout';
 export interface SnapMarkers { pts: Vec2[]; nearest: number }
 /** The hovered edge to highlight: its curves and the point (mm, base copy) where the × goes. */
 export interface EdgeHover { curves: Curve[]; mid: Vec2 }
-export interface DrawState { selectedClass?: number; hoverFace?: number; snaps?: SnapMarkers; edgeHover?: EdgeHover | null }
+/** What a select click picked: torus face and edge ids, outlined in every period copy. */
+export interface Picked { faces: number[]; edges: number[] }
+export interface DrawState { selection?: Picked | null; selectedClass?: number; hoverFace?: number; snaps?: SnapMarkers; edgeHover?: EdgeHover | null }
 export interface SnapSource { near(cursor: Vec2, radiusMm: number): Snap[]; tolMm(): number }
 /** Pointer events for the tools. `hover` fires once per frame with the cursor and the nearest snap (null: none in reach; cursor null: pointer gone). */
 export interface CanvasHandlers {
@@ -56,6 +58,7 @@ interface Paths {
   faces: { id: number; cls: number; path: Path2D; sliver: boolean }[];
   guideOverflow: number; // mm the guides reach beyond F's box: their copies are drawn from further out
   hasGroove: boolean;
+  edgeCurves: Curve[][]; // by torus edge id
   joint: Path2D; inlay: Path2D; groove: Path2D; guides: Path2D; slivers: Path2D; outline: Path2D;
 }
 
@@ -87,7 +90,7 @@ function buildPaths(arr: Arrangement, scene: Scene): Paths {
   outline.moveTo(o[0][0], o[0][1]);
   for (let k = 1; k < o.length; k++) outline.lineTo(o[k][0], o[k][1]);
   outline.closePath();
-  return { arr, period: arr.period, guideOverflow: curveOverflow(scene.guides, arr.period), hasGroove: scene.edges.some(e => e.role === 'groove'), faces, joint, inlay, groove, guides, slivers, outline };
+  return { arr, period: arr.period, guideOverflow: curveOverflow(scene.guides, arr.period), hasGroove: scene.edges.some(e => e.role === 'groove'), edgeCurves: scene.edges.map(e => e.curves), faces, joint, inlay, groove, guides, slivers, outline };
 }
 
 function readColors(): Colors {
@@ -162,12 +165,14 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
     c.lineCap = 'butt';
     c.setLineDash([]);
 
+    const pickedFaces = new Set(state.selection?.faces ?? []);
     each(() => {
       c.fillStyle = colors.fill;
-      for (const f of p.faces) if (f.cls !== state.selectedClass) c.fill(f.path, 'evenodd');
-      if (state.selectedClass !== undefined) {
+      const picked = (f: Paths['faces'][number]): boolean => f.cls === state.selectedClass || pickedFaces.has(f.id);
+      for (const f of p.faces) if (!picked(f)) c.fill(f.path, 'evenodd');
+      if (state.selectedClass !== undefined || pickedFaces.size > 0) {
         c.fillStyle = colors.tint;
-        for (const f of p.faces) if (f.cls === state.selectedClass) c.fill(f.path, 'evenodd');
+        for (const f of p.faces) if (picked(f)) c.fill(f.path, 'evenodd');
       }
     });
     c.strokeStyle = colors.fg;
@@ -208,6 +213,13 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
     if (state.hoverFace !== undefined) {
       const f = p.faces.find(q => q.id === state.hoverFace);
       if (f) { c.lineWidth = px(WIDTH.hover); each(() => c.stroke(f.path)); }
+    }
+    if (state.selection && state.selection.edges.length > 0 && !isViewOnly()) {
+      const sp = new Path2D();
+      for (const id of state.selection.edges) for (const cv of p.edgeCurves[id] ?? []) addCurve(sp, cv);
+      c.strokeStyle = colors.accent;
+      c.lineWidth = px(WIDTH.edge);
+      each(() => c.stroke(sp));
     }
     if (state.edgeHover && !isViewOnly()) {
       const eh = state.edgeHover;
@@ -384,7 +396,7 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
 
   return {
     setArrangement(a) {
-      if (!paths || paths.arr !== a) { paths = buildPaths(a, sceneOf(a)); state = { ...state, edgeHover: null }; } // it pointed into the old one
+      if (!paths || paths.arr !== a) { paths = buildPaths(a, sceneOf(a)); state = { ...state, edgeHover: null, selection: null }; } // it pointed into the old one
       if (!fitted) doFit();
       draw();
       if (hover && !hoverRaf) hoverRaf = requestAnimationFrame(updateSnaps); // what is under the pointer changed

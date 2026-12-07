@@ -110,7 +110,7 @@ export function strokeKey(arr: Arrangement, planarEdge: number): string {
  * different stroke set is a different span even where the chain goes on smoothly. Virtual pieces
  * (F's sides) are walked through, never returned.
  */
-export function spanPieces(arr: Arrangement, hit: EdgeHit): number[] {
+export function spanPieces(arr: Arrangement, hit: Pick<EdgeHit, 'torusEdge' | 'planarEdge'>): number[] {
   const te = arr.torus.edges[hit.torusEdge];
   const n = te.pieces.length;
   const at = te.pieces.findIndex(p => p.edge === hit.planarEdge);
