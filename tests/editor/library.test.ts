@@ -33,7 +33,7 @@ const contract: Record<string, Row> = {
   'modular-stone.json': { group: 'square', moves: 0, rotationOrder: 4, reflection: 'mirror', classes: 3, faces: 4 }, // split every cell at 2/3 both ways (intervals)
   // triangle / hex
   'hexagon.json': { group: 'trihex', moves: 0, rotationOrder: 6, reflection: 'mirror', classes: 1, faces: 1 }, // the hexagon lattice as it stands
-  'hexagram-diaper.json': { group: 'trihex', moves: 3, rotationOrder: 6, reflection: 'mirror', classes: 3, faces: 10 }, // a second triangle net through the cell centre: stars on a rhombus ground
+  'hexagram-stars.json': { group: 'trihex', moves: 3, rotationOrder: 6, reflection: 'mirror', classes: 3, faces: 10 }, // a second triangle net through the cell centre: stars on a rhombus ground
   'centre-triangle.json': { group: 'trihex', moves: 2, rotationOrder: 1, reflection: 'mirror', classes: 2, faces: 3 }, // two cuts from the top midpoint leave two acute leftovers
   'tumbling-blocks.json': { group: 'trihex', moves: 3, rotationOrder: 6, reflection: 'mirror', classes: 1, faces: 3 }, // three spokes to alternate corners: three rhombi per hexagon
   'trihex.json': { group: 'trihex', moves: 6, rotationOrder: 6, reflection: 'mirror', classes: 2, faces: 3 }, // intermit the six spokes round every other lattice point
