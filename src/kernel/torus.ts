@@ -68,6 +68,7 @@ const ISOTROPIC = 1e-9; // relative anisotropy of the second moments below which
 const MAX_COPIES = 8; // most copies on each side of the middle when unwrapping a single-wrap face
 const COARSE_STEPS = 64; // the inradius certificate's coarse polylabel runs at precision U / COARSE_STEPS
 const FULL_REL = 1e-12; // same full-circle test as curves.ts
+const SIDE_NUDGE = 0.25; // × tolMm: how far locateFace pulls a point on F's sides inside F
 /** Offset of the partner part across a glued side, relative to the part touching that side. */
 const PARTNER: Record<Side, IVec> = { L: [-1, 0], R: [1, 0], D: [0, -1], U: [0, 1] };
 
@@ -756,11 +757,18 @@ function indexOf(P: Planar): PlanarIndex {
 }
 
 /**
- * The torus face containing pMm (any period copy), or −1 if it lies on an edge. pMm is reduced
- * into F modulo A and B. The test is exact: a planar face contains q when the winding number of
+ * The torus face containing pMm (any period copy). pMm is reduced into F modulo A and B, then
+ * pulled SIDE_NUDGE·tolMm inside F if it lies on or next to one of F's sides or corners: those
+ * sides are virtual (glued), so a point on them is inside a face, but the winding test is
+ * undefined on a boundary. The nudge is shorter than tolMm, so it cannot cross a real edge that
+ * is more than tolMm away. The test is exact: a planar face contains q when the winding number of
  * its boundary (outer cycle CCW, holes CW) around q is 1, on the true curves. Task 5's flattened
  * `pointInFace` misjudges points in faces narrower than about flatMm (crescents between nearly
  * tangent arcs); it is kept only as the fallback for points on an edge.
+ *
+ * −1 means pMm lies on (within about tolMm of) a real edge or vertex, where no single face owns
+ * it; such a point may also locate to one of the faces it touches. Any point farther than tolMm
+ * from every real edge, F's sides and corners included, locates to its face.
  */
 export function locateFace(domain: Domain, P: Planar, T: Torus, pMm: Vec2): number {
   const { O, A, B, tolMm } = domain;
@@ -769,6 +777,11 @@ export function locateFace(domain: Domain, P: Planar, T: Torus, pMm: Vec2): numb
   let al = cross(r, B) / det, be = cross(A, r) / det;
   al -= Math.floor(al);
   be -= Math.floor(be);
+  // Keep the point SIDE_NUDGE·tolMm (measured across the side) inside F.
+  const nA = (SIDE_NUDGE * tolMm * Math.hypot(B[0], B[1])) / Math.abs(det); // in fractions of A
+  const nB = (SIDE_NUDGE * tolMm * Math.hypot(A[0], A[1])) / Math.abs(det); // in fractions of B
+  al = Math.min(Math.max(al, nA), 1 - nA);
+  be = Math.min(Math.max(be, nB), 1 - nB);
   let faceOf = faceIndex.get(T);
   if (!faceOf) {
     faceOf = new Array<number>(P.faces.length).fill(-1);

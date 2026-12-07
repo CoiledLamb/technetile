@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, test } from 'vitest';
-import { length, pointAt, type Curve } from '../../src/kernel/curves';
+import { closestParam, length, pointAt, type Curve } from '../../src/kernel/curves';
 import type { Domain } from '../../src/kernel/instantiate';
 import type { Planar } from '../../src/kernel/planar';
 import { glue, locateFace, type Torus, type TorusFace } from '../../src/kernel/torus';
@@ -352,5 +352,49 @@ describe('details', () => {
     const { domain, P, t } = full(centreTriangle());
     const ids = t.faces.map(f => locateFace(domain, P, t, f.interiorPoint));
     expect(new Set(ids).size).toBe(3);
+  });
+});
+
+describe('locateFace on F\'s sides and in every period copy (Task 8 regression)', () => {
+  const geoms: [string, Geometry][] = [
+    ['greyCube', greyCube()], ['circleInTile(75)', circleInTile(75)], ['centreTriangle', centreTriangle()],
+    ['runningBond', runningBond()], ['planks', planks()], ['poured', poured()],
+    ['hexagon', { ...greyCube(), skeleton: hex(200) }], ['triangle', { ...greyCube(), skeleton: tri(300) }],
+    ['rotated 2:1', { ...greyCube(), skeleton: { ...sq(600, 300), rotationDeg: 45 } }],
+  ];
+  const at = (d: Domain, al: number, be: number): Vec2 => [d.O[0] + al * d.A[0] + be * d.B[0], d.O[1] + al * d.A[1] + be * d.B[1]];
+  /** Distance from p (any period copy) to the nearest real planar edge. */
+  function realDist(d: Domain, P: Planar, p: Vec2): number {
+    let best = Infinity;
+    for (let m = -1; m <= 1; m++) for (let n = -1; n <= 1; n++) {
+      const q: Vec2 = [p[0] + m * d.A[0] + n * d.B[0], p[1] + m * d.A[1] + n * d.B[1]];
+      for (const e of P.edges) if (!e.virtual) best = Math.min(best, closestParam(e.curve, q).dist);
+    }
+    return best;
+  }
+  test.each(geoms)('points exactly on L, R, D, U and the corners locate: %s', (_, geom) => {
+    const { domain, P, t } = full(geom);
+    const fr = [0, 0.1, 0.25, 1 / 3, 0.5, 0.61, 0.75, 0.9, 1];
+    const pts: Vec2[] = [];
+    for (const s of fr) pts.push(at(domain, 0, s), at(domain, 1, s), at(domain, s, 0), at(domain, s, 1));
+    let checked = 0;
+    for (const p of pts) {
+      if (realDist(domain, P, p) <= domain.tolMm) continue;
+      const id = locateFace(domain, P, t, p);
+      expect(id, `[${p}]`).toBeGreaterThanOrEqual(0);
+      for (const [m, n] of [[1, 0], [-1, 0], [0, 1], [0, -1], [2, -3]]) {
+        expect(locateFace(domain, P, t, [p[0] + m * domain.A[0] + n * domain.B[0], p[1] + m * domain.A[1] + n * domain.B[1]])).toBe(id);
+      }
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(0);
+  });
+  test.each(geoms)('interiorPoint ± A, ± B locates to its face: %s', (_, geom) => {
+    const { domain, P, t } = full(geom);
+    for (const f of t.faces) {
+      for (const [m, n] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        expect(locateFace(domain, P, t, [f.interiorPoint[0] + m * domain.A[0] + n * domain.B[0], f.interiorPoint[1] + m * domain.A[1] + n * domain.B[1]])).toBe(f.id);
+      }
+    }
   });
 });
