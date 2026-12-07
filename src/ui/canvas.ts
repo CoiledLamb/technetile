@@ -2,7 +2,7 @@
 // period copy. Line widths and dashes are constant in CSS px at every zoom: paths are in mm, the
 // transform scales them, so widths are divided by the scale. The canvas draws no text.
 
-import { periodCopies } from '../editor/copies';
+import { curveOverflow, periodCopies } from '../editor/copies';
 import { sceneOf, type Scene } from '../editor/scene';
 import { nearestSnap, type Snap } from '../editor/snaps';
 import { fit, toMm, toPx, zoomAt, type View } from '../editor/view';
@@ -43,6 +43,7 @@ interface Paths {
   arr: Arrangement; // the cache key: arrangement.hash is a shape hash (scale- and position-blind), so it can't key geometry
   period: Arrangement['period'];
   faces: { id: number; cls: number; path: Path2D; sliver: boolean }[];
+  guideOverflow: number; // mm the guides reach beyond F's box: their copies are drawn from further out
   hasGroove: boolean;
   joint: Path2D; inlay: Path2D; groove: Path2D; guides: Path2D; slivers: Path2D; outline: Path2D;
 }
@@ -75,7 +76,7 @@ function buildPaths(arr: Arrangement, scene: Scene): Paths {
   outline.moveTo(o[0][0], o[0][1]);
   for (let k = 1; k < o.length; k++) outline.lineTo(o[k][0], o[k][1]);
   outline.closePath();
-  return { arr, period: arr.period, hasGroove: scene.edges.some(e => e.role === 'groove'), faces, joint, inlay, groove, guides, slivers, outline };
+  return { arr, period: arr.period, guideOverflow: curveOverflow(scene.guides, arr.period), hasGroove: scene.edges.some(e => e.role === 'groove'), faces, joint, inlay, groove, guides, slivers, outline };
 }
 
 function readColors(): Colors {
@@ -136,6 +137,8 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
     const k = s * dpr; // device px per mm
     const lo = toMm(view, 0, view.h), hi = toMm(view, view.w, 0);
     const copies = periodCopies(p.period, lo, hi);
+    const gp = p.guideOverflow;
+    const guideCopies = gp > 0 ? periodCopies(p.period, [lo[0] - gp, lo[1] - gp], [hi[0] + gp, hi[1] + gp]) : copies;
     const { A, B } = p.period;
     // Device y of mm y is dpr·h/2 + (cy - y)·k, so the path's y enters as -k·y.
     const place = (t: CanvasRenderingContext2D, i: number, j: number): void => {
@@ -183,7 +186,7 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
     c.strokeStyle = colors.guide;
     c.lineWidth = px(WIDTH.ink);
     c.setLineDash(DASH_GUIDE.map(px));
-    each(() => c.stroke(p.guides));
+    for (const [i, j] of guideCopies) { place(c, i, j); c.stroke(p.guides); }
     c.strokeStyle = colors.accent;
     c.setLineDash(DASH_SLIVER.map(px));
     each(() => c.stroke(p.slivers));

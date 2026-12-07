@@ -1,7 +1,7 @@
 // Pointer and keyboard input for the tools. The state machine itself is pure (editor/tools/draw.ts);
 // this wires it to the canvas and owns the one keydown listener.
 
-import { cancel, drawClick, drawMove, initDraw, isDrawingTool, preview, setTool, toggleGuide, type DrawState, type Tool } from '../editor/tools/draw';
+import { cancel, dropCursor, drawClick, drawMove, initDraw, isDrawingTool, preview, setTool, toggleGuide, type DrawState, type Tool } from '../editor/tools/draw';
 import type { Built } from '../editor/kernelClient';
 import type { Recipe } from '../editor/recipe';
 import { snapsNear } from '../editor/snaps';
@@ -46,6 +46,7 @@ export function createInput(d: InputDeps): Input {
   d.view.setHandlers({
     hover(c, nearest) {
       cursor = c;
+      if (!c) state = dropCursor(state);
       if (c && isDrawingTool(state.tool)) state = drawMove(state, c);
       refresh(nearest);
     },

@@ -1,6 +1,7 @@
 // Which period copies of F a view box needs. Pure ES2022.
 
-import type { Vec2 } from '../kernel/index';
+import type { Curve, Vec2 } from '../kernel/index';
+import { bbox } from '../kernel/curves';
 
 export const COPY_CAP = 4096;
 
@@ -59,4 +60,20 @@ export function periodCopies(period: P, lo: Vec2, hi: Vec2, cap: number = COPY_C
     for (let k = -r + 1; k <= r - 1; k++) { test(cu - r, cv + k); test(cu + r, cv + k); }
   }
   return out.length > cap ? out.slice(0, cap) : out;
+}
+
+/**
+ * How far (mm) the curves reach beyond the bounding box of F, on any side; 0 when they stay inside.
+ * Curves not clipped to F (guides) show from a copy whose F is off-screen: pad the view box by this.
+ */
+export function curveOverflow(curves: Curve[], period: P): number {
+  const { A, B, O } = period;
+  const xs = [O[0], O[0] + A[0], O[0] + B[0], O[0] + A[0] + B[0]], ys = [O[1], O[1] + A[1], O[1] + B[1], O[1] + A[1] + B[1]];
+  const fx0 = Math.min(...xs), fx1 = Math.max(...xs), fy0 = Math.min(...ys), fy1 = Math.max(...ys);
+  let m = 0;
+  for (const c of curves) {
+    const [lo, hi] = bbox(c);
+    m = Math.max(m, fx0 - lo[0], fy0 - lo[1], hi[0] - fx1, hi[1] - fy1);
+  }
+  return m;
 }

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import { cancel, drawClick, drawMove, initDraw, preview, setTool, toggleGuide, type DrawState } from '../../src/editor/tools/draw';
+import { cancel, dropCursor, drawClick, drawMove, initDraw, preview, setTool, toggleGuide, type DrawState } from '../../src/editor/tools/draw';
 import type { Built } from '../../src/editor/kernelClient';
+import { curveOverflow } from '../../src/editor/copies';
 import { GREY_CUBE, type Recipe } from '../../src/editor/recipe';
 import { normalizeStroke, snapsNear, type Snap } from '../../src/editor/snaps';
 import { buildArrangement, intersectionSnapCandidates, type Geometry, type SnapRef, type Stroke, type Vec2 } from '../../src/kernel';
@@ -269,6 +270,58 @@ describe('preview', () => {
     if (b.kind !== 'arc') throw new Error();
     expect(b.t0).toBeCloseTo(-Math.PI / 3, 9);
     expect(b.t1).toBeCloseTo(0, 9);
+  });
+});
+
+describe('preview shows what commits', () => {
+  test('circle preview uses the hover snap, else the cursor', () => {
+    const s = drawClick(initDraw('circle'), sn(0.5, 0.5), grey()).state;
+    const [h] = preview(s, [150 + 10, 150], sn(1, 0.5));
+    if (h.kind !== 'arc') throw new Error();
+    expect(h.r).toBeCloseTo(150, 9);
+  });
+  test('arc preview with a hover snap matches the committed stroke, CCW and CW', () => {
+    const c = sn(0.5, 0.5), start = sn(1.5, 0.5);
+    for (const [end, degs] of [[sn(0.5, 1.5), [30, 60]], [sn(0.5, -0.5), [-30, -60]], [sn(-0.5, 0.5), [60, 120, 170]]] as [Snap, number[]][]) {
+      let s = initDraw('arc');
+      for (const at of [c, start]) s = drawClick(s, at, grey()).state;
+      for (const d of degs) s = drawMove(s, onCircle(c.p, 300, d));
+      const [pv] = preview(s, onCircle(c.p, 300, degs[degs.length - 1]), end);
+      const st = drawClick(s, end, grey()).stroke as Extract<Stroke, { kind: 'arc' }>;
+      const res = resolveStrokes(withStrokes(grey().geometry, [st])).resolved.find(x => x.stroke === st.id)!.curves[0];
+      if (pv.kind !== 'arc' || res.kind !== 'arc') throw new Error();
+      const norm = (a: number): number => ((a % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+      expect(norm(pv.t0)).toBeCloseTo(norm(res.t0), 9);
+      expect(pv.t1 - pv.t0).toBeCloseTo(res.t1 - res.t0, 9);
+      expect(pv.r).toBeCloseTo(res.r, 6);
+    }
+  });
+});
+
+describe('arc sweep across a lost cursor', () => {
+  test('a pan gap re-seeds the angle and keeps the sweep sign', () => {
+    const c = sn(0.5, 0.5), start = sn(1.5, 0.5);
+    let s = initDraw('arc');
+    for (const at of [c, start]) s = drawClick(s, at, grey()).state;
+    s = drawMove(drawMove(s, onCircle(c.p, 300, 30)), onCircle(c.p, 300, 60));
+    const before = s.sweep;
+    s = dropCursor(s);
+    expect(s.sweep).toBe(before);
+    s = drawMove(s, onCircle(c.p, 300, 250)); // resumes far away: no jump
+    expect(s.sweep).toBe(before);
+    s = drawMove(s, onCircle(c.p, 300, 260));
+    expect(s.sweep).toBeCloseTo(before + 10 * Math.PI / 180, 9);
+  });
+});
+
+describe('curveOverflow', () => {
+  const period = { O: [0, 0] as Vec2, A: [300, 0] as Vec2, B: [0, 300] as Vec2 };
+  test('0 inside F; the reach beyond the box of F otherwise', () => {
+    expect(curveOverflow([{ kind: 'seg', a: [10, 10], b: [290, 200] }], period)).toBe(0);
+    // circle at the corner (300,300), r 212.13: reaches to 512.13 and 87.87
+    const o = curveOverflow([{ kind: 'arc', c: [300, 300], r: 150 * Math.SQRT2, t0: 0, t1: 2 * Math.PI }], period);
+    expect(o).toBeCloseTo(300 + 150 * Math.SQRT2 - 300, 6);
+    expect(curveOverflow([], period)).toBe(0);
   });
 });
 

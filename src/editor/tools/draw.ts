@@ -89,24 +89,30 @@ export function drawClick(s: DrawState, at: Snap, r: Recipe): { state: DrawState
   }
 }
 
+/** The pointer left or the view moved under it: the next angle re-seeds, adding no sweep (its sign stays). */
+export function dropCursor(s: DrawState): DrawState { return s.lastAngle === null ? s : { ...s, lastAngle: null }; }
+
+const modTau = (x: number): number => ((x % TAU) + TAU) % TAU;
+
 /** Rubber-band curves in mm: what the pending stroke would be if the next click landed here. */
 export function preview(s: DrawState, cursor: Vec2, hover: Snap | null): Curve[] {
   const [first] = s.pending;
   if (!first) return [];
-  if (s.tool === 'segment' || s.tool === 'line') {
-    const b = hover ? hover.p : cursor;
-    return dist(first.p, b) > 0 ? [{ kind: 'seg', a: first.p, b }] : [];
-  }
+  const to = hover ? hover.p : cursor; // the point a click here would use
+  if (s.tool === 'segment' || s.tool === 'line') return dist(first.p, to) > 0 ? [{ kind: 'seg', a: first.p, b: to }] : [];
   if (s.tool === 'circle' || (s.tool === 'arc' && s.pending.length === 1)) {
-    const rad = dist(first.p, cursor);
+    const rad = dist(first.p, to);
     return rad > 0 ? [{ kind: 'arc', c: first.p, r: rad, t0: 0, t1: TAU }] : [];
   }
   if (s.tool === 'arc') {
-    const rad = dist(first.p, s.pending[1].p);
-    const a0 = angleAt(first.p, s.pending[1].p);
-    const sw = Math.max(-TAU, Math.min(TAU, s.sweep));
-    if (!(rad > 0) || sw === 0) return [];
-    return [sw > 0 ? { kind: 'arc', c: first.p, r: rad, t0: a0, t1: a0 + sw } : { kind: 'arc', c: first.p, r: rad, t0: a0 + sw, t1: a0 }];
+    // The arc the click would commit: start to the end angle, in the direction of the accumulated sweep.
+    const start = s.pending[1].p;
+    const rad = dist(first.p, start);
+    if (!(rad > 0) || dist(first.p, to) < SAME_MM) return [];
+    const aS = angleAt(first.p, start), aE = angleAt(first.p, to);
+    if (Math.abs(wrap(aE - aS)) < SAME_RAD) return [];
+    if (drawMove(s, to).sweep >= 0) return [{ kind: 'arc', c: first.p, r: rad, t0: aS, t1: aS + modTau(aE - aS) }];
+    return [{ kind: 'arc', c: first.p, r: rad, t0: aE, t1: aE + modTau(aS - aE) }];
   }
   return [];
 }
