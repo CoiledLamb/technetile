@@ -17,28 +17,32 @@ interface Row {
   reflection: 'none' | 'glide' | 'mirror';
   /** Number of distinct face classes. */
   classes: number;
+  /** Number of torus faces (pieces per period): a wrong radius with the same symmetry fails here. */
+  faces: number;
+  /** varietyHash, pinned where a construction was rebuilt and must stay the same arrangement. */
+  hash?: string;
 }
 
 // One row per file, keyed by file name. The comment is the construction's Day move.
 const contract: Record<string, Row> = {
   // square / oblong
-  'running-bond.json': { group: 'square', moves: 0, rotationOrder: 2, reflection: 'mirror', classes: 1 }, // drop the oblong lattice by half a cell
-  'herringbone.json': { group: 'square', moves: 8, rotationOrder: 2, reflection: 'glide', classes: 1 }, // intermit a square grid in a stepped diagonal
-  'basketweave.json': { group: 'square', moves: 8, rotationOrder: 4, reflection: 'mirror', classes: 1 }, // intermit a square grid in alternating pairs
-  'octagon-dot.json': { group: 'square', moves: 9, rotationOrder: 4, reflection: 'mirror', classes: 2 }, // guide arc through the centre gives the 45° cut; intermit the corners
-  'modular-stone.json': { group: 'square', moves: 0, rotationOrder: 4, reflection: 'mirror', classes: 3 }, // split every cell at 2/3 both ways (intervals)
+  'running-bond.json': { group: 'square', moves: 0, rotationOrder: 2, reflection: 'mirror', classes: 1, faces: 1 }, // drop the oblong lattice by half a cell
+  'herringbone.json': { group: 'square', moves: 8, rotationOrder: 2, reflection: 'glide', classes: 1, faces: 8 }, // intermit a square grid in a stepped diagonal
+  'basketweave.json': { group: 'square', moves: 8, rotationOrder: 4, reflection: 'mirror', classes: 1, faces: 8 }, // intermit a square grid in alternating pairs
+  'octagon-dot.json': { group: 'square', moves: 9, rotationOrder: 4, reflection: 'mirror', classes: 2, faces: 2 }, // guide arc through the centre gives the 45° cut; intermit the corners
+  'modular-stone.json': { group: 'square', moves: 0, rotationOrder: 4, reflection: 'mirror', classes: 3, faces: 4 }, // split every cell at 2/3 both ways (intervals)
   // triangle / hex
-  'hexagon.json': { group: 'trihex', moves: 0, rotationOrder: 6, reflection: 'mirror', classes: 1 }, // the hexagon lattice as it stands
-  'hexagram-diaper.json': { group: 'trihex', moves: 3, rotationOrder: 6, reflection: 'mirror', classes: 3 }, // a second triangle net through the cell centre: stars on a rhombus ground
-  'centre-triangle.json': { group: 'trihex', moves: 2, rotationOrder: 1, reflection: 'mirror', classes: 2 }, // two cuts from the top midpoint leave two acute leftovers
-  'tumbling-blocks.json': { group: 'trihex', moves: 3, rotationOrder: 6, reflection: 'mirror', classes: 1 }, // three spokes to alternate corners: three rhombi per hexagon
-  'trihex.json': { group: 'trihex', moves: 6, rotationOrder: 6, reflection: 'mirror', classes: 2 }, // intermit the six spokes round every other lattice point
+  'hexagon.json': { group: 'trihex', moves: 0, rotationOrder: 6, reflection: 'mirror', classes: 1, faces: 1 }, // the hexagon lattice as it stands
+  'hexagram-diaper.json': { group: 'trihex', moves: 3, rotationOrder: 6, reflection: 'mirror', classes: 3, faces: 10 }, // a second triangle net through the cell centre: stars on a rhombus ground
+  'centre-triangle.json': { group: 'trihex', moves: 2, rotationOrder: 1, reflection: 'mirror', classes: 2, faces: 3 }, // two cuts from the top midpoint leave two acute leftovers
+  'tumbling-blocks.json': { group: 'trihex', moves: 3, rotationOrder: 6, reflection: 'mirror', classes: 1, faces: 3 }, // three spokes to alternate corners: three rhombi per hexagon
+  'trihex.json': { group: 'trihex', moves: 6, rotationOrder: 6, reflection: 'mirror', classes: 2, faces: 3 }, // intermit the six spokes round every other lattice point
   // arcs / circles
-  'fish-scale.json': { group: 'arcs', moves: 4, rotationOrder: 1, reflection: 'mirror', classes: 1 }, // the top third of a circle through the next row's centres: scales cross at 60°
-  'interlaced-circles.json': { group: 'arcs', moves: 4, rotationOrder: 6, reflection: 'mirror', classes: 2 }, // each hexagon's circumcircle; neighbours interlace into petals, intermit the hexagon
-  'quatrefoil.json': { group: 'arcs', moves: 8, rotationOrder: 4, reflection: 'mirror', classes: 2 }, // four lobes round every other grid crossing; intermit the grid inside
-  'circles-diagonals.json': { group: 'arcs', moves: 3, rotationOrder: 4, reflection: 'mirror', classes: 2 }, // a circle on every crossing, cut by both diagonals
-  'wave-bond.json': { group: 'arcs', moves: 4, rotationOrder: 1, reflection: 'mirror', classes: 1 }, // running bond whose bed joints swing as crest and trough arcs
+  'fish-scale.json': { group: 'arcs', moves: 4, rotationOrder: 1, reflection: 'mirror', classes: 1, faces: 1, hash: '182765bf' }, // on the 30° triangle lattice, an arc from one corner through its neighbours, top third kept: scales cross at 60°
+  'interlaced-circles.json': { group: 'arcs', moves: 4, rotationOrder: 6, reflection: 'mirror', classes: 2, faces: 4 }, // each hexagon's circumcircle; neighbours interlace into petals, intermit the hexagon
+  'quatrefoil.json': { group: 'arcs', moves: 12, rotationOrder: 4, reflection: 'mirror', classes: 2, faces: 5, hash: '76ee580d' }, // four guide circles round every other grid crossing; lobe arcs from cusp to cusp; intermit the grid inside
+  'circles-diagonals.json': { group: 'arcs', moves: 3, rotationOrder: 4, reflection: 'mirror', classes: 2, faces: 12 }, // a circle on every crossing, cut by both diagonals
+  'wave-bond.json': { group: 'arcs', moves: 4, rotationOrder: 1, reflection: 'mirror', classes: 1, faces: 1 }, // running bond whose bed joints swing as crest and trough arcs
 };
 
 const DIR = new URL('../../starters/library/', import.meta.url);
@@ -80,6 +84,8 @@ describe.each(entries.map(e => [e.file, e] as const))('starter %s', (file, entry
     expect(a.classified.rotationOrder).toBe(row.rotationOrder);
     expect(a.classified.reflection).toBe(row.reflection);
     expect(new Set(a.classified.faceClass).size).toBe(row.classes);
+    expect(a.torus.faces).toHaveLength(row.faces);
+    if (row.hash !== undefined) expect(a.hash).toBe(row.hash);
   });
 
   test('builds with no notices, no sliver warnings and no dangling edges', () => {
