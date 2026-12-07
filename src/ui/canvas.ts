@@ -41,6 +41,8 @@ export interface CanvasHandle {
   setPreview(curves: Curve[]): void;         // rubber band in mm, hairline accent; repaints on the next frame
   setEdgeHover(h: EdgeHover | null): void;  // highlighted edge with an × at its midpoint, in every copy; repaints on the next frame
   fit(): void;
+  setSpace(held: boolean): void;            // Space held: primary drag pans; cursor grab
+  readonly canvas: HTMLCanvasElement;
   view(): View;
   redrawMs(): number;                     // one full redraw now, its performance.now() delta
   dispose(): void;
@@ -283,7 +285,18 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
   let press: { id: number; x: number; y: number } | null = null; // primary press that may become a click
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   let scrub: { id: number; x: number; y: number } | null = null; // primary drag a handler took (erase scrub)
+  let space = false;
+  const setCursor = (): void => { canvas.style.cursor = pan ? 'grabbing' : space ? 'grab' : ''; };
   canvas.addEventListener('pointerdown', e => {
+    canvas.focus({ preventScroll: true });
+    if (e.button === 0 && space && !pan && !scrub) { // Space-drag pan beats every primary-button tool
+      e.preventDefault();
+      pan = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, button: 0 };
+      clearSnaps();
+      canvas.setPointerCapture(e.pointerId);
+      setCursor();
+      return;
+    }
     if (e.button === 0 && !isViewOnly() && handlers.down) {
       const r = canvas.getBoundingClientRect();
       const x = e.clientX - r.left, y = e.clientY - r.top;
@@ -300,6 +313,7 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
     pan = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, button: e.button };
     clearSnaps();
     canvas.setPointerCapture(e.pointerId);
+    setCursor();
   });
   canvas.addEventListener('pointermove', e => {
     if (scrub) {
@@ -342,6 +356,7 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
     if (pan && pan.id === e.pointerId) {
       const p = pan;
       pan = null;
+      setCursor();
       if (e.type === 'pointerup' && p.button === 2 && !isViewOnly() && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) < CLICK_SLOP_PX) handlers.cancel?.();
     }
   };
@@ -383,6 +398,13 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
     },
     invalidate: schedule,
     fit() { doFit(); schedule(); },
+    setSpace(held) {
+      if (space === held) return;
+      space = held;
+      if (!held && pan && pan.button === 0 && !isViewOnly()) pan = null; // releasing Space ends the pan
+      setCursor();
+    },
+    canvas,
     view: () => view,
     redrawMs() { const t = performance.now(); draw(); return performance.now() - t; },
     dispose() { ro.disconnect(); if (raf) cancelAnimationFrame(raf); if (hoverRaf) cancelAnimationFrame(hoverRaf); },

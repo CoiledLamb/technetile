@@ -24,6 +24,7 @@ export function buildLayout(host: HTMLElement): Layout {
   const stage = el('main', 'stage', 'stage');
   const canvas = el('canvas', 'view2d', 'view2d');
   const status = el('footer', 'status', 'status');
+  canvas.tabIndex = 0;
   stage.append(canvas);
   root.append(sidebar, stage, status);
   host.replaceChildren(root);

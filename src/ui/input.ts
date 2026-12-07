@@ -12,6 +12,8 @@ import { snapsNear } from '../editor/snaps';
 import type { Vec2 } from '../kernel/index';
 import type { CanvasHandle, SnapSource } from './canvas';
 import { isViewOnly } from './layout';
+import { isMac } from './platform';
+import { commandOf, needsFocus } from '../editor/keys';
 
 export interface InputDeps {
   view: CanvasHandle;
@@ -26,7 +28,6 @@ export interface InputDeps {
 }
 export interface Input { tool(): Tool; dispose(): void }
 
-const KEYS: Record<string, Tool> = { s: 'segment', l: 'line', c: 'circle', a: 'arc', e: 'erase', v: 'select' };
 const LETTER: Record<Tool, string> = { segment: 'S', line: 'L', circle: 'C', arc: 'A', erase: 'E', select: 'V' };
 const FALLBACK_TOL_MM = 1e-3;
 const REACH_PX = 8; // erase hit reach
@@ -115,54 +116,59 @@ export function createInput(d: InputDeps): Input {
   });
   d.onTool(label());
 
+  const canvas = d.view.canvas;
   const onKey = (e: KeyboardEvent): void => {
-    if (e.altKey) return;
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
-    const k = e.key.toLowerCase();
-    const mod = e.ctrlKey || e.metaKey;
-    if (k === 'f' && !mod && !e.shiftKey) { e.preventDefault(); d.view.fit(); return; } // also view-only
+    const focused = document.activeElement === canvas;
+    if (e.code === 'Space' || e.key === ' ') {
+      // Space is the pan modifier: it never reaches the tools, and only the focused canvas swallows it.
+      if (!focused || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.isComposing) return;
+      e.preventDefault();
+      d.view.setSpace(true);
+      return;
+    }
+    const cmd = commandOf(e, isMac);
+    if (!cmd || (needsFocus(cmd) && !focused)) return;
+    if (cmd.kind === 'fit') { e.preventDefault(); d.view.fit(); return; } // also view-only
     if (isViewOnly()) return;
-    if (mod) {
-      let undo: boolean;
-      if (k === 'z' && !e.shiftKey) undo = true;
-      else if ((k === 'z' && e.shiftKey) || k === 'y') undo = false;
-      else return;
-      e.preventDefault();
-      state = cancel(state); // a pending point may not survive the step
-      tracker.reset(); // the recipe changes under what was erased
-      refresh();
-      if (undo) d.undo(); else d.redo();
-      return;
+    switch (cmd.kind) {
+      case 'undo': case 'redo':
+        e.preventDefault();
+        state = cancel(state); // a pending point may not survive the step
+        tracker.reset(); // the recipe changes under what was erased
+        refresh();
+        if (cmd.kind === 'undo') d.undo(); else d.redo();
+        return;
+      case 'erase': {
+        e.preventDefault();
+        if (scrub || e.repeat || !cursor) return;
+        const t = target();
+        const hit = t && tracker.take(t, cursor, reachMm(), cmd.whole);
+        if (t && hit) apply(hit, t.arr, cmd.whole);
+        return;
+      }
+      case 'cancel': state = cancel(state); refresh(); return;
+      case 'guide': state = toggleGuide(state); d.onTool(label()); return;
+      case 'symmetry': return; // Task 12
+      case 'tool':
+        state = setTool(state, cmd.tool);
+        d.view.setSnapSource(source); // clears the old tool's markers
+        refresh();
+        showHover();
+        d.onTool(label());
+        return;
     }
-    if ((k === 'x' || k === 'delete' || k === 'backspace') && !scrub) {
-      e.preventDefault();
-      if (e.repeat || !cursor) return;
-      const t = target();
-      const hit = t && tracker.take(t, cursor, reachMm(), e.shiftKey);
-      if (t && hit) apply(hit, t.arr, e.shiftKey);
-      return;
-    }
-    if (e.shiftKey) return;
-    if (e.key === 'Escape') { state = cancel(state); refresh(); return; }
-    if (k === 'g') {
-      if (e.repeat) return;
-      state = toggleGuide(state);
-      d.onTool(label());
-      return;
-    }
-    const tool = KEYS[k];
-    if (!tool) return;
-    state = setTool(state, tool);
-    d.view.setSnapSource(source); // clears the old tool's markers
-    refresh();
-    showHover();
-    d.onTool(label());
   };
+  const onKeyUp = (e: KeyboardEvent): void => { if (e.code === 'Space' || e.key === ' ') d.view.setSpace(false); };
+  const onBlur = (): void => d.view.setSpace(false);
+  window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('blur', onBlur);
+  canvas.addEventListener('blur', onBlur);
   window.addEventListener('keydown', onKey);
 
   return {
     tool: () => state.tool,
-    dispose() { window.removeEventListener('keydown', onKey); d.view.setHandlers({}); d.view.setSnapSource(null); d.view.setPreview([]); },
+    dispose() { window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKeyUp); window.removeEventListener('blur', onBlur); canvas.removeEventListener('blur', onBlur); d.view.setHandlers({}); d.view.setSnapSource(null); d.view.setPreview([]); },
   };
 }

@@ -73,6 +73,7 @@ async function start(): Promise<void> {
     redo: () => { if (history.redo()) changed(); },
     onTool: label => { toolLabel = label; showStatus(); },
   });
+  layout.canvas.focus({ preventScroll: true });
   window.addEventListener('pagehide', () => persistence.flush());
 
   if (import.meta.env.DEV) (window as unknown as { __tt: unknown }).__tt = { history, commit, redrawMs: () => view2d.redrawMs() };

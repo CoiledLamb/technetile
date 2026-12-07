@@ -1,0 +1,75 @@
+import { describe, expect, test } from 'vitest';
+import { commandOf, type KeyLike } from '../../src/editor/keys';
+
+const k = (key: string, o: Partial<KeyLike> = {}): KeyLike =>
+  ({ key, code: '', ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, repeat: false, isComposing: false, ...o });
+
+describe('bindings', () => {
+  test.each([['s', 'segment'], ['l', 'line'], ['c', 'circle'], ['a', 'arc'], ['e', 'erase'], ['v', 'select']])('%s selects %s', (key, tool) => {
+    expect(commandOf(k(key), false)).toEqual({ kind: 'tool', tool });
+    expect(commandOf(k(key.toUpperCase()), false)).toEqual({ kind: 'tool', tool });
+  });
+  test('g, f, m, Escape', () => {
+    expect(commandOf(k('g'), false)).toEqual({ kind: 'guide' });
+    expect(commandOf(k('f'), false)).toEqual({ kind: 'fit' });
+    expect(commandOf(k('m'), false)).toEqual({ kind: 'symmetry' });
+    expect(commandOf(k('Escape'), false)).toEqual({ kind: 'cancel' });
+  });
+  test('erase keys; shift means whole line', () => {
+    for (const key of ['x', 'Delete', 'Backspace']) {
+      expect(commandOf(k(key), false)).toEqual({ kind: 'erase', whole: false });
+      expect(commandOf(k(key, { shiftKey: true }), false)).toEqual({ kind: 'erase', whole: true });
+    }
+    expect(commandOf(k('X', { shiftKey: true }), false)).toEqual({ kind: 'erase', whole: true });
+  });
+  test('unbound keys and shifted letters', () => {
+    expect(commandOf(k('q'), false)).toBeNull();
+    expect(commandOf(k(' '), false)).toBeNull();
+    expect(commandOf(k('s', { shiftKey: true }), false)).toBeNull();
+    expect(commandOf(k('s', { altKey: true }), false)).toBeNull();
+  });
+});
+
+describe('undo and redo', () => {
+  test('non-Mac', () => {
+    expect(commandOf(k('z', { ctrlKey: true }), false)).toEqual({ kind: 'undo' });
+    expect(commandOf(k('z', { ctrlKey: true, shiftKey: true }), false)).toEqual({ kind: 'redo' });
+    expect(commandOf(k('y', { ctrlKey: true }), false)).toEqual({ kind: 'redo' });
+    expect(commandOf(k('z', { metaKey: true }), false)).toBeNull();
+  });
+  test('Mac', () => {
+    expect(commandOf(k('z', { metaKey: true }), true)).toEqual({ kind: 'undo' });
+    expect(commandOf(k('z', { metaKey: true, shiftKey: true }), true)).toEqual({ kind: 'redo' });
+    expect(commandOf(k('z', { ctrlKey: true }), true)).toEqual({ kind: 'undo' });
+  });
+  test('repeat is allowed', () => {
+    expect(commandOf(k('z', { ctrlKey: true, repeat: true }), false)).toEqual({ kind: 'undo' });
+  });
+});
+
+describe('etiquette', () => {
+  test('modifier combos never reach tool letters', () => {
+    expect(commandOf(k('s', { ctrlKey: true }), false)).toBeNull();
+    expect(commandOf(k('s', { metaKey: true }), true)).toBeNull();
+    expect(commandOf(k('f', { ctrlKey: true }), false)).toBeNull();
+    expect(commandOf(k('x', { ctrlKey: true }), false)).toBeNull();
+  });
+  test('composing ignores everything', () => {
+    expect(commandOf(k('s', { isComposing: true }), false)).toBeNull();
+    expect(commandOf(k('z', { ctrlKey: true, isComposing: true }), false)).toBeNull();
+    expect(commandOf(k('Escape', { isComposing: true }), false)).toBeNull();
+  });
+  test('repeat ignores tool letters', () => {
+    expect(commandOf(k('s', { repeat: true }), false)).toBeNull();
+    expect(commandOf(k('g', { repeat: true }), false)).toBeNull();
+  });
+  test('non-Latin layouts fall back to code', () => {
+    expect(commandOf(k('ы', { code: 'KeyS' }), false)).toEqual({ kind: 'tool', tool: 'segment' });
+    expect(commandOf(k('ф', { code: 'KeyA' }), false)).toEqual({ kind: 'tool', tool: 'arc' });
+    expect(commandOf(k('я', { code: 'KeyZ', ctrlKey: true }), false)).toEqual({ kind: 'undo' });
+  });
+  test('Latin key wins over code (AZERTY)', () => {
+    expect(commandOf(k('q', { code: 'KeyA' }), false)).toBeNull();
+    expect(commandOf(k('a', { code: 'KeyQ' }), false)).toEqual({ kind: 'tool', tool: 'arc' });
+  });
+});
