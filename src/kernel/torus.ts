@@ -607,25 +607,51 @@ function polygonDistance(poly: Vec2[][], p: Vec2): number {
  * ridge length / precision. A cheaper certificate settles those faces:
  * - Upper bound U: every inscribed disc lies in the hull of the rings, so its diameter is at most
  *   the rings' projected width along any direction; take the least over `normals`.
- * - Lower bound: a real distance — polylabel's at a coarse precision, or at its point moved onto
- *   the mid-line of the narrowest projection (the ridge of a strip).
+ * - Lower bound: a real distance at a candidate point. First the midpoints of the inside
+ *   intervals of the narrowest projection's mid-line (for a strip or brick, the middle of its
+ *   ridge), which costs one pass over the rings whatever the face's width. Then, only for faces
+ *   wide enough that it stays cheap (U/64 > precision), polylabel's point at precision U/64, also
+ *   moved onto that mid-line.
  * If a lower bound reaches U − precision/2, the width (2 × radius) is within `precision` of the
  * optimum — tighter than polylabel's own guarantee. Otherwise polylabel runs at full precision,
  * as before.
  */
 function inradius(poly: Vec2[][], normals: Vec2[], precision: number): number {
-  let U = Infinity, nBest: Vec2 = [0, 1], mid = 0;
-  for (const n of normals) {
+  let U = Infinity, n: Vec2 = [0, 1], mid = 0;
+  for (const c of normals) {
     let lo = Infinity, hi = -Infinity;
-    for (const ring of poly) for (const q of ring) { const v = dot(n, q); if (v < lo) lo = v; if (v > hi) hi = v; }
-    if ((hi - lo) / 2 < U) { U = (hi - lo) / 2; nBest = n; mid = (lo + hi) / 2; }
+    for (const ring of poly) for (const q of ring) { const v = dot(c, q); if (v < lo) lo = v; if (v > hi) hi = v; }
+    if ((hi - lo) / 2 < U) { U = (hi - lo) / 2; n = c; mid = (lo + hi) / 2; }
   }
   if (U < Infinity) {
-    const coarse = polylabel(poly, Math.max(precision, U / COARSE_STEPS));
-    if (coarse.distance >= U - precision / 2) return coarse.distance;
-    const shift = mid - dot(nBest, [coarse[0], coarse[1]]);
-    const d = polygonDistance(poly, [coarse[0] + shift * nBest[0], coarse[1] + shift * nBest[1]]);
-    if (d >= U - precision / 2) return d;
+    const enough = U - precision / 2;
+    const u: Vec2 = [-n[1], n[0]];
+    const onMid = (s: number): Vec2 => [mid * n[0] + s * u[0], mid * n[1] + s * u[1]];
+    // Mid-line crossings (half-open, as the even–odd test), paired into inside intervals.
+    const ss: number[] = [];
+    for (const ring of poly) {
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const a = ring[j], b = ring[i];
+        const sa = dot(n, a) - mid, sb = dot(n, b) - mid;
+        if ((sa > 0) === (sb > 0)) continue;
+        const t = sa / (sa - sb);
+        ss.push(dot(u, [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]));
+      }
+    }
+    ss.sort((x, y) => x - y);
+    const spans: [number, number][] = [];
+    for (let i = 0; i + 1 < ss.length; i += 2) spans.push([ss[i], ss[i + 1]]);
+    spans.sort((x, y) => (y[1] - y[0]) - (x[1] - x[0]) || x[0] - y[0]);
+    for (const [a, b] of spans) {
+      const d = polygonDistance(poly, onMid((a + b) / 2));
+      if (d >= enough) return d;
+    }
+    if (U / COARSE_STEPS > precision) {
+      const coarse = polylabel(poly, U / COARSE_STEPS);
+      if (coarse.distance >= enough) return coarse.distance;
+      const d = polygonDistance(poly, onMid(dot(u, [coarse[0], coarse[1]])));
+      if (d >= enough) return d;
+    }
   }
   return polylabel(poly, precision).distance;
 }

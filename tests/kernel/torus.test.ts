@@ -268,23 +268,35 @@ describe('details', () => {
     expect(t.faces[0].parts.length).toBeGreaterThan(1);
   });
   const verticalPlanks = (): Geometry => ({ ...greyCube(), skeleton: sq(600, 300), erasures: [{ stroke: 'sk.h.0.0', near: [0.5, 0] }] });
+  /** 1200×300 planks plus a periodic line `v` of the cell height above the joint: a thin wrapping strip. */
+  const thinStrip = (v: [number, number]): Geometry => withStrokes({ ...planks(), skeleton: sq(1200, 300) }, [line('t', g(0,0,[0,1],v), g(0,0,[1,1],v))]);
   test.each([
-    ['grey-cube planks', planks(), 300],
-    ['1200×300 planks', { ...planks(), skeleton: sq(1200, 300) }, 300],
-    ['oblong 600×300 vertical planks', verticalPlanks(), 600],
-    ['1200×300 brick', { ...greyCube(), skeleton: sq(1200, 300) }, 300],
-    ['45° planks', { ...planks(), skeleton: { ...sq(300, 300), rotationDeg: 45 } }, 300],
-  ] as const)('ridge faces: exact width, never above the truth: %s', (_, geom, width) => {
+    ['grey-cube planks', planks(), [300]],
+    ['1200×300 planks', { ...planks(), skeleton: sq(1200, 300) }, [300]],
+    ['oblong 600×300 vertical planks', verticalPlanks(), [600]],
+    ['1200×300 brick', { ...greyCube(), skeleton: sq(1200, 300) }, [300]],
+    ['45° planks', { ...planks(), skeleton: { ...sq(300, 300), rotationDeg: 45 } }, [300]],
+    ['1200×300 planks with a 15 mm strip', thinStrip([1, 20]), [15, 285]],
+    ['1200×300 planks with a 3 mm strip', thinStrip([1, 100]), [3, 297]],
+    ['1200×300 planks with a 0.3 mm strip', thinStrip([1, 1000]), [0.3, 299.7]],
+  ] as const)('ridge faces: exact width, never above the truth: %s', (_, geom, widths) => {
     const { domain, t } = full(geom as Geometry);
-    for (const f of t.faces) {
-      expect(f.minWidthMm).toBeLessThanOrEqual(width + 1e-9 * width);
-      expect(f.minWidthMm).toBeGreaterThan(width - domain.flatMm);
-    }
+    const got = t.faces.map(f => f.minWidthMm).sort((a, b) => a - b);
+    expect(got).toHaveLength(widths.length);
+    got.forEach((w, i) => {
+      expect(w).toBeLessThanOrEqual(widths[i] + 1e-9 * widths[i]);
+      expect(w).toBeGreaterThan(widths[i] - domain.flatMm);
+    });
   });
-  test('perf: a long plank strip does not make polylabel crawl its ridge', () => {
+  test.each([
     // polylabel at precision flatMm subdivides the whole ridge of equally wide centres
-    // (~length / flatMm cells): 39 ms here before the inradius certificate, ~0.2 ms after.
-    const { domain, P } = full(verticalPlanks());
+    // (~length / flatMm cells): 39 ms on the vertical planks before the inradius certificate;
+    // 8 ms on the 3 mm strip while its coarse polylabel still ran at U/64. ≤ 0.15 ms now.
+    ['oblong 600×300 vertical planks', verticalPlanks()],
+    ['1200×300 planks with a 3 mm strip', thinStrip([1, 100])],
+    ['1200×300 planks with a 0.3 mm strip', thinStrip([1, 1000])],
+  ])('perf: polylabel does not crawl the ridge of %s', (_, geom) => {
+    const { domain, P } = full(geom);
     for (let i = 0; i < 5; i++) glue(domain, P);
     const ts: number[] = [];
     for (let i = 0; i < 20; i++) { const t0 = performance.now(); glue(domain, P); ts.push(performance.now() - t0); }
