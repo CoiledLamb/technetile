@@ -64,10 +64,16 @@ function checkSnap(x: unknown, where: string): void {
   throw invalid(where, `unknown snap kind ${show(x.k)}`);
 }
 
+/** `seq` (spec §12.4), when present, is a non-negative safe integer. */
+function checkSeq(x: Record<string, unknown>, where: string): void {
+  if (x.seq !== undefined && !(Number.isSafeInteger(x.seq) && (x.seq as number) >= 0)) throw invalid(where, `seq must be a non-negative safe integer, not ${typeof x.seq === 'number' ? String(x.seq) : show(x.seq)}`);
+}
+
 function checkEdgeRef(x: unknown, where: string): void {
   if (!isObject(x)) throw invalid(where, 'must be { stroke, near }');
   if (typeof x.stroke !== 'string') throw invalid(where, 'stroke must be a stroke id');
   checkVec(x.near, `${where}.near`);
+  checkSeq(x, where);
 }
 
 function checkStroke(x: unknown, where: string, repeat: [number, number]): void {
@@ -76,6 +82,7 @@ function checkStroke(x: unknown, where: string, repeat: [number, number]): void 
   where = `stroke ${x.id}`;
   if (!KINDS.includes(x.kind as string)) throw invalid(where, `unknown kind ${show(x.kind)}`);
   if (x.guide !== undefined && typeof x.guide !== 'boolean') throw invalid(where, 'guide must be a boolean');
+  checkSeq(x, where);
   if (x.kind === 'arc') {
     checkSnap(x.c, `${where}.c`);
     checkSnap(x.r, `${where}.r`);

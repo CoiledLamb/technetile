@@ -13,6 +13,13 @@
 //   clipping), the translates to test come from `translatesNear` on bounding boxes, so strokes
 //   longer than the period behave like any other.
 // - Every tolerance derives from tolMm = 1e-6·min(|a|, |b|).
+// - Erasures (spec §5.3, §12.4) apply in recipe order. Each picks the curve of its stroke S nearest
+//   `near` and removes the span between neighbouring cuts, with every part of S (any translate)
+//   overlapping it. The cuts are S's hits and overlap ends with its own translates and with the
+//   non-guide strokes edited before the erasure: stroke `seq` (default 0) < erasure `seq` (default
+//   +∞, i.e. after every stroke, which is how recipes without `seq` behave). A stroke drawn later
+//   across an erased span therefore never brings part of it back. The other strokes are cut against
+//   as they stand when the erasure applies (after the erasures before it).
 
 import { bbox, closestParam, intersect, length, overlap, pointAt, split, translate, type Arc, type Curve, type Seg } from './curves';
 import { GeometryError } from './errors';
@@ -24,7 +31,7 @@ import type { Geometry, Rat, Skeleton, SnapRef, Stroke, Vec2 } from './types';
 
 export interface Domain { O: Vec2; A: Vec2; B: Vec2; tolMm: number; flatMm: number; minCellMm: number }
 /** Geometry of one period, after erasures. `closed` = one curve that is a whole closed loop on the torus. */
-export interface Resolved { stroke: string; strokeIndex: number; guide: boolean; curves: Curve[]; closed: boolean }
+export interface Resolved { stroke: string; strokeIndex: number; guide: boolean; seq: number; curves: Curve[]; closed: boolean }
 /** A curve clipped to F; closedLoop = a whole closed curve lying strictly inside F. */
 export interface Piece { curve: Curve; stroke: string; strokeIndex: number; closedLoop: boolean }
 
@@ -254,7 +261,7 @@ function resolveSnaps(g: Geometry, ctx: Ctx): { resolved: Resolved[]; notices: s
   all.forEach((st, strokeIndex) => {
     const out = strokeGeometry(st, ctx, done);
     if ('notice' in out) { notices.push(out.notice); return; }
-    const r: Resolved = { stroke: st.id, strokeIndex, guide: st.guide === true, curves: out.curves, closed: out.closed };
+    const r: Resolved = { stroke: st.id, strokeIndex, guide: st.guide === true, seq: st.seq ?? 0, curves: out.curves, closed: out.closed };
     resolved.push(r);
     done.set(st.id, r);
   });
@@ -264,14 +271,17 @@ function resolveSnaps(g: Geometry, ctx: Ctx): { resolved: Resolved[]; notices: s
 // ---------------------------------------------------------------------------------------------
 // Erasures
 
-/** Cut parameters on S.curves[ci]: hits and overlap ends with non-guide curves and with S's own translates. */
-function cutParams(S: Resolved, ci: number, resolved: Resolved[], ctx: Ctx): number[] {
+/**
+ * Cut parameters on S.curves[ci]: hits and overlap ends with S's own translates and with the
+ * non-guide strokes whose seq is lower than `seq` (+∞: every non-guide stroke).
+ */
+function cutParams(S: Resolved, ci: number, resolved: Resolved[], ctx: Ctx, seq: number): number[] {
   const c = S.curves[ci];
   const box = pad(bbox(c), BOX_PAD * ctx.tolMm);
   const det = Math.abs(cross(ctx.A, ctx.B));
   const ts: number[] = [];
   for (const R of resolved) {
-    if (R !== S && R.guide) continue;
+    if (R !== S && (R.guide || !(R.seq < seq))) continue;
     R.curves.forEach((o, oj) => {
       const self = R === S && oj === ci;
       for (const [m, n] of translatesNear(bbox(o), box, ctx)) {
@@ -374,9 +384,10 @@ function subtract(c: Curve, cut: [number, number][], closed: boolean, tolMm: num
 }
 
 /**
- * Applies the erasures in order. The span picked on S is removed together with every part of S,
- * in any translate, that overlaps a translate of it, so the edge disappears on the torus even when
- * S overlaps its own translates.
+ * Applies the erasures in order. The span picked on S (cut as cutParams says, against strokes
+ * before the erasure's seq) is removed together with every part of S, in any translate, that
+ * overlaps a translate of it, so the edge disappears on the torus even when S overlaps its own
+ * translates.
  */
 function applyErasures(g: Geometry, ctx: Ctx, resolved: Resolved[], notices: string[]): void {
   const byId = new Map(resolved.map(r => [r.stroke, r]));
@@ -397,7 +408,7 @@ function applyErasures(g: Geometry, ctx: Ctx, resolved: Resolved[], notices: str
     }
     if (ci < 0 || !(bestD <= reach)) { notices.push(miss); return; }
     const c = S.curves[ci];
-    const [s, e] = spanAt(c, cutParams(S, ci, resolved, ctx), bestT, S.closed, ctx.tolMm);
+    const [s, e] = spanAt(c, cutParams(S, ci, resolved, ctx, er.seq ?? Infinity), bestT, S.closed, ctx.tolMm);
     const removed = spanCurve(c, s, e, S.closed);
     const next: Curve[] = [];
     S.curves.forEach((cj, j) => {

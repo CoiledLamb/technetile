@@ -14,14 +14,25 @@ export type SnapRef =
   | { k: 'g'; i: number; j: number; u: Rat; v: Rat } // cell (i,j) + fraction (u,v) of basis a,b
   | { k: 'x'; a: string; b: string; near: Vec2 }; // intersection of strokes a,b nearest `near` (lattice coords, float)
 
+// `seq` (spec §12.4) is the edit stamp: a non-negative safe integer, one higher than any `seq`
+// already in the recipe when the editor made the item. A stroke without `seq` counts as 0; an
+// erasure, role or face ref without `seq` comes after every stroke. An erasure cuts its span only
+// against strokes with a lower `seq` (see instantiate.ts).
 export type Stroke =
-  | { id: string; kind: 'seg'; p: SnapRef; q: SnapRef; guide?: boolean }
-  | { id: string; kind: 'line'; p: SnapRef; q: SnapRef; guide?: boolean } // periodic; p,q must be 'g'
-  | { id: string; kind: 'arc'; c: SnapRef; r: SnapRef; from?: SnapRef; to?: SnapRef; guide?: boolean }; // both or neither of from/to
+  | { id: string; kind: 'seg'; p: SnapRef; q: SnapRef; guide?: boolean; seq?: number }
+  | { id: string; kind: 'line'; p: SnapRef; q: SnapRef; guide?: boolean; seq?: number } // periodic; p,q must be 'g'
+  | { id: string; kind: 'arc'; c: SnapRef; r: SnapRef; from?: SnapRef; to?: SnapRef; guide?: boolean; seq?: number }; // both or neither of from/to
 
 export interface EdgeRef {
   stroke: string;
   near: Vec2; // lattice coords
+  seq?: number;
+}
+
+/** A face picked by a point (lattice coords) at edit `seq`. */
+export interface FaceRef {
+  near: Vec2;
+  seq?: number;
 }
 
 export type EdgeRole = 'joint' | 'inlay' | 'groove';

@@ -85,6 +85,23 @@ export function buildArrangement(g: Geometry): Arrangement {
 }
 
 /**
+ * A copy of g with every `seq` explicit (spec §12.4): strokes without one get 0; erasures and roles
+ * without one get 1 + the largest stroke seq, i.e. after every stroke, which is what a missing seq
+ * means on them. So the built arrangement never changes, and normalizing twice changes nothing.
+ * g must have the shape of a Geometry (validateGeometry); it is not modified.
+ */
+export function normalizeSeq(g: Geometry): Geometry {
+  const strokes = g.strokes.map(s => ({ ...s, seq: s.seq ?? 0 }));
+  const after = 1 + strokes.reduce((m, s) => Math.max(m, s.seq), 0);
+  return {
+    ...g,
+    strokes,
+    erasures: g.erasures.map(e => ({ ...e, seq: e.seq ?? after })),
+    roles: g.roles.map(r => ({ ...r, at: { ...r.at, seq: r.at.seq ?? after } })),
+  };
+}
+
+/**
  * The id of the torus face containing pMm (mm, any period copy), or −1 when pMm lies within about
  * tolMm of a real edge or vertex (see torus.ts). Works on an arrangement that crossed the worker
  * boundary (structuredClone or JSON) as well as on a fresh one.
