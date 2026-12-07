@@ -27,18 +27,21 @@
 // - Ids are array indices, in order of the lowest planar face / edge / vertex they contain.
 // - Exact where it matters: areas are Task 5's exact areas, area moments are exact on the true
 //   curves (chord polygon plus circular segments), and so is `locateFace` (winding numbers). Only
-//   `minWidthMm` (polylabel) works on rings flattened at flatMm.
-// - `minWidthMm` is 2 × inradius of the face unwrapped into the plane: a 0-wrap face as is, a
-//   single-wrap face across enough copies along its wrap (middle copy), a two-wrap face with any
-//   real boundary (holes, slits) across a 3 × 3 block of copies along its two wraps. Only a face
-//   with no real boundary at all (the whole torus) reads the sentinel min(|A|, |B|). Copies are
-//   subsets of the unwrapped face, so the width can only under-read (a false sliver, never a missed one).
+//   the inradius half of `minWidthMm` (polylabel) works on rings flattened at flatMm.
+// - `minWidthMm` is the narrowest place in the face (spec §12.6): min(2 × inradius, shortest neck)
+//   of the face unwrapped into the plane: a 0-wrap face as is, a single-wrap face across enough
+//   copies along its wrap (middle copy), a two-wrap face with any real boundary (holes, slits)
+//   across a 3 × 3 block of copies along its two wraps. A neck is a double-normal chord between two
+//   exact boundary curves (neck.ts), one end on the base copy, staying inside the copies. Only a
+//   face with no real boundary at all (the whole torus) reads the sentinel min(|A|, |B|). Copies are
+//   subsets of the unwrapped face, so the inradius can only under-read and every neck found is real.
 // - Output is JSON-lossless: no Infinity, NaN or −0; optional fields are omitted, not undefined.
 
 import polylabel from 'polylabel';
-import { bbox, flatten, length, pointAt, signedCurvature, tangentAt, type Curve } from './curves';
+import { bbox, flatten, length, pointAt, signedCurvature, tangentAt, translate, type Curve } from './curves';
 import { GeometryError } from './errors';
 import type { Domain } from './instantiate';
+import { shortestNeck, type Bound } from './neck';
 import { pointInFace, subtended, type Planar } from './planar';
 import type { Vec2 } from './types';
 
@@ -49,7 +52,7 @@ export interface TorusFace {
   wraps: [number, number][];        // 0, 1 or 2 independent wrap vectors (periods)
   centroid: Vec2; principalAxisRad: number;
   minAngleDeg: number;              // 180 if the face has no corners
-  minWidthMm: number;               // 2 × inradius (polylabel); min(|A|,|B|) for a two-wrap face with no boundary
+  minWidthMm: number;               // min(2 × inradius, shortest neck) (§12.6); min(|A|,|B|) for a two-wrap face with no boundary
   boundaryDegrees: number[];        // sorted degrees of the real vertices on this face's boundary, one per corner occurrence
   interiorPoint: Vec2;
 }
@@ -539,6 +542,34 @@ export function glue(domain: Domain, P: Planar): Torus {
     const poly = [rings[best], ...rings.filter((_, i) => i !== best)];
     return nz(2 * Math.max(0, inradius(poly, normals, flatMm)));
   };
+  /**
+   * Shortest neck of an unwrapped instance set (see neck.ts), if under `cap`; otherwise `cap`. Its
+   * boundary curves are the real half-edges of the instances, exact and translated by each
+   * instance's offset; one end of a neck lies on a `base` instance. Chords must stay inside the set:
+   * every real edge and every cap (a virtual half-edge whose partner is not in the set) blocks them.
+   */
+  const neckOf = (inst: { pf: number; o: IVec; base: boolean }[], cap: number): number => {
+    const key = (pf: number, o: IVec) => `${pf},${o[0]},${o[1]}`;
+    const inSet = new Set(inst.map(i => key(i.pf, i.o)));
+    const base: Bound[] = [], all: Bound[] = [], blockers: Curve[] = [];
+    const blocked = new Set<string>();
+    for (const { pf, o, base: isBase } of inst) {
+      const sh = mmOf(domain, o);
+      for (const h of halvesOf[pf]) {
+        const virtual = isVirtual(h);
+        if (virtual) { const [m, o2] = partner(h, o); if (inSet.has(key(faceOfHalf[m], o2))) continue; }
+        const c = translate(curveOf(h), sh);
+        const ek = `${half[h].edge},${o[0]},${o[1]}`;
+        if (!blocked.has(ek)) { blocked.add(ek); blockers.push(c); }
+        if (virtual) continue;
+        const rev = half[h].reversed;
+        const b: Bound = { c, rev, realStart: isReal(tv[half[rev ? h ^ 1 : h].origin]), realEnd: isReal(tv[half[rev ? h : h ^ 1].origin]) };
+        all.push(b);
+        if (isBase) base.push(b);
+      }
+    }
+    return shortestNeck(base, all, blockers, domain.tolMm, cap);
+  };
   /** Unit normals of the face's straight real edges (deduplicated up to sign), plus `extra`. */
   const straightNormals = (ps: { planarFace: number }[], extra: Vec2[]): Vec2[] => {
     const out: Vec2[] = [...extra];
@@ -572,31 +603,32 @@ export function glue(domain: Domain, P: Planar): Torus {
     const centroid: Vec2 = [nz(O[0] + cx), nz(O[1] + cy)];
     const axis = w.length === 1 ? wrapAxis(mmOf(domain, w[0])) : w.length === 0 ? momentAxis(m) : 0;
 
-    // Width: polylabel on the unwrapped rings.
+    // Width: polylabel on the unwrapped rings, then the shortest neck on the same instances' exact curves.
     let minWidthMm: number;
     if (w.length === 2 && cycles[id] === 0) minWidthMm = Math.min(lenA, lenB); // no real boundary: the whole torus
     else {
-      const base = ps.map(p => ({ pf: p.planarFace, o: [p.offset[0], p.offset[1]] as IVec }));
+      const base = ps.map(p => ({ pf: p.planarFace, o: [p.offset[0], p.offset[1]] as IVec, base: true }));
+      let inst = base, normals: Vec2[] = [];
       if (w.length === 2) {
         // Holes (or slits) in a face that wraps both ways: measure on a 3 × 3 block of copies along
         // the two wrap vectors, so the middle copy is surrounded by its neighbours' holes. The block
         // is a subset of the unwrapped face, so this never reads wider than the truth.
-        const inst: { pf: number; o: IVec }[] = [];
+        inst = [];
         for (let k = -1; k <= 1; k++) for (let l = -1; l <= 1; l++) {
-          for (const b of base) inst.push({ pf: b.pf, o: [b.o[0] + k * w[0][0] + l * w[1][0], b.o[1] + k * w[0][1] + l * w[1][1]] });
+          for (const b of base) inst.push({ pf: b.pf, o: [b.o[0] + k * w[0][0] + l * w[1][0], b.o[1] + k * w[0][1] + l * w[1][1]], base: k === 0 && l === 0 });
         }
-        minWidthMm = widthOf(ringsOf(inst), straightNormals(ps, []));
-      } else if (w.length === 0) minWidthMm = widthOf(ringsOf(base), straightNormals(ps, []));
-      else {
+      } else if (w.length === 1) {
         // Enough copies along the wrap that the caps sit beyond the widest disc of the middle copy.
         const W = mmOf(domain, w[0]), lw = Math.hypot(W[0], W[1]);
         let lo = Infinity, hi = -Infinity;
         for (const ring of ringsOf(base)) for (const q of ring) { const v = cross(W, q) / lw; lo = Math.min(lo, v); hi = Math.max(hi, v); }
         const M = Math.min(MAX_COPIES, Math.max(1, Math.ceil((hi - lo) / lw)));
-        const inst: { pf: number; o: IVec }[] = [];
-        for (let k = -M; k <= M; k++) for (const b of base) inst.push({ pf: b.pf, o: [b.o[0] + k * w[0][0], b.o[1] + k * w[0][1]] });
-        minWidthMm = widthOf(ringsOf(inst), straightNormals(ps, [[-W[1] / lw, W[0] / lw]]));
+        inst = [];
+        for (let k = -M; k <= M; k++) for (const b of base) inst.push({ pf: b.pf, o: [b.o[0] + k * w[0][0], b.o[1] + k * w[0][1]], base: k === 0 });
+        normals = [[-W[1] / lw, W[0] / lw]];
       }
+      const inradiusWidth = widthOf(ringsOf(inst), straightNormals(ps, normals));
+      minWidthMm = nz(Math.min(inradiusWidth, neckOf(inst, inradiusWidth)));
     }
 
     const interiorPoint = cycles[id] === 0
