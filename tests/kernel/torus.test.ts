@@ -4,7 +4,7 @@ import type { Domain } from '../../src/kernel/instantiate';
 import type { Planar } from '../../src/kernel/planar';
 import { glue, locateFace, type Torus, type TorusFace } from '../../src/kernel/torus';
 import type { Geometry, Vec2 } from '../../src/kernel/types';
-import { arc, bigArc500, centreTriangle, circleInTile, circleTangentToDiagonal, full, g, greyCube, hex, line, runningBond, seg, sixLinesThroughCentre, sq, T, tri, withStrokes } from './helpers';
+import { arc, bigArc500, centreTriangle, circleInTile, circleTangentToDiagonal, full, g, greyCube, hex, line, planks, poured, runningBond, seg, sixLinesThroughCentre, sq, T, tri, withStrokes } from './helpers';
 
 const chi = (f: TorusFace) => (f.wraps.length === 0 ? 1 : 0) - f.holeCount;
 const euler = (t: Torus) => t.eulerVertexCount - t.edges.length + t.faces.reduce((s,f) => s + chi(f), 0);
@@ -27,8 +27,6 @@ test('locateFace round-trips interiorPoint', () => { for (const geom of [greyCub
 // ---------------------------------------------------------------------------------------------
 // Structural invariants Task 7 relies on, over many lattices
 
-const planks = (): Geometry => ({ ...greyCube(), erasures: [{ stroke: 'sk.v.0.0', near: [0, 0.5] }] });
-const poured = (): Geometry => ({ ...greyCube(), erasures: [{ stroke: 'sk.v.0.0', near: [0, 0.5] }, { stroke: 'sk.h.0.0', near: [0.5, 0] }] });
 const tangentCircles = (): Geometry => withStrokes(greyCube(), [arc('c1', g(0,0,[3,8],[1,2]), g(0,0,[1,2],[1,2])), arc('c2', g(0,0,[5,8],[1,2]), g(0,0,[1,2],[1,2]))]);
 
 const cases: [string, Geometry][] = [

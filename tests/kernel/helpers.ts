@@ -1,6 +1,8 @@
 import { intersect, tangentAt, type Curve } from '../../src/kernel/curves';
 import { instantiate, resolveStrokes, type Domain } from '../../src/kernel/instantiate';
 import { buildPlanar, type Planar } from '../../src/kernel/planar';
+import { classify, type Classified } from '../../src/kernel/classes';
+import { varietyHash } from '../../src/kernel/hash';
 import { glue, type Torus } from '../../src/kernel/torus';
 import type { Geometry, Rat, Skeleton, SnapRef, Stroke, Vec2 } from '../../src/kernel/types';
 
@@ -106,3 +108,65 @@ export const centreTriangle = (): Geometry => withStrokes({ ...greyCube(), skele
   seg('tl', g(0, 0, [1, 2], [1, 1]), g(0, 0, [0, 1], [0, 1])),
   seg('tr', g(0, 0, [1, 2], [1, 1]), g(0, 0, [1, 1], [0, 1])),
 ]);
+
+// ---------------------------------------------------------------------------------------------
+// Task 7: classification helpers
+
+/** classify over the full pipeline. */
+export function C(geom: Geometry): Classified {
+  const { domain, P, t } = full(geom);
+  return classify(geom, domain, P, t);
+}
+/** Variety hash over the full pipeline. */
+export function H(geom: Geometry): string {
+  const { domain, P, t } = full(geom);
+  return varietyHash(t, classify(geom, domain, P, t));
+}
+export const square = (size: number): Geometry => ({ ...greyCube(), skeleton: sq(size, size) });
+export const oblong = (w: number, h: number): Geometry => ({ ...greyCube(), skeleton: sq(w, h) });
+export const hexagon = (s: number): Geometry => ({ ...greyCube(), skeleton: hex(s) });
+export const triangleGeom = (s: number): Geometry => ({ ...greyCube(), skeleton: tri(s) });
+/** Grey cube with the vertical joint erased: endless horizontal planks. */
+export const planks = (): Geometry => ({ ...greyCube(), erasures: [{ stroke: 'sk.v.0.0', near: [0, 0.5] }] });
+/** Grey cube with both joints erased: one face, the whole period. */
+export const poured = (): Geometry => ({ ...greyCube(), erasures: [{ stroke: 'sk.v.0.0', near: [0, 0.5] }, { stroke: 'sk.h.0.0', near: [0.5, 0] }] });
+/** Poured plus one full circle of radius 75 centred in the cell. */
+export const circleOnly = (): Geometry => ({ ...circleInTile(75), erasures: poured().erasures });
+/** Square 300 with the diamond through the side midpoints and one horizontal midline. */
+export const diamondPlusOneMidline = (): Geometry => withStrokes(greyCube(), [
+  seg('d1', g(0, 0, [1, 2], [0, 1]), g(0, 0, [1, 1], [1, 2])),
+  seg('d2', g(0, 0, [1, 1], [1, 2]), g(0, 0, [1, 2], [1, 1])),
+  seg('d3', g(0, 0, [1, 2], [1, 1]), g(0, 0, [0, 1], [1, 2])),
+  seg('d4', g(0, 0, [0, 1], [1, 2]), g(0, 0, [1, 2], [0, 1])),
+  seg('mid', g(0, 0, [0, 1], [1, 2]), g(0, 0, [1, 1], [1, 2])),
+]);
+
+/**
+ * The same drawing in every cell of an n×m repeat: strokes copied per cell (ids suffixed), each
+ * erasure applied to every cell's copy before the next erasure (erasures cut at the strokes
+ * present, so the order must match the 1×1 recipe).
+ */
+export function tiled(geom: Geometry, repeat: [number, number]): Geometry {
+  const strokes: Stroke[] = [];
+  const sk = /^sk\.(\w+)\.(-?\d+)\.(-?\d+)$/;
+  const idIn = (s: string, i: number, j: number) => {
+    const m = sk.exec(s);
+    if (m) return `sk.${m[1]}.${+m[2] + i}.${+m[3] + j}`;
+    return geom.strokes.some(k => k.id === s) ? `${s}@${i},${j}` : s;
+  };
+  const erasures: Geometry['erasures'] = [];
+  for (const e of geom.erasures) {
+    for (let i = 0; i < repeat[0]; i++) for (let j = 0; j < repeat[1]; j++) erasures.push({ stroke: idIn(e.stroke, i, j), near: [e.near[0] + i, e.near[1] + j] });
+  }
+  for (let i = 0; i < repeat[0]; i++) {
+    for (let j = 0; j < repeat[1]; j++) {
+      const id = (s: string) => idIn(s, i, j);
+      const sh = (r: SnapRef): SnapRef => (r.k === 'g' ? { ...r, i: r.i + i, j: r.j + j } : { k: 'x', a: id(r.a), b: id(r.b), near: [r.near[0] + i, r.near[1] + j] });
+      for (const s of geom.strokes) {
+        if (s.kind === 'arc') strokes.push({ ...s, id: id(s.id), c: sh(s.c), r: sh(s.r), ...(s.from && s.to ? { from: sh(s.from), to: sh(s.to) } : {}) });
+        else strokes.push({ ...s, id: id(s.id), p: sh(s.p), q: sh(s.q) });
+      }
+    }
+  }
+  return { ...geom, repeat, strokes, erasures };
+}

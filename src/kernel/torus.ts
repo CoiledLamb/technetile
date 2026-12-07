@@ -81,7 +81,7 @@ const startOf = (c: Curve): number => (c.kind === 'seg' ? 0 : c.t0);
 const endOf = (c: Curve): number => (c.kind === 'seg' ? 1 : c.t1);
 const isFull = (c: Curve): boolean => c.kind === 'arc' && c.t1 - c.t0 >= TAU * (1 - FULL_REL);
 const modTau = (x: number): number => { const m = x % TAU; return m < 0 ? m + TAU : m; };
-const mmOf = (d: Domain, o: IVec): Vec2 => [o[0] * d.A[0] + o[1] * d.B[0], o[0] * d.A[1] + o[1] * d.B[1]];
+const mmOf = (d: { A: Vec2; B: Vec2 }, o: IVec): Vec2 => [o[0] * d.A[0] + o[1] * d.B[0], o[0] * d.A[1] + o[1] * d.B[1]];
 const internal = (msg: string): GeometryError => new GeometryError('internal', `torus: ${msg}`);
 
 function gcd(a: number, b: number): number {
@@ -111,7 +111,7 @@ class UnionFind {
 }
 
 /** Union-find with integer offsets: pot[x] = offset(x) − offset(root) after find(x). */
-class OffsetUnionFind {
+export class OffsetUnionFind {
   readonly parent: number[];
   readonly pot: IVec[];
   readonly conflicts: IVec[][];
@@ -156,7 +156,7 @@ class OffsetUnionFind {
  * form), then Lagrange–Gauss in the mm metric of (A, B). Each vector has its first non-zero
  * component positive; shorter first, ties by components.
  */
-function reduceLattice(vs: IVec[], d: Domain): IVec[] {
+export function reduceLattice(vs: IVec[], d: { A: Vec2; B: Vec2 }): IVec[] {
   const zeroX: number[] = [];
   let withX: IVec[] = [];
   for (const v of vs) {
@@ -204,7 +204,7 @@ function reduceLattice(vs: IVec[], d: Domain): IVec[] {
 // ---------------------------------------------------------------------------------------------
 // Exact area moments
 
-interface Moments { a: number; x: number; y: number; xx: number; yy: number; xy: number }
+export interface Moments { a: number; x: number; y: number; xx: number; yy: number; xy: number }
 const zeroMoments = (): Moments => ({ a: 0, x: 0, y: 0, xx: 0, yy: 0, xy: 0 });
 
 /** Green's-theorem moments of the straight edge p → q (exact polygon terms). */
@@ -246,6 +246,37 @@ function addCurve(m: Moments, c: Curve, reversed: boolean, shift: Vec2): void {
   m.xx += sg * (gxx + 2 * cx * gx + cx * cx * A);
   m.yy += sg * (gyy + 2 * cy * gy + cy * cy * A);
   m.xy += sg * (gxy + cx * gy + cy * gx + cx * cy * A);
+}
+
+/** Axis angle normalised to (−π/2, π/2]. */
+function normAxis(axis: number): number {
+  if (axis > Math.PI / 2) axis -= Math.PI;
+  if (axis <= -Math.PI / 2) axis += Math.PI;
+  return nz(axis);
+}
+
+/** Direction of a wrap vector (mm) as an axis angle in (−π/2, π/2]. */
+export const wrapAxis = (W: Vec2): number => normAxis(Math.atan2(W[1], W[0]));
+
+/** Principal axis of area moments (taken about any origin), in (−π/2, π/2]; 0 when isotropic. */
+export function momentAxis(m: Moments): number {
+  const cx = m.x / m.a, cy = m.y / m.a;
+  const sxx = m.xx - m.a * cx * cx, syy = m.yy - m.a * cy * cy, sxy = m.xy - m.a * cx * cy;
+  return Math.hypot(2 * sxy, sxx - syy) > ISOTROPIC * (sxx + syy) ? normAxis(0.5 * Math.atan2(2 * sxy, sxx - syy)) : 0;
+}
+
+/** Exact area moments about domain.O of planar faces, each unwrapped by its period offset. */
+export function partMoments(domain: Domain, P: Planar, parts: { planarFace: number; offset: [number, number] }[]): Moments {
+  const halvesOf = new Map<number, number[]>();
+  for (const p of parts) halvesOf.set(p.planarFace, []);
+  P.faceOfHalf.forEach((f, h) => { if (f >= 0 && halvesOf.has(f)) halvesOf.get(f)!.push(h); });
+  const m = zeroMoments();
+  for (const p of parts) {
+    const off = mmOf(domain, p.offset);
+    const shift: Vec2 = [off[0] - domain.O[0], off[1] - domain.O[1]];
+    for (const h of halvesOf.get(p.planarFace)!) addCurve(m, P.edges[P.half[h].edge].curve, P.half[h].reversed, shift);
+  }
+  return m;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -533,16 +564,7 @@ export function glue(domain: Domain, P: Planar): Torus {
     }
     const cx = m.x / m.a, cy = m.y / m.a;
     const centroid: Vec2 = [nz(O[0] + cx), nz(O[1] + cy)];
-    let axis = 0;
-    if (w.length === 1) {
-      const W = mmOf(domain, w[0]);
-      axis = Math.atan2(W[1], W[0]);
-    } else if (w.length === 0) {
-      const sxx = m.xx - m.a * cx * cx, syy = m.yy - m.a * cy * cy, sxy = m.xy - m.a * cx * cy;
-      if (Math.hypot(2 * sxy, sxx - syy) > ISOTROPIC * (sxx + syy)) axis = 0.5 * Math.atan2(2 * sxy, sxx - syy);
-    }
-    if (axis > Math.PI / 2) axis -= Math.PI;
-    if (axis <= -Math.PI / 2) axis += Math.PI;
+    const axis = w.length === 1 ? wrapAxis(mmOf(domain, w[0])) : w.length === 0 ? momentAxis(m) : 0;
 
     // Width: polylabel on the unwrapped rings.
     let minWidthMm: number;
