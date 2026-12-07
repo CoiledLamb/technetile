@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import { beforeAll, describe, expect, test } from 'vitest';
 import { closestParam, length, pointAt, type Curve } from '../../src/kernel/curves';
 import type { Domain } from '../../src/kernel/instantiate';
@@ -7,6 +8,7 @@ import { isSliver } from '../../src/kernel/guards';
 import type { Geometry, Vec2 } from '../../src/kernel/types';
 import { arc, bigArc500, centreTriangle, circleInTile, circleTangentToDiagonal, cleanDeep, full, g, greyCube, hex, line, planks, poured, runningBond, seg, sixLinesThroughCentre, sq, T, tri, withStrokes } from './helpers';
 
+const octagonDot = Object.values(import.meta.glob<{ geometry: Geometry }>('../../starters/geometry/octagon-dot.json', { eager: true, import: 'default' }))[0].geometry;
 const chi = (f: TorusFace) => (f.wraps.length === 0 ? 1 : 0) - f.holeCount;
 const euler = (t: Torus) => t.eulerVertexCount - t.edges.length + t.faces.reduce((s,f) => s + chi(f), 0);
 
@@ -22,7 +24,15 @@ test('circle in tile: exact areas, closed edge, Euler', () => { const t = T(circ
 test('centre triangle cut', () => { const t = T(centreTriangle()); expect(t.faces.map(f => f.areaMm2).sort((a,b) => a-b)).toEqual([expect.closeTo(45000,6), expect.closeTo(45000,6), expect.closeTo(90000,6)]); expect(Math.min(...t.faces.map(f => f.minAngleDeg))).toBeCloseTo(45, 6); });
 test('collinear strokes join into one geometric edge', () => { const t = T(withStrokes(greyCube(), [seg('l', g(0,0,[0,1],[1,2]), g(0,0,[1,4],[1,2])), seg('r', g(0,0,[1,4],[1,2]), g(0,0,[1,1],[1,2]))])); expect(t.edges.find(e => e.strokes.includes('l'))!.strokes).toEqual(expect.arrayContaining(['l','r'])); });
 test('big arc, areas sum exactly (RF4)', () => { const t = T(withStrokes(greyCube(), [bigArc500()])); expect(t.faces.reduce((s,f) => s + f.areaMm2, 0)).toBeCloseTo(90000, 6); expect(euler(t)).toBe(0); });
-test('drawing reflows when cell size changes', () => { const ratios = (geom: Geometry) => T(geom).faces.map(f => f.areaMm2 / (geom.skeleton.cellMm[0]*geom.skeleton.cellMm[1])).sort(); const big = centreTriangle(); big.skeleton.cellMm = [800,400]; expect(ratios(big)).toEqual(ratios(centreTriangle()).map(r => expect.closeTo(r, 9))); });
+test('drawing reflows when cell size changes', () => { const ratios = (geom: Geometry) => T(geom).faces.map(f => f.areaMm2 / (geom.skeleton.cellMm[0]*geom.skeleton.cellMm[1])).sort((a, b) => a - b); const big = centreTriangle(); big.skeleton.cellMm = [800,400]; expect(ratios(big)).toEqual(ratios(centreTriangle()).map(r => expect.closeTo(r, 9))); });
+test.each([[300, 300], [400, 300], [300, 400], [360, 300]])('x-snaps re-resolve after an aspect change: octagon-dot at %i×%i', (w, h) => {
+  // The dot's corners are x-snaps of the joints with the corner guide circle through the cell
+  // centre (r = |(w/2, h/2)|): at (±(w − r), 0) and (0, ±(h − r)). Under a non-uniform aspect the
+  // area ratios change, so only a true re-resolve gives the dot area 2(w − r)(h − r).
+  const geom: Geometry = { ...octagonDot, skeleton: { ...octagonDot.skeleton, cellMm: [w, h] } };
+  const r = Math.hypot(w / 2, h / 2), dot = 2 * (w - r) * (h - r);
+  expect(T(geom).faces.map(f => f.areaMm2).sort((a, b) => a - b)).toEqual([expect.closeTo(dot, 6), expect.closeTo(w * h - dot, 6)]);
+});
 test('locateFace round-trips interiorPoint', () => { for (const geom of [greyCube(), circleInTile(75), centreTriangle(), runningBond()]) { const { domain, P, t } = full(geom); for (const f of t.faces) expect(locateFace(domain, P, t, f.interiorPoint)).toBe(f.id); } });
 
 // ---------------------------------------------------------------------------------------------
