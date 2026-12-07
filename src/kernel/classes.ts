@@ -7,11 +7,16 @@
 // Conventions
 // - Roles follow splits (spec §12.5). A role covers the span its edge had when it was assigned:
 //   the span an erasure with the same ref would pick (instantiate.ts' spanOf: its stroke's curve
-//   nearest `fromLattice(near)` within ¼ minCellMm, cut only against strokes with a lower seq, as
-//   they stand after every erasure; no seq = after every stroke). Every torus edge carrying the
+//   nearest `fromLattice(near)` within ¼ minCellMm, between neighbouring cuts) in the recipe as it
+//   stood at the role's seq s: strokes with seq < s and erasures with seq ≤ s (no seq: +∞ on roles
+//   and erasures, 0 on strokes; so an unstamped role sees every stroke and erasure, and an erasure
+//   sharing the role's seq, which only normalisation of two unstamped ones produces, came first).
+//   Old resolutions are cached per distinct old recipe. Every current torus edge carrying the
 //   stroke with a planar piece whose midpoint lies within POS_TOL × tolMm of the span (any period
-//   copy) takes the role, so a later stroke that cuts the edge leaves both halves with it. A role
-//   that covers no edge is a notice. Later roles in array order override earlier ones.
+//   copy) takes the role, so a later stroke that cuts the edge leaves every part with it, and a
+//   later erasure removes only what it erased. A role that covers no current edge (unknown or far
+//   stroke, a guide, or its whole span erased later) is a notice. Later roles in array order
+//   override earlier ones.
 // - Physical pieces reuse Task 6's gluing: torus faces already carry each planar face's period
 //   offset, so a groove or inlay across planar edge e (planar faces f1, f2, offsets o1, o2 within
 //   torus faces T1, T2) is the offset link offset(T2) − offset(T1) = o1 − o2 in a weighted
@@ -49,7 +54,7 @@
 // - Output is JSON-lossless: no Infinity, NaN or −0, no undefined fields.
 
 import { bbox, closestParam, pointAt, tangentAt, translate, type Curve } from './curves';
-import { resolveStrokes, spanOf, translatesNear, type Domain, type Resolved } from './instantiate';
+import { nearCurve, resolveStrokes, spanOf, type Domain, type Resolved } from './instantiate';
 import type { Planar } from './planar';
 import { momentAxis, OffsetUnionFind, partMoments, reduceLattice, wrapAxis, type Torus, type TorusEdge, type TorusFace } from './torus';
 import type { EdgeRole, Geometry, Vec2 } from './types';
@@ -181,18 +186,25 @@ function canonical(v: Vec2, tol: number): Vec2 {
 function resolveRoles(g: Geometry, domain: Domain, P: Planar, T: Torus, resolved: Resolved[] | undefined, notices: string[]): EdgeRole[] {
   const roles: EdgeRole[] = T.edges.map(() => 'joint');
   if (g.roles.length === 0) return roles;
-  const strokes = resolved ?? resolveStrokes(g).resolved;
   const pos = POS_TOL * domain.tolMm;
+  // The strokes as they stood at seq s, cached per distinct old recipe (both filters are monotone in s).
+  const oldStrokes = new Map<string, Resolved[]>();
+  const strokesAt = (s: number): Resolved[] => {
+    const strokes = g.strokes.filter(x => (x.seq ?? 0) < s), erasures = g.erasures.filter(x => (x.seq ?? Infinity) <= s);
+    const key = `${strokes.length},${erasures.length}`;
+    if (!oldStrokes.has(key)) {
+      const whole = strokes.length === g.strokes.length && erasures.length === g.erasures.length;
+      oldStrokes.set(key, whole && resolved ? resolved : resolveStrokes({ ...g, strokes, erasures }).resolved);
+    }
+    return oldStrokes.get(key)!;
+  };
   g.roles.forEach((r, k) => {
-    const span = spanOf(g, strokes, r.at);
+    const span = spanOf(g, strokesAt(r.at.seq ?? Infinity), r.at);
     let hit = false;
     if (span) {
-      const box = bbox(span);
-      const onSpan = (p: Vec2): boolean => translatesNear(box, [[p[0] - pos, p[1] - pos], [p[0] + pos, p[1] + pos]], domain)
-        .some(([m, n]) => closestParam(translate(span, combo(m, n, domain.A, domain.B)), p).dist <= pos);
       for (const e of T.edges) {
         if (!e.strokes.includes(r.at.stroke)) continue;
-        if (!e.pieces.some(pc => { const c = P.edges[pc.edge].curve; return onSpan(pointAt(c, (startOf(c) + endOf(c)) / 2)); })) continue;
+        if (!e.pieces.some(pc => { const c = P.edges[pc.edge].curve; return nearCurve(span, pointAt(c, (startOf(c) + endOf(c)) / 2), pos, domain); })) continue;
         roles[e.id] = r.role;
         hit = true;
       }

@@ -421,10 +421,16 @@ function pickSpan(ctx: Ctx, byId: Map<string, Resolved>, resolved: Resolved[], r
   return { S, ci, s, e };
 }
 
+/** p (mm) lies within d of curve c in some period copy (period vectors A, B). */
+export function nearCurve(c: Curve, p: Vec2, d: number, period: { A: Vec2; B: Vec2 }): boolean {
+  return translatesNear(bbox(c), [[p[0] - d, p[1] - d], [p[0] + d, p[1] + d]], period)
+    .some(([m, n]) => closestParam(translate(c, shiftOf(period, m, n)), p).dist <= d);
+}
+
 /**
  * The span (one curve, one period copy) that edge ref `ref` picks among the strokes `resolved` as
- * they stand, exactly as an erasure picks it: see pickSpan. Roles use it (classes.ts). null when
- * the ref finds no curve within reach.
+ * they stand, exactly as an erasure picks it: see pickSpan. Roles use it (classes.ts) on the
+ * strokes as they stood at the role's seq. null when the ref finds no curve within reach.
  */
 export function spanOf(g: Geometry, resolved: Resolved[], ref: EdgeRef): Curve | null {
   const p = pickSpan(context(g), new Map(resolved.map(r => [r.stroke, r])), resolved, ref);

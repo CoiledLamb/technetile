@@ -13,16 +13,18 @@
 // - Faces follow later edits. A current face f is claimed by ref k when f's interior point lies in
 //   k's old face (a split face's children all inherit), or when the old face's interior point lies
 //   in f (a merge keeps the assignment).
-// - A face claimed by several refs goes to the ref whose old face is largest (areas within
-//   AREA_TOL × tolMm·minCellMm are equal), then to the higher seq, then to the later index.
-// - A ref whose point lies on an old real edge or vertex (within EDGE_TOL × tolMm, any period copy),
-//   whose old recipe does not build, or that claims no face owns nothing and is a notice naming its
-//   index.
+// - Among the refs claiming a face, one whose old face overlaps a later ref's old face (either's
+//   interior point lies in the other's old face) was painted over and drops out; "later" = higher
+//   seq, then later index. The rest have disjoint old faces (a merge): the largest old face wins
+//   (areas within AREA_TOL × tolMm·minCellMm are equal), then the later ref.
+// - A ref whose point lies on an old real edge or vertex (within EDGE_TOL × tolMm, any period copy)
+//   or whose old recipe does not build is a notice `face ref k: no face at …`; any other ref that
+//   ends up owning no face (painted over, or lost every merge) is a notice `face ref k: owns no
+//   face`. Spec §6.1: dropped assignments are never silent.
 
-import { bbox, closestParam, translate } from './curves';
 import { GeometryError } from './errors';
 import type { Arrangement } from './index';
-import { translatesNear } from './instantiate';
+import { nearCurve } from './instantiate';
 import { fromLattice } from './lattice';
 import { locateFace } from './torus';
 import type { FaceRef, Geometry, Vec2 } from './types';
@@ -35,9 +37,7 @@ const locate = (a: Arrangement, p: Vec2): number => locateFace(a.domain, a.plana
 /** p (mm) within EDGE_TOL × tolMm of a real edge of a, in any period copy. locateFace alone can't tell: on an edge it may return a touching face. */
 function onEdge(a: Arrangement, p: Vec2): boolean {
   const d = EDGE_TOL * a.domain.tolMm;
-  const box: [Vec2, Vec2] = [[p[0] - d, p[1] - d], [p[0] + d, p[1] + d]];
-  return a.planar.edges.some(e => e.virtual === false && translatesNear(bbox(e.curve), box, a.domain)
-    .some(([m, n]) => closestParam(translate(e.curve, [m * a.domain.A[0] + n * a.domain.B[0], m * a.domain.A[1] + n * a.domain.B[1]]), p).dist <= d));
+  return a.planar.edges.some(e => e.virtual === false && nearCurve(e.curve, p, d, a.domain));
 }
 
 /**
@@ -70,26 +70,39 @@ export function faceRefOwners(n: Geometry, arr: Arrangement, refs: FaceRef[], bu
     return olds.get(key)!;
   };
 
-  const tol = AREA_TOL * arr.domain.tolMm * arr.domain.minCellMm;
-  const best: ({ k: number; area: number; seq: number } | undefined)[] = arr.torus.faces.map(() => undefined);
+  // Each resolved ref's old face, and the current faces it claims.
+  interface Cand { k: number; seq: number; old: Arrangement; F: number; area: number; inner: Vec2 }
+  const claims: Cand[][] = arr.torus.faces.map(() => []);
+  const unresolved = new Set<number>();
   refs.forEach((ref, k) => {
-    const miss = `face ref ${k}: no face at [${ref.near[0]}, ${ref.near[1]}]`;
     const s = ref.seq ?? after;
     const old = oldAt(s);
     const p = fromLattice(n.skeleton, ref.near);
     const F = old && !onEdge(old.arr, p) ? locate(old.arr, p) : -1;
-    if (!old || F < 0) { notices.push(miss); return; }
+    if (!old || F < 0) { notices.push(`face ref ${k}: no face at [${ref.near[0]}, ${ref.near[1]}]`); unresolved.add(k); return; }
+    const face = old.arr.torus.faces[F];
+    const c: Cand = { k, seq: s, old: old.arr, F, area: face.areaMm2, inner: face.interiorPoint };
     const claimed = new Set<number>();
     old.oldOf.forEach((o, f) => { if (o === F) claimed.add(f); });
-    const merged = old.arr === arr ? F : locate(arr, old.arr.torus.faces[F].interiorPoint);
+    const merged = old.arr === arr ? F : locate(arr, face.interiorPoint);
     if (merged >= 0) claimed.add(merged);
-    if (claimed.size === 0) { notices.push(miss); return; }
-    const area = old.arr.torus.faces[F].areaMm2;
-    for (const f of claimed) {
-      const b = best[f];
-      // refs run in index order, so on equal area and seq the later index wins.
-      if (!b || area > b.area + tol || (area >= b.area - tol && s >= b.seq)) best[f] = { k, area, seq: s };
-    }
+    for (const f of claimed) claims[f].push(c);
   });
-  return { owner: best.map(b => (b ? b.k : -1)), notices };
+
+  // Per face: a candidate whose old face overlaps a later candidate's old face was painted over;
+  // the survivors' old faces are disjoint (a merge), and the largest wins.
+  const tol = AREA_TOL * arr.domain.tolMm * arr.domain.minCellMm;
+  const later = (x: Cand, y: Cand): boolean => y.seq > x.seq || (y.seq === x.seq && y.k > x.k);
+  const overlaps = (x: Cand, y: Cand): boolean => locate(y.old, x.inner) === y.F || locate(x.old, y.inner) === x.F;
+  const owner = claims.map(cs => {
+    const alive = cs.filter(x => !cs.some(y => y !== x && later(x, y) && overlaps(x, y)));
+    let best: Cand | undefined;
+    for (const c of alive) {
+      if (!best || c.area > best.area + tol || (c.area >= best.area - tol && !later(c, best))) best = c;
+    }
+    return best ? best.k : -1;
+  });
+  const owns = new Set(owner);
+  refs.forEach((_, k) => { if (!owns.has(k) && !unresolved.has(k)) notices.push(`face ref ${k}: owns no face`); });
+  return { owner, notices };
 }

@@ -6,7 +6,8 @@
 
 import { describe, expect, test } from 'vitest';
 import { buildArrangement, fromLattice, GeometryError, locateFace, resolveFaceRefs } from '../../src/kernel/index';
-import type { Arrangement, EdgeRole, FaceRef, Geometry, Rat, Stroke } from '../../src/kernel/index';
+import type { Arrangement, Curve, EdgeRole, FaceRef, Geometry, Rat, Stroke } from '../../src/kernel/index';
+import { resolveStrokes } from '../../src/kernel/instantiate';
 import { g, greyCube, withStrokes } from './helpers';
 
 const stamp = (seq?: number): { seq?: number } => (seq === undefined ? {} : { seq });
@@ -91,11 +92,73 @@ describe('roles follow splits', () => {
     expect(arr.classified.edgeRoles.filter(r => r === 'inlay')).toHaveLength(1);
   });
 
+  /** Grey cube with S: y = 150 across the cell (seq 1), plus the given strokes, erasures and roles. */
+  const acrossS: Stroke = { id: 'S', kind: 'seg', p: g(0, 0, [0, 1], [1, 2]), q: g(0, 0, [1, 1], [1, 2]), seq: 1 };
+  /** Vertical segment at x = u·300 from y = 75 to 225, crossing S. */
+  const crossS = (id: string, u: Rat, seq: number): Stroke => ({ id, kind: 'seg', p: g(0, 0, u, [1, 4]), q: g(0, 0, u, [3, 4]), seq });
+  const rolesOfS = (arr: Arrangement): EdgeRole[] => arr.torus.edges.filter(e => e.strokes.includes('S')).map(e => arr.classified.edgeRoles[e.id]);
+
+  test('a later erasure of the middle of a role\'s span leaves both outer parts with the role', () => {
+    const arr = buildArrangement({
+      ...withStrokes(greyCube(), [acrossS, crossS('X', [2, 5], 4), crossS('Y', [3, 5], 5)]),
+      erasures: [{ stroke: 'S', near: [0.5, 0.5], seq: 6 }],
+      roles: [{ at: { stroke: 'S', near: [0.2, 0.5], seq: 3 }, role: 'inlay' }],
+    });
+    expect(arr.notices).toEqual([]);
+    expect(arr.torus.edges.filter(e => e.strokes.includes('S')).reduce((s, e) => s + e.lengthMm, 0)).toBeCloseTo(240, 6);
+    expect(rolesOfS(arr)).toEqual(['inlay', 'inlay']);
+  });
+
+  test('a role whose whole span is erased later is a notice and does not move to a neighbouring span', () => {
+    const arr = buildArrangement({
+      ...withStrokes(greyCube(), [acrossS, crossS('X', [1, 2], 2)]),
+      erasures: [{ stroke: 'S', near: [0.25, 0.5], seq: 4 }],
+      roles: [{ at: { stroke: 'S', near: [0.3, 0.5], seq: 3 }, role: 'inlay' }],
+    });
+    expect(arr.notices).toEqual(['role 0: no edge near [0.3, 0.5] on S']);
+    expect(arr.classified.edgeRoles.every(r => r === 'joint')).toBe(true);
+  });
+
   test('a role on a guide or far from its stroke is a notice', () => {
     const guide: Stroke = { id: 'gd', kind: 'seg', p: g(0, 0, [0, 1], [1, 2]), q: g(0, 0, [1, 1], [1, 2]), guide: true, seq: 1 };
     const arr = buildArrangement({ ...withStrokes(greyCube(), [guide]), roles: [{ at: { stroke: 'gd', near: [0.5, 0.5], seq: 2 }, role: 'groove' }, { at: { stroke: 'sk.v.0.0', near: [0.5, 0.5], seq: 2 }, role: 'groove' }] });
     expect(arr.notices).toEqual(['role 0: no edge near [0.5, 0.5] on gd', 'role 1: no edge near [0.5, 0.5] on sk.v.0.0']);
     expect(arr.classified.edgeRoles.every(r => r === 'joint')).toBe(true);
+  });
+});
+
+describe('erasure spans cut only at real ends', () => {
+  const strokesAt = (arr: Arrangement, p: [number, number]): string[] => [...arr.torus.edges[locateEdge(arr, p)].strokes].sort();
+
+  test('a closed line on the erased stroke\'s carrier does not cut it at its representation seam', () => {
+    // s1 = the line x = 300 drawn from y = 225 (as above). Erasing sk.v.1.0 near y = 270 removes the
+    // whole joint between y = 0 and 300, not just y = 225..300; s1 still covers it.
+    const arr = buildArrangement({
+      ...withStrokes({ ...greyCube(), repeat: [2, 2] }, [{ id: 's1', kind: 'line', p: g(1, 0, [0, 1], [3, 4]), q: g(1, 1, [0, 1], [3, 4]) }]),
+      erasures: [{ stroke: 'sk.v.1.0', near: [1, 0.9] }],
+    });
+    expect(arr.notices).toEqual([]);
+    expect(strokesAt(arr, [300, 100])).toEqual(['s1']);
+    expect(strokesAt(arr, [300, 270])).toEqual(['s1']);
+  });
+
+  test('an open stroke across a closed stroke\'s seam cuts it only at its own ends', () => {
+    // L is the periodic line x = 150 drawn from y = 150, so its one-period curve has its seam at
+    // y = 150, away from its crossing with sk.h at y = 0. R runs along L from y = 100 to 200, across
+    // the seam. Erasing L near y = 120 removes y = 100..200 (R's ends), not 100..150.
+    // (L and R chain into one torus edge, so this reads L's resolved curves.)
+    const { resolved, notices } = resolveStrokes({
+      ...withStrokes(greyCube(), [
+        { id: 'L', kind: 'line', p: g(0, 0, [1, 2], [1, 2]), q: g(0, 1, [1, 2], [1, 2]) },
+        { id: 'R', kind: 'seg', p: g(0, 0, [1, 2], [1, 3]), q: g(0, 0, [1, 2], [2, 3]) },
+      ]),
+      erasures: [{ stroke: 'L', near: [0.5, 0.4] }],
+    });
+    expect(notices).toEqual([]);
+    const L = resolved.find(r => r.stroke === 'L')!.curves;
+    expect(L).toHaveLength(1);
+    const c = L[0] as Extract<Curve, { kind: 'seg' }>;
+    expect([c.a[0], c.a[1], c.b[0], c.b[1]].map(x => Math.round(x * 1e6) / 1e6)).toEqual([150, 200, 150, 400]);
   });
 });
 
@@ -128,11 +191,33 @@ describe('face refs', () => {
     const r = merged([1, 3], 2, 3); // A (seq 2) in the ⅓ part, B (seq 3) in the ⅔ part
     expect(r.faces).toBe(1);
     expect(r.owner).toEqual([1]);
-    expect(r.notices).toEqual([]);
+    expect(r.notices).toEqual(['face ref 0: owns no face']); // A lost the merge: dropped, not silently
     expect(merged([1, 3], 3, 2).owner).toEqual([1]); // area beats seq
     // Equal halves: the higher seq wins.
     expect(merged([1, 2], 2, 3).owner).toEqual([1]);
     expect(merged([1, 2], 3, 2).owner).toEqual([0]);
+  });
+
+  /** Grey cube split at u = ⅓ by a stroke with the given seq. */
+  const splitThird = (seq: number): Stroke => ({ id: 's', kind: 'seg', p: g(0, 0, [1, 3], [0, 1]), q: g(0, 0, [1, 3], [1, 1]), seq });
+
+  test('face ref: a later ref on a split child paints over the parent\'s inheritance there', () => {
+    const geom = withStrokes(greyCube(), [splitThird(2)]);
+    const arr = buildArrangement(geom);
+    expect(arr.torus.faces).toHaveLength(2);
+    const r = resolveFaceRefs(geom, arr, [{ near: [0.5, 0.5], seq: 1 }, { near: [2 / 3, 0.5], seq: 3 }]);
+    expect(ownerAt(geom, arr, r.owner, [1 / 6, 0.5])).toBe(0);
+    expect(ownerAt(geom, arr, r.owner, [2 / 3, 0.5])).toBe(1);
+    expect(r.notices).toEqual([]);
+  });
+
+  test('face ref: a ref on a merged face paints over the refs that merged into it', () => {
+    const geom: Geometry = { ...withStrokes(greyCube(), [splitThird(1)]), erasures: [{ stroke: 's', near: [1 / 3, 0.5], seq: 4 }] };
+    const arr = buildArrangement(geom);
+    expect(arr.torus.faces).toHaveLength(1);
+    const r = resolveFaceRefs(geom, arr, [{ near: [1 / 6, 0.5], seq: 2 }, { near: [2 / 3, 0.5], seq: 3 }, { near: [0.5, 0.5], seq: 5 }]);
+    expect(r.owner).toEqual([2]);
+    expect(r.notices).toEqual(['face ref 0: owns no face', 'face ref 1: owns no face']);
   });
 
   test('face ref: an unrelated edit changes nothing', () => {
