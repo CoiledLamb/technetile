@@ -3,11 +3,8 @@ import { buildArrangement, GeometryError, intersectionSnapCandidates, rectPeriod
 import type { Geometry, Vec2 } from '../../src/kernel/index';
 import { resolveStrokes } from '../../src/kernel/instantiate';
 import { validateSkeleton } from '../../src/kernel/lattice';
-import { arc, centreTriangle, circleInTile, g, greyCube, line, planks, poured, runningBond, seg, sq, withStrokes, xs } from './helpers';
+import { arc, centreTriangle, circleInTile, cleanDeep, finiteDeep, g, greyCube, line, planks, poured, runningBond, seg, sq, withStrokes, xs } from './helpers';
 
-const finiteDeep = (x: unknown): boolean => typeof x === 'number' ? Number.isFinite(x) : Array.isArray(x) ? x.every(finiteDeep) : x && typeof x === 'object' ? Object.values(x).every(finiteDeep) : true;
-/** finiteDeep, and no −0 either (toEqual tells −0 from 0, JSON does not). */
-const cleanDeep = (x: unknown): boolean => typeof x === 'number' ? Number.isFinite(x) && !Object.is(x, -0) : Array.isArray(x) ? x.every(cleanDeep) : x !== null && typeof x === 'object' ? Object.values(x).every(cleanDeep) : true;
 
 test('JSON round-trip is lossless', () => { for (const geom of [centreTriangle(), planks(), poured(), circleInTile(75)]) { const a = buildArrangement(geom); expect(finiteDeep(a)).toBe(true); expect(JSON.parse(JSON.stringify(a))).toEqual(a); } });
 test('deterministic', () => expect(buildArrangement(circleInTile(75))).toEqual(buildArrangement(circleInTile(75))));

@@ -11,6 +11,11 @@ export const tri = (s: number): Skeleton => ({ lattice: 'triangle', cellMm: [s, 
 export const hex = (s: number): Skeleton => ({ lattice: 'hexagon', cellMm: [s, s], rotationDeg: 0, drop: [0, 1] });
 export const g = (i: number, j: number, u: Rat, v: Rat): SnapRef => ({ k: 'g', i, j, u, v });
 
+/** Every number in x is finite (no NaN, no Infinity): JSON keeps it. */
+export const finiteDeep = (x: unknown): boolean => typeof x === 'number' ? Number.isFinite(x) : Array.isArray(x) ? x.every(finiteDeep) : x !== null && typeof x === 'object' ? Object.values(x).every(finiteDeep) : true;
+/** finiteDeep, and no −0 either (toEqual tells −0 from 0, JSON does not). */
+export const cleanDeep = (x: unknown): boolean => typeof x === 'number' ? Number.isFinite(x) && !Object.is(x, -0) : Array.isArray(x) ? x.every(cleanDeep) : x !== null && typeof x === 'object' ? Object.values(x).every(cleanDeep) : true;
+
 type ArcStroke = Extract<Stroke, { kind: 'arc' }>;
 
 /** Spec §5.7 default geometry: square 300×300, 1×1 repeat, no strokes. */

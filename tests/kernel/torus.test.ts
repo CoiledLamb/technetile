@@ -4,7 +4,7 @@ import type { Domain } from '../../src/kernel/instantiate';
 import type { Planar } from '../../src/kernel/planar';
 import { glue, locateFace, type Torus, type TorusFace } from '../../src/kernel/torus';
 import type { Geometry, Vec2 } from '../../src/kernel/types';
-import { arc, bigArc500, centreTriangle, circleInTile, circleTangentToDiagonal, full, g, greyCube, hex, line, planks, poured, runningBond, seg, sixLinesThroughCentre, sq, T, tri, withStrokes } from './helpers';
+import { arc, bigArc500, centreTriangle, circleInTile, circleTangentToDiagonal, cleanDeep, full, g, greyCube, hex, line, planks, poured, runningBond, seg, sixLinesThroughCentre, sq, T, tri, withStrokes } from './helpers';
 
 const chi = (f: TorusFace) => (f.wraps.length === 0 ? 1 : 0) - f.holeCount;
 const euler = (t: Torus) => t.eulerVertexCount - t.edges.length + t.faces.reduce((s,f) => s + chi(f), 0);
@@ -63,7 +63,6 @@ function torusDist(d: Domain, p: Vec2, q: Vec2): number {
   const m = Math.round((w[0] * d.B[1] - w[1] * d.B[0]) / det), n = Math.round((d.A[0] * w[1] - d.A[1] * w[0]) / det);
   return Math.hypot(w[0] - m * d.A[0] - n * d.B[0], w[1] - m * d.A[1] - n * d.B[1]);
 }
-const finiteDeep = (x: unknown): boolean => typeof x === 'number' ? Number.isFinite(x) && !Object.is(x, -0) : Array.isArray(x) ? x.every(finiteDeep) : x !== null && typeof x === 'object' ? Object.values(x).every(finiteDeep) : true;
 
 describe.each(cases)('%s', (_, geom) => {
   let domain: Domain, P: Planar, t: Torus;
@@ -132,7 +131,7 @@ describe.each(cases)('%s', (_, geom) => {
     const edgeLen = t.edges.filter(e => !e.dangling).reduce((s, e) => s + e.lengthMm, 0);
     expect(t.faces.reduce((s, f) => s + f.perimeterMm, 0)).toBeCloseTo(2 * edgeLen, 6);
   });
-  test('JSON-lossless, finite, no −0', () => { expect(finiteDeep(t)).toBe(true); expect(JSON.parse(JSON.stringify(t))).toEqual(t); });
+  test('JSON-lossless, finite, no −0', () => { expect(cleanDeep(t)).toBe(true); expect(JSON.parse(JSON.stringify(t))).toEqual(t); });
   test('deterministic', () => expect(full(geom).t).toEqual(t));
 });
 
