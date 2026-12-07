@@ -6,7 +6,8 @@ import { snapsNear } from '../../src/editor/snaps';
 import { mirrorOf, previewCopies, replicate, stabilizer } from '../../src/editor/symmetry';
 import { cycleSym, initDraw, setTool } from '../../src/editor/tools/draw';
 import { buildArrangement, fromLattice, intersectionSnapCandidates, resolveGridSnap, toLattice, type Curve, type Geometry, type Rat, type Stroke, type Symmetry, type Vec2 } from '../../src/kernel';
-import { resolveStrokes } from '../../src/kernel/instantiate';
+import { linePeriod, resolveStrokes } from '../../src/kernel/instantiate';
+import { MAX_LINE_CROSSINGS, validateGeometry } from '../../src/kernel/validate';
 import { g, hex, seg, tri, withStrokes } from '../kernel/helpers';
 import { starters } from './starters';
 
@@ -114,6 +115,19 @@ describe('replicate', () => {
     // a diagonal through the centre: its D4 images are itself and the other diagonal
     const d: Stroke = { id: 'u1', seq: 1, kind: 'line', p: g(0, 0, R(0, 1), R(0, 1)), q: g(1, 1, R(0, 1), R(0, 1)) };
     expect(replicate(r, builtOf(r.geometry), d, 'full').strokes).toHaveLength(2);
+  });
+
+  test('lines: a copy too fine for the kernel (over MAX_LINE_CROSSINGS) is skipped, and the recipe stays valid', () => {
+    const r = recipeOf({ ...GREY_CUBE.geometry, repeat: [4, 1] }, 4);
+    // 8 cells across, a quarter up: 9 crossings; its quarter-turn images cross far more than 128 times
+    const s: Stroke = { id: 'u1', seq: 1, kind: 'line', p: g(0, 0, R(0, 1), R(0, 1)), q: g(8, 0, R(0, 1), R(1, 4)) };
+    const out = replicate(r, builtOf(r.geometry), s, 'full');
+    expect(out.skipped).toBeGreaterThan(0);
+    for (const x of out.strokes) {
+      if (x.kind !== 'line' || x.p.k !== 'g' || x.q.k !== 'g') throw new Error('grid line expected');
+      expect(linePeriod(x.p, x.q, r.geometry.repeat)!.crossings).toBeLessThanOrEqual(MAX_LINE_CROSSINGS);
+    }
+    expect(() => validateGeometry({ ...r.geometry, strokes: out.strokes })).not.toThrow();
   });
 
   test('a circle about the cell centre is its own image', () => {

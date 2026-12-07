@@ -7,6 +7,8 @@ import {
   fromLattice, periodVectors, resolveGridSnap, toLattice,
   type Curve, type Skeleton, type SnapRef, type Stroke, type Symmetry, type Vec2,
 } from '../kernel/index';
+import { linePeriod } from '../kernel/instantiate';
+import { MAX_LINE_CROSSINGS } from '../kernel/validate';
 import type { Built } from './kernelClient';
 import { nextSeq, type Recipe } from './recipe';
 import { nearestSnap, normalizeStroke, snapsNear } from './snaps';
@@ -203,6 +205,13 @@ function snapAt(sr: Recipe, built: Built, q: Vec2, tol: number, gridOnly: boolea
   return x ? x.ref : null;
 }
 
+/** A periodic line between grid refs that crosses the period's sides more often than the kernel accepts. */
+function tooFine([p, q]: SnapRef[], repeat: [number, number]): boolean {
+  if (p.k !== 'g' || q.k !== 'g') return false;
+  const lp = linePeriod(p, q, repeat);
+  return lp !== null && lp.crossings > MAX_LINE_CROSSINGS;
+}
+
 /**
  * The copies of s (not normalised: beside s), deduplicated against s and each other, and how many
  * images were skipped for an unsnapped point. Spatial data (skeleton, period, snaps) come from the
@@ -236,6 +245,7 @@ function images(r: Recipe, built: Built, s: Stroke, mode: CopyMode): { copies: C
       snapped.push(ref);
     }
     if (snapped.length < img.length) { skipped++; continue; }
+    if (gridOnly && tooFine(snapped, sr.geometry.repeat)) { skipped++; continue; } // the kernel refuses it
     copies.push({ refs: snapped, shape: { kind: s.kind, pts: snapped.map(ref => pointOf(sk, ref)) } });
   }
   return { copies, skipped };
