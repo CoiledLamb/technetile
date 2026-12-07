@@ -1,3 +1,7 @@
 # technetile
 
 technetile is an MIT-licensed browser tool that generates periodic floor-tile patterns. You pick a lattice (square, triangle or hexagon), draw strokes snapped to it, and the geometry kernel builds the repeating faces, joints and inlays in millimetres. The kernel is pure TypeScript with no DOM dependency.
+
+## Run
+
+`npm install`, then `npm run dev` (Vite dev server). `npm run build` writes `dist/`; `npm run preview` serves it. `npm test` runs the tests and `npm run typecheck` checks all three tsconfigs.

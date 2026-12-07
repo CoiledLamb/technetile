@@ -5,8 +5,11 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.kernel.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.kernel.json --noEmit && tsc -p tsconfig.editor.json --noEmit"
   },
   "dependencies": {
     "polylabel": "^2.1.0",
