@@ -72,7 +72,7 @@ function eraseSkeleton(r: Recipe, arr: Arrangement, id: string): Recipe {
 /**
  * Erase the whole line the hit belongs to. An edge from several strokes picks the newest user
  * stroke, else its skeleton line. A user stroke nothing refers to is deleted (with its erasures and
- * roles); a referenced one becomes a guide, stamped anew. A skeleton line gets erasures. A guide is
+ * roles); a referenced one becomes a guide, keeping its seq. A skeleton line gets erasures. A guide is
  * deleted if unreferenced, else the recipe is returned as is.
  */
 export function wholeStroke(hit: EdgeHit | GuideHit): string | undefined {
@@ -89,7 +89,8 @@ export function eraseWhole(r: Recipe, arr: Arrangement, hit: EdgeHit | GuideHit)
   const used = referencedBy(strokes, id);
   if (!used) return dropOf(r, id);
   if (s.guide) return r;
-  const seq = nextSeq(r);
+  // It keeps its seq: that is its place in drawing history (as toggleGuide), so promoting it back
+  // cuts the erasures made since exactly as before.
   const kept = dropOf(r, id).geometry;
-  return { ...r, geometry: { ...kept, strokes: strokes.map(x => (x.id === id ? { ...x, guide: true, seq } : x)) } };
+  return { ...r, geometry: { ...kept, strokes: strokes.map(x => (x.id === id ? { ...x, guide: true } : x)) } };
 }

@@ -48,7 +48,7 @@ describe('erase', () => {
     expect(after.notices).toEqual(arr.notices);
   });
 
-  test('a referenced stroke becomes a guide with a higher seq and nothing breaks', () => {
+  test('a referenced stroke becomes a guide, keeping its seq, and nothing breaks', () => {
     const u1 = stamp(seg('u1', g(0, 0, [1, 2], [0, 1]), g(0, 0, [1, 2], [1, 1])), 1);
     let r = withStrokes(GREY_CUBE, [u1]);
     const cand = intersectionSnapCandidates(r.geometry, [[-10, -10], [310, 310]])
@@ -61,7 +61,7 @@ describe('erase', () => {
     const next = eraseWhole(r, arr, hit as EdgeHit);
     const s1 = next.geometry.strokes.find(s => s.id === 'u1')!;
     expect(s1.guide).toBe(true);
-    expect(s1.seq!).toBeGreaterThan(u1.seq!);
+    expect(s1.seq).toBe(u1.seq); // seq is its place in drawing history (the T10 ruling for toggleGuide)
     expect(next.geometry.strokes.some(s => s.id === 'u2')).toBe(true);
     const after = buildArrangement(next.geometry);
     expect(after.notices).toEqual(arr.notices);
