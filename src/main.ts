@@ -32,7 +32,6 @@ export const kernel = createKernelClient(spawn, {
 
 // Status bar: tool keys, symmetry label, warnings, notices, build time. Startup notices stay in the panel.
 let startupNotices: string[] = [];
-let input: Input | null = null;
 const statusbar = createStatusbar({
   host: layout.status,
   onTool: t => input?.setTool(t),
