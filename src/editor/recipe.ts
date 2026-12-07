@@ -1,0 +1,72 @@
+// The recipe: what the editor saves, shares and undoes. Pure data, no DOM.
+
+import { normalizeSeq, validateGeometry, type Geometry } from '../kernel/index';
+
+export interface Recipe { version: 1; geometry: Geometry; snapDensity: 2 | 3 | 4 }
+
+export const GREY_CUBE: Recipe = {
+  version: 1,
+  geometry: {
+    skeleton: { lattice: 'square', cellMm: [300, 300], rotationDeg: 0, drop: [0, 1] },
+    repeat: [1, 1],
+    strokes: [],
+    erasures: [],
+    roles: [],
+  },
+  snapDensity: 2,
+};
+
+/** Old version → next version, keyed by the old version. Empty until the first public release. */
+export const MIGRATIONS: Record<number, (old: unknown) => unknown> = {};
+
+const isObject = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === 'object' && !Array.isArray(x);
+
+/** Never throws: a recipe, or a terse error code. */
+export function parseRecipe(json: unknown): { recipe: Recipe } | { error: string } {
+  try {
+    if (!isObject(json)) return { error: 'bad shape' };
+    let cur: Record<string, unknown> = json;
+    const v = cur.version;
+    if (typeof v !== 'number' || !Number.isInteger(v) || v < 1) return { error: 'bad version' };
+    if (v > 1) return { error: 'newer version' };
+    for (let n = v; n < 1; n++) {
+      const m = MIGRATIONS[n];
+      if (!m) return { error: 'bad version' };
+      const out = m(cur);
+      if (!isObject(out)) return { error: 'bad shape' };
+      cur = out;
+    }
+    if (!isObject(cur.geometry)) return { error: 'bad shape' };
+    const sd = cur.snapDensity ?? 2;
+    if (sd !== 2 && sd !== 3 && sd !== 4) return { error: 'bad snapDensity' };
+    const geometry = JSON.parse(JSON.stringify(cur.geometry)) as Geometry;
+    try { validateGeometry(geometry); } catch (e) {
+      const code = typeof (e as { code?: unknown })?.code === 'string' ? (e as { code: string }).code : '';
+      return { error: code ? `bad geometry: ${code}` : 'bad geometry' };
+    }
+    return { recipe: { version: 1, geometry: normalizeSeq(geometry), snapDensity: sd } };
+  } catch {
+    return { error: 'bad shape' };
+  }
+}
+
+/** One higher than any seq in the geometry; 1 when there is none (seq 0 is the unstamped default). */
+export function nextSeq(r: Recipe): number {
+  const g = r.geometry;
+  let m = 0;
+  for (const s of g.strokes) m = Math.max(m, s.seq ?? 0);
+  for (const e of g.erasures) m = Math.max(m, e.seq ?? 0);
+  for (const x of g.roles) m = Math.max(m, x.at.seq ?? 0);
+  return m + 1;
+}
+
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const ka = Object.keys(a), kb = Object.keys(b);
+  if (ka.length !== kb.length) return false;
+  return ka.every(k => k in b && deepEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+}
+
+export function sameRecipe(a: Recipe, b: Recipe): boolean { return deepEqual(a, b); }
