@@ -1,0 +1,15 @@
+{
+  "name": "Running bond",
+  "group": "square",
+  "recipe": {
+    "version": 1,
+    "snapDensity": 2,
+    "geometry": {
+      "skeleton": {"lattice": "square", "cellMm": [600, 300], "rotationDeg": 0, "drop": [1, 2]},
+      "repeat": [1, 1],
+      "strokes": [],
+      "erasures": [],
+      "roles": []
+    }
+  }
+}

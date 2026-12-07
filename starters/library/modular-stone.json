@@ -1,0 +1,15 @@
+{
+  "name": "Modular stone",
+  "group": "square",
+  "recipe": {
+    "version": 1,
+    "snapDensity": 3,
+    "geometry": {
+      "skeleton": {"lattice": "square", "cellMm": [450, 450], "rotationDeg": 0, "drop": [0, 1], "intervals": {"x": [2, 3], "y": [2, 3]}},
+      "repeat": [1, 1],
+      "strokes": [],
+      "erasures": [],
+      "roles": []
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "name": "Octagon and dot",
+  "group": "square",
+  "recipe": {
+    "version": 1,
+    "snapDensity": 2,
+    "geometry": {
+      "skeleton": {"lattice": "square", "cellMm": [300, 300], "rotationDeg": 0, "drop": [0, 1]},
+      "repeat": [1, 1],
+      "strokes": [
+        {"id": "corner-circle", "kind": "arc", "guide": true, "c": {"k": "g", "i": 0, "j": 0, "u": [0, 1], "v": [0, 1]}, "r": {"k": "g", "i": 0, "j": 0, "u": [1, 2], "v": [1, 2]}},
+        {"id": "dot.ne", "kind": "seg", "p": {"k": "x", "a": "sk.h.0.0", "b": "corner-circle", "near": [0.29289, 0]}, "q": {"k": "x", "a": "sk.v.0.0", "b": "corner-circle", "near": [0, 0.29289]}},
+        {"id": "dot.nw", "kind": "seg", "p": {"k": "x", "a": "sk.v.0.0", "b": "corner-circle", "near": [0, 0.29289]}, "q": {"k": "x", "a": "sk.h.0.0", "b": "corner-circle", "near": [-0.29289, 0]}},
+        {"id": "dot.sw", "kind": "seg", "p": {"k": "x", "a": "sk.h.0.0", "b": "corner-circle", "near": [-0.29289, 0]}, "q": {"k": "x", "a": "sk.v.0.0", "b": "corner-circle", "near": [0, -0.29289]}},
+        {"id": "dot.se", "kind": "seg", "p": {"k": "x", "a": "sk.v.0.0", "b": "corner-circle", "near": [0, -0.29289]}, "q": {"k": "x", "a": "sk.h.0.0", "b": "corner-circle", "near": [0.29289, 0]}}
+      ],
+      "erasures": [
+        {"stroke": "sk.h.0.0", "near": [0.11, 0]},
+        {"stroke": "sk.h.0.0", "near": [0.89, 0]},
+        {"stroke": "sk.v.0.0", "near": [0, 0.11]},
+        {"stroke": "sk.v.0.0", "near": [0, 0.89]}
+      ],
+      "roles": []
+    }
+  }
+}

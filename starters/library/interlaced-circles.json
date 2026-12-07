@@ -1,0 +1,21 @@
+{
+  "name": "Interlaced circles",
+  "group": "arcs",
+  "recipe": {
+    "version": 1,
+    "snapDensity": 2,
+    "geometry": {
+      "skeleton": {"lattice": "hexagon", "cellMm": [200, 200], "rotationDeg": 0, "drop": [0, 1]},
+      "repeat": [1, 1],
+      "strokes": [
+        {"id": "ring", "kind": "arc", "c": {"k": "g", "i": 0, "j": 0, "u": [0, 1], "v": [0, 1]}, "r": {"k": "g", "i": 0, "j": 0, "u": [1, 3], "v": [1, 3]}}
+      ],
+      "erasures": [
+        {"stroke": "sk.e0.0.0", "near": [0.5, 0]},
+        {"stroke": "sk.e1.0.0", "near": [0.5, -0.5]},
+        {"stroke": "sk.e2.0.0", "near": [0, -0.5]}
+      ],
+      "roles": []
+    }
+  }
+}

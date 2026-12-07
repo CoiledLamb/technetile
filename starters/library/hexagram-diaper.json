@@ -1,0 +1,19 @@
+{
+  "name": "Hexagram diaper",
+  "group": "trihex",
+  "recipe": {
+    "version": 1,
+    "snapDensity": 2,
+    "geometry": {
+      "skeleton": {"lattice": "triangle", "cellMm": [300, 300], "rotationDeg": 0, "drop": [0, 1]},
+      "repeat": [1, 1],
+      "strokes": [
+        {"id": "net.a", "kind": "line", "p": {"k": "g", "i": 0, "j": 0, "u": [1, 3], "v": [1, 3]}, "q": {"k": "g", "i": 1, "j": 0, "u": [1, 3], "v": [1, 3]}},
+        {"id": "net.b", "kind": "line", "p": {"k": "g", "i": 0, "j": 0, "u": [1, 3], "v": [1, 3]}, "q": {"k": "g", "i": 0, "j": 1, "u": [1, 3], "v": [1, 3]}},
+        {"id": "net.c", "kind": "line", "p": {"k": "g", "i": 0, "j": 0, "u": [1, 3], "v": [1, 3]}, "q": {"k": "g", "i": -1, "j": 1, "u": [1, 3], "v": [1, 3]}}
+      ],
+      "erasures": [],
+      "roles": []
+    }
+  }
+}
