@@ -1,5 +1,5 @@
 // The geometry of one period, ready to draw: faces grouped by torus face, real edges with their
-// roles and exact curves, guides, and F's outline. Everything is in F (mm, untranslated); the
+// roles and exact curves, guides, and the repeat outline. Everything but the outline is in F (mm, untranslated); the
 // canvas repeats it per period copy. Pure ES2022.
 
 import { isSliver } from '../kernel/index';
@@ -9,7 +9,7 @@ export interface Scene {
   faces: { id: number; cls: number; rings: Vec2[][]; sliver: boolean }[]; // planar faces (ring + holes), grouped by torus face
   edges: { torusEdge: number; role: EdgeRole; curves: Curve[] }[];        // non-virtual planar edges, exact curves
   guides: Curve[];
-  outline: Vec2[];                                                        // F's parallelogram
+  outline: Vec2[];                                                        // the period's parallelogram at the lattice origin
 }
 
 export function sceneOf(arr: Arrangement): Scene {
@@ -28,7 +28,9 @@ export function sceneOf(arr: Arrangement): Scene {
     role: classified.edgeRoles[e.id] ?? 'joint',
     curves: e.pieces.filter(p => !planar.edges[p.edge].virtual).map(p => planar.edges[p.edge].curve),
   }));
-  const { O, A, B } = period;
-  const outline: Vec2[] = [O, [O[0] + A[0], O[1] + A[1]], [O[0] + A[0] + B[0], O[1] + A[1] + B[1]], [O[0] + B[0], O[1] + B[1]]];
+  // The repeat unit the user reads: one period at the lattice origin (a skeleton node), the same
+  // base unit strokes normalise into. Not F: the kernel offsets F off every node on purpose.
+  const { A, B } = period;
+  const outline: Vec2[] = [[0, 0], [A[0], A[1]], [A[0] + B[0], A[1] + B[1]], [B[0], B[1]]];
   return { faces, edges, guides: arr.guides, outline };
 }

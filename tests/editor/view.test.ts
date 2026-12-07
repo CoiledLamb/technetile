@@ -25,10 +25,10 @@ describe('view', () => {
     expect(zoomAt(v, 5, 5, 1e9).pxPerMm).toBe(20);
     expect(zoomAt(v, 5, 5, 1e-9).pxPerMm).toBe(0.02);
   });
-  test('fit centres F at about 2.3 periods across the shorter side', () => {
+  test('fit centres the repeat outline (the period at the lattice origin, not F) at about 2.3 periods across the shorter side', () => {
     const f = fit(v, { O: [10, 20], A: [300, 0], B: [150, 260] });
-    expect(f.cx).toBeCloseTo(10 + 225, 9);
-    expect(f.cy).toBeCloseTo(20 + 130, 9);
+    expect(f.cx).toBeCloseTo(225, 9);
+    expect(f.cy).toBeCloseTo(130, 9);
     expect(f.pxPerMm * Math.hypot(150, 260) * 2.3).toBeCloseTo(600, 6);
     expect(f.w).toBe(800);
   });

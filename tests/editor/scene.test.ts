@@ -12,6 +12,16 @@ describe('sceneOf', () => {
     expect(s.guides).toEqual([]);
     expect(s.outline).toHaveLength(4);
   });
+  test('the outline is the repeat unit at the lattice origin, not the kernel\'s offset frame F', () => {
+    const arr = buildArrangement(runningBond());
+    const { A, B, O } = arr.period;
+    expect(Math.hypot(O[0], O[1])).toBeGreaterThan(1); // F sits off the origin on purpose
+    const o = sceneOf(arr).outline;
+    expect(o[0]).toEqual([0, 0]); // a brick corner: every corner is a lattice node
+    expect(o[1]).toEqual([A[0], A[1]]);
+    expect(o[2]).toEqual([A[0] + B[0], A[1] + B[1]]);
+    expect(o[3]).toEqual([B[0], B[1]]);
+  });
   test('a guide stroke is in guides, not edges', () => {
     const geom = withStrokes(greyCube(), [{ ...seg('gd', g(0, 0, [0, 1], [0, 1]), g(0, 0, [1, 1], [1, 1])), guide: true }]);
     const plain = sceneOf(buildArrangement(greyCube()));

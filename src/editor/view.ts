@@ -27,10 +27,13 @@ export function zoomAt(v: View, sx: number, sy: number, factor: number): View {
   return { ...v, pxPerMm: s, cx: m[0] - (sx - v.w / 2) / s, cy: m[1] + (sy - v.h / 2) / s };
 }
 
-/** Centres F and scales so its longer side takes 1/2.3 of the shorter screen side. */
+/**
+ * Centres the repeat outline (one period at the lattice origin, as the scene draws it; F's offset O
+ * is the kernel's, not the user's) and scales so its longer side takes 1/2.3 of the shorter screen side.
+ */
 export function fit(v: View, period: PeriodLike): View {
-  const { A, B, O } = period;
+  const { A, B } = period;
   const side = Math.max(Math.hypot(A[0], A[1]), Math.hypot(B[0], B[1]), 1e-9);
   const s = clampScale(Math.min(v.w, v.h) / (FIT_PERIODS * side));
-  return { ...v, pxPerMm: s, cx: O[0] + (A[0] + B[0]) / 2, cy: O[1] + (A[1] + B[1]) / 2 };
+  return { ...v, pxPerMm: s, cx: (A[0] + B[0]) / 2, cy: (A[1] + B[1]) / 2 };
 }
