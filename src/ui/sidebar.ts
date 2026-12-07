@@ -3,11 +3,11 @@
 // edits are editor/skeletonEdits.ts; this file only draws, listens and commits (one commit per
 // control change). An error shows under its control and changes nothing.
 
-import type { Built } from '../editor/kernelClient';
+import type { Built, Failed } from '../editor/kernelClient';
 import type { Recipe } from '../editor/recipe';
 import {
-  aspectOnList, nearestAspectH, requestRepeat, retryRepeat, setSkeleton, setSnapDensity,
-  type PendingRepeat,
+  aspectOnList, failedRepeat, nearestAspectH, presentRepeat, requestRepeat, retryRepeat, setSkeleton,
+  setSnapDensity, type PendingRepeat,
 } from '../editor/skeletonEdits';
 import type { LatticeType, Rat, Skeleton } from '../kernel/index';
 import { loadLibrary, menuSections } from './library';
@@ -23,6 +23,7 @@ export interface SidebarDeps {
 export interface Sidebar {
   sync(r: Recipe): void;           // the present changed (edit, undo, redo)
   setBuilt(b: Built): void;        // a build landed
+  setFailed(f: Failed): void;      // a build failed
 }
 
 const LATTICES: [LatticeType, string][] = [['square', '□'], ['triangle', '△'], ['hexagon', '⬡']];
@@ -110,12 +111,16 @@ export function createSidebar(d: SidebarDeps): Sidebar {
   };
   const ix = splitSel('x'), iy = splitSel('y');
 
+  // A repeat change waiting for a build (skeletonEdits: requestRepeat). While it waits the fields
+  // show what was asked; once it is dropped they show the present's counts again.
   let pending: PendingRepeat | null = null;
+  let failed: Failed['geometry'] | null = null; // the last failed build, until a build lands
   const rn = num(1, 4, '1'), rm = num(1, 4, '1');
   const onRepeat = (): void => {
-    const req = requestRepeat(d.recipe(), Number(rn.value), Number(rm.value), d.built());
+    const req = requestRepeat(d.recipe(), Number(rn.value), Number(rm.value), d.built(), failed);
     pending = req.pending;
     if (req.result) apply(req.result, repErr);
+    else if (!pending) sync(d.recipe());
   };
   rn.addEventListener('change', onRepeat);
   rm.addEventListener('change', onRepeat);
@@ -167,6 +172,7 @@ export function createSidebar(d: SidebarDeps): Sidebar {
   };
 
   function sync(r: Recipe): void {
+    pending = presentRepeat(pending, r);
     const sk = r.geometry.skeleton, square = sk.lattice === 'square';
     for (const [v, b] of lat.btns) b.setAttribute('aria-pressed', String(v === sk.lattice));
     rotX.textContent = square ? '45°' : '30°';
@@ -187,6 +193,7 @@ export function createSidebar(d: SidebarDeps): Sidebar {
   }
 
   function setBuilt(b: Built): void {
+    failed = null;
     show(repNote, b.arrangement.notices.find(n => PERIOD_NOTICE.test(n)) ?? '');
     const retry = retryRepeat(pending, d.recipe(), b);
     pending = retry.pending;
@@ -194,6 +201,13 @@ export function createSidebar(d: SidebarDeps): Sidebar {
     if (!pending) sync(d.recipe());
   }
 
+  function setFailed(f: Failed): void {
+    failed = f.geometry;
+    if (!pending) return;
+    pending = failedRepeat(pending, d.recipe(), f.geometry);
+    if (!pending) sync(d.recipe());
+  }
+
   sync(d.recipe());
-  return { sync, setBuilt };
+  return { sync, setBuilt, setFailed };
 }

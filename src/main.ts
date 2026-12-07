@@ -63,7 +63,7 @@ function redraw(b: Built): void {
 }
 
 kernel.onBuilt(b => { statusbar.setFailure(null); statusbar.setBuilt(b); redraw(b); sidebar?.setBuilt(b); });
-kernel.onFailed(f => statusbar.setFailure({ code: f.code, message: f.message }));
+kernel.onFailed(f => { statusbar.setFailure({ code: f.code, message: f.message }); sidebar?.setFailed(f); });
 
 async function start(): Promise<void> {
   const loaded = await loadInitial();

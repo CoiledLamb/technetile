@@ -479,24 +479,42 @@ export function setRepeat(r: Recipe, n: number, m: number, built?: Built): Resul
 }
 
 // ---------------------------------------------------------------------------------------------
-// A repeat change that met a stale build waits for the next build of the present recipe, once.
+// A repeat change that met a stale build waits for the build of the recipe it was made for. It is
+// tried once, when that build lands while that recipe (the same history entry) is still the
+// present; undo, redo, any other commit, or a failed build of that recipe drops it.
 
-export interface PendingRepeat { n: number; m: number }
+export interface PendingRepeat { n: number; m: number; base: Recipe }
+type Step = { result: Result | null; pending: PendingRepeat | null };
 
 /**
- * A repeat request from the UI. A 'stale' result becomes the one pending request (replacing any
- * older one), with no error shown; anything else clears it.
+ * A repeat request from the UI on the present r. A 'stale' result becomes the one pending request
+ * (replacing any older one), with no error shown, unless `failed` (the last failed build) is r's
+ * own: then no build of r is coming and nothing waits. Anything else clears it.
  */
-export function requestRepeat(r: Recipe, n: number, m: number, built: Built | null): { result: Result | null; pending: PendingRepeat | null } {
+export function requestRepeat(r: Recipe, n: number, m: number, built: Built | null, failed?: Geometry | null): Step {
   const result = setRepeat(r, n, m, built ?? undefined);
-  return 'error' in result && result.error === 'stale' ? { result: null, pending: { n, m } } : { result, pending: null };
+  if (!('error' in result && result.error === 'stale')) return { result, pending: null };
+  return { result: null, pending: failed && same(failed, r.geometry) ? null : { n, m, base: r } };
+}
+
+/** The present is now r (an edit, undo or redo): the pending request survives only on its own base. */
+export function presentRepeat(pending: PendingRepeat | null, r: Recipe): PendingRepeat | null {
+  return pending && pending.base === r ? pending : null;
 }
 
 /**
- * A build landed. If it is the build of `r`, the pending request is tried again, once (a second
- * 'stale' is reported, not re-queued); a build of some other recipe leaves it waiting.
+ * A build landed; r is the present. The build of the pending request's base, while the base is
+ * still the present, tries it again, once (a second 'stale' is reported, not re-queued); a build of
+ * some other recipe leaves it waiting; a present other than the base drops it.
  */
-export function retryRepeat(pending: PendingRepeat | null, r: Recipe, built: Built): { result: Result | null; pending: PendingRepeat | null } {
-  if (!pending || !same(built.geometry, r.geometry)) return { result: null, pending };
+export function retryRepeat(pending: PendingRepeat | null, r: Recipe, built: Built): Step {
+  if (!pending || pending.base !== r) return { result: null, pending: null };
+  if (!same(built.geometry, r.geometry)) return { result: null, pending };
   return { result: setRepeat(r, pending.n, pending.m, built), pending: null };
+}
+
+/** A build of `geometry` failed; r is the present. A failed build of the base drops the request. */
+export function failedRepeat(pending: PendingRepeat | null, r: Recipe, geometry: Geometry): PendingRepeat | null {
+  const p = presentRepeat(pending, r);
+  return p && !same(geometry, r.geometry) ? p : null;
 }

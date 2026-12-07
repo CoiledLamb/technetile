@@ -2,7 +2,8 @@ import { describe, expect, test } from 'vitest';
 import { curveMid, hitEdge, type EdgeHit } from '../../src/editor/hit';
 import type { Built } from '../../src/editor/kernelClient';
 import { GREY_CUBE, type Recipe } from '../../src/editor/recipe';
-import { requestRepeat, retryRepeat, setRepeat, setSkeleton, setSnapDensity } from '../../src/editor/skeletonEdits';
+import { failedRepeat, presentRepeat, requestRepeat, retryRepeat, setRepeat, setSkeleton, setSnapDensity } from '../../src/editor/skeletonEdits';
+import { createHistory } from '../../src/editor/history';
 import { eraseEdge } from '../../src/editor/tools/erase';
 import { setRole } from '../../src/editor/tools/select';
 import { length as curveLength, pointAt, type Curve } from '../../src/kernel/curves';
@@ -360,10 +361,11 @@ describe('repeat retry', () => {
   test('stale waits for the build of the present recipe, once; a newer request replaces it', () => {
     const r = starter('octagon-dot.json');
     const first = requestRepeat(r, 2, 1, null);
-    expect(first).toEqual({ result: null, pending: { n: 2, m: 1 } });
+    expect(first).toEqual({ result: null, pending: { n: 2, m: 1, base: r } });
+    expect(first.pending!.base).toBe(r);
     const newer = requestRepeat(r, 2, 2, builtOf(GREY_CUBE));
-    expect(newer.pending).toEqual({ n: 2, m: 2 });
-    expect(retryRepeat(newer.pending, r, builtOf(GREY_CUBE))).toEqual({ result: null, pending: { n: 2, m: 2 } });
+    expect(newer.pending).toEqual({ n: 2, m: 2, base: r });
+    expect(retryRepeat(newer.pending, r, builtOf(GREY_CUBE))).toEqual({ result: null, pending: newer.pending });
     const done = retryRepeat(newer.pending, r, builtOf(r));
     expect(done.pending).toBeNull();
     expect(ok(done.result!).geometry.repeat).toEqual([2, 2]);
@@ -372,6 +374,47 @@ describe('repeat retry', () => {
     expect(shrink.pending).toBeNull();
     expect(ok(shrink.result!).geometry.repeat).toEqual([1, 1]);
     expect(requestRepeat(r, 9, 1, null)).toEqual({ result: { error: 'repeat-range' }, pending: null });
+  });
+
+  test('undo before the build lands: nothing is applied and redo survives', () => {
+    const h = createHistory(GREY_CUBE);
+    h.commit(starter('octagon-dot.json'));
+    const req = requestRepeat(h.present(), 2, 2, builtOf(GREY_CUBE)); // its build is still in flight
+    expect(req.pending).not.toBeNull();
+    h.undo();
+    expect(presentRepeat(req.pending, h.present())).toBeNull(); // the sidebar syncs after the undo
+    // Even unsynced, a build of the undone-to recipe never applies it.
+    const late = retryRepeat(req.pending, h.present(), builtOf(h.present()));
+    expect(late).toEqual({ result: null, pending: null });
+    expect(h.canRedo()).toBe(true);
+    expect(h.present()).toBe(GREY_CUBE);
+  });
+
+  test('an edit before the build lands: nothing is applied to the new recipe', () => {
+    const r = starter('octagon-dot.json');
+    const req = requestRepeat(r, 2, 1, null);
+    const edited = setSnapDensity(r, 4);
+    expect(presentRepeat(req.pending, edited)).toBeNull();
+    expect(retryRepeat(req.pending, edited, builtOf(edited))).toEqual({ result: null, pending: null });
+    // An equal recipe that is not the same history entry is a different present too.
+    const again = { ...r };
+    expect(retryRepeat(req.pending, again, builtOf(again))).toEqual({ result: null, pending: null });
+    expect(presentRepeat(req.pending, r)).toBe(req.pending);
+  });
+
+  test('a failed build of the base drops it; a failure of an older build leaves it waiting', () => {
+    const r = starter('octagon-dot.json');
+    const req = requestRepeat(r, 2, 1, builtOf(GREY_CUBE));
+    expect(failedRepeat(req.pending, r, GREY_CUBE.geometry)).toBe(req.pending);
+    expect(failedRepeat(req.pending, r, r.geometry)).toBeNull();
+    expect(failedRepeat(req.pending, GREY_CUBE, GREY_CUBE.geometry)).toBeNull(); // present moved on
+    expect(failedRepeat(null, r, r.geometry)).toBeNull();
+  });
+
+  test('a request on a recipe whose build already failed does not wait', () => {
+    const r = starter('octagon-dot.json');
+    expect(requestRepeat(r, 2, 1, builtOf(GREY_CUBE), r.geometry)).toEqual({ result: null, pending: null });
+    expect(requestRepeat(r, 2, 1, builtOf(GREY_CUBE), GREY_CUBE.geometry).pending).toEqual({ n: 2, m: 1, base: r });
   });
 });
 
