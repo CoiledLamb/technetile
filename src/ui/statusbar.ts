@@ -75,9 +75,10 @@ export function createStatusbar(d: StatusbarDeps): Statusbar {
     open = !open;
     panel.hidden = !open;
     if (open) renderPanel();
+    d.focusCanvas();
   });
   const onDown = (e: PointerEvent): void => {
-    if (open && !panel.contains(e.target as Node) && !noteBtn.contains(e.target as Node)) closePanel();
+    if (open && !panel.contains(e.target as Node) && !noteBtn.contains(e.target as Node)) { closePanel(); d.focusCanvas(); }
   };
   const onKey = (e: KeyboardEvent): void => { if (open && e.key === 'Escape') { closePanel(); d.focusCanvas(); } };
   document.addEventListener('pointerdown', onDown, true);

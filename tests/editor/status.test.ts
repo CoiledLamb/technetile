@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { buildArrangement } from '../../src/kernel/index';
-import { noticeList, symmetryLabel, warnings } from '../../src/editor/status';
+import { nextWarning, noticeList, symmetryLabel, warnings } from '../../src/editor/status';
 import type { Built } from '../../src/editor/kernelClient';
 import { circleInTile, poured } from '../kernel/helpers';
 import { starters } from './starters';
@@ -59,4 +59,20 @@ describe('noticeList', () => {
     expect(noticeList(built(['texture period covers 90 cells (> 64)']), null, [])).toEqual(['texture period covers 90 cells (> 64)']);
   });
   test('nothing: empty', () => { expect(noticeList(null, null, [])).toEqual([]); });
+});
+
+describe('nextWarning', () => {
+  const w = (cls: number) => ({ face: cls, cls, kind: 'sliver' as const, angleDeg: 1, widthMm: 1 });
+  test('first when none selected, cycles, wraps, null when empty', () => {
+    const ws = [w(0), w(2), w(5)];
+    expect(nextWarning(ws, undefined)).toBe(ws[0]);
+    expect(nextWarning(ws, 0)).toBe(ws[1]);
+    expect(nextWarning(ws, 5)).toBe(ws[0]);
+    expect(nextWarning(ws, 3)).toBe(ws[0]);
+    expect(nextWarning([], 0)).toBeNull();
+  });
+});
+
+test('torus face id equals its index (kernel torus.ts builds faces with parts.map((ps, id) => ...)); main.ts relies on it', () => {
+  for (const s of starters) buildArrangement(s.geometry).torus.faces.forEach((f, i) => expect(f.id).toBe(i));
 });
