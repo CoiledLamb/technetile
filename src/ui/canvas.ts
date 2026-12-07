@@ -43,6 +43,7 @@ export interface CanvasHandle {
   setPreview(curves: Curve[]): void;         // rubber band in mm, hairline accent; repaints on the next frame
   setEdgeHover(h: EdgeHover | null): void;  // highlighted edge with an × at its midpoint, in every copy; repaints on the next frame
   fit(): void;
+  centreOn(p: Vec2): void;                  // pan so the mm point is at the centre; scale unchanged
   spaceHeld(): boolean;
   setSpace(held: boolean): void;            // Space held: primary drag pans; cursor grab
   readonly canvas: HTMLCanvasElement;
@@ -414,6 +415,7 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
     },
     invalidate: schedule,
     fit() { doFit(); schedule(); },
+    centreOn(p) { view = { ...view, cx: p[0], cy: p[1] }; schedule(); },
     setSpace(held) {
       if (space === held) return;
       space = held;

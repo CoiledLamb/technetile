@@ -6,6 +6,7 @@ import type { Recipe } from './editor/recipe';
 import { buildLayout } from './ui/layout';
 import { createCanvas } from './ui/canvas';
 import { createInput, type Input } from './ui/input';
+import { createStatusbar } from './ui/statusbar';
 import { createPersistence, loadInitial } from './ui/persistence';
 
 const host = document.getElementById('app');
@@ -29,11 +30,21 @@ export const kernel = createKernelClient(spawn, {
   clearTimeout: h => window.clearTimeout(h as number),
 });
 
-// Status line: tool letter, startup notices (they stay), and the kernel's own line (it comes and goes with the builds).
+// Status bar: tool keys, symmetry label, warnings, notices, build time. Startup notices stay in the panel.
 let startupNotices: string[] = [];
-let kernelNotice = '';
-let toolLabel = ''; // the tool's key letter, plus G while guide mode is on
-const showStatus = (): void => { layout.status.textContent = [toolLabel, ...startupNotices, kernelNotice].filter(Boolean).join('  '); };
+let input: Input | null = null;
+const statusbar = createStatusbar({
+  host: layout.status,
+  onTool: t => input?.setTool(t),
+  onGuide: () => input?.toggleGuide(),
+  onWarning: (w, b) => { // the class selects through Task 10's selection (one mechanism), then the view centres on it
+    input?.clearPick();
+    const faces = b.arrangement.torus.faces.filter(f => b.arrangement.classified.faceClass[f.id] === w.cls).map(f => f.id);
+    view2d.setDrawState({ selection: { faces, edges: [] } });
+    view2d.centreOn(b.arrangement.torus.faces[w.face].centroid);
+  },
+  focusCanvas: () => layout.canvas.focus({ preventScroll: true }),
+});
 
 const view2d = createCanvas(layout.canvas);
 /** Every finished build repaints the 2D view; a failed build leaves the last drawing alone. */
@@ -41,16 +52,16 @@ let latestBuilt: Built | null = null;
 let input: Input | null = null;
 function redraw(b: Built): void { latestBuilt = b; view2d.setArrangement(b.arrangement); input?.rebuilt(); }
 
-kernel.onBuilt(b => { kernelNotice = ''; showStatus(); redraw(b); });
-kernel.onFailed(f => { kernelNotice = f.code; showStatus(); });
+kernel.onBuilt(b => { statusbar.setFailure(null); statusbar.setBuilt(b); redraw(b); });
+kernel.onFailed(f => statusbar.setFailure({ code: f.code, message: f.message }));
 
 async function start(): Promise<void> {
   const loaded = await loadInitial();
   startupNotices = loaded.notices;
-  showStatus();
+  statusbar.setNotes(startupNotices);
 
   const history: History = createHistory(loaded.recipe);
-  const persistence = createPersistence(line => { startupNotices = [...startupNotices, line]; showStatus(); });
+  const persistence = createPersistence(line => { startupNotices = [...startupNotices, line]; statusbar.setNotes(startupNotices); });
 
   // The present changed by an edit, undo or redo: rebuild, then save.
   const changed = (): void => {
@@ -73,7 +84,7 @@ async function start(): Promise<void> {
     end: () => history.end(),
     undo: () => { if (history.undo()) changed(); },
     redo: () => { if (history.redo()) changed(); },
-    onTool: label => { toolLabel = label; showStatus(); },
+    onTool: (tool, guide) => statusbar.setTool(tool, guide),
   });
   layout.canvas.focus({ preventScroll: true });
   window.addEventListener('pagehide', () => persistence.flush());

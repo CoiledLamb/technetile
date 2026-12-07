@@ -28,11 +28,10 @@ export interface InputDeps {
   end(): void;
   undo(): void;
   redo(): void;
-  onTool(label: string): void; // the tool indicator, e.g. `A G`
+  onTool(tool: Tool, guide: boolean): void; // the tool and guide state changed (status bar)
 }
-export interface Input { tool(): Tool; rebuilt(): void /* a new build is on screen: re-resolve the selection */; dispose(): void }
+export interface Input { tool(): Tool; setTool(t: Tool): void; toggleGuide(): void; clearPick(): void; rebuilt(): void /* a new build is on screen: re-resolve the selection */; dispose(): void }
 
-const LETTER: Record<Tool, string> = { segment: 'S', line: 'L', circle: 'C', arc: 'A', erase: 'E', select: 'V' };
 const FALLBACK_TOL_MM = 1e-3;
 const REACH_PX = 8; // erase hit reach
 const SELECT_REACH_PX = 4; // select: an edge within this wins over the face
@@ -130,7 +129,6 @@ export function createInput(d: InputDeps): Input {
     present();
   };
 
-  const label = (): string => LETTER[state.tool] + (state.guide ? ' G' : '');
   const refresh = (hover: Parameters<typeof preview>[2] = null): void => {
     d.view.setPreview(cursor && isDrawingTool(state.tool) ? preview(state, cursor, hover) : []);
   };
@@ -182,7 +180,16 @@ export function createInput(d: InputDeps): Input {
     },
     cancel() { state = cancel(state); refresh(); },
   });
-  d.onTool(label());
+  const announce = (): void => d.onTool(state.tool, state.guide);
+  const pickTool = (t: Tool): void => {
+    state = setTool(state, t);
+    closePick();
+    d.view.setSnapSource(source); // clears the old tool's markers
+    refresh();
+    showHover();
+    announce();
+  };
+  announce();
 
   const canvas = d.view.canvas;
   const onKey = (e: KeyboardEvent): void => {
@@ -218,16 +225,9 @@ export function createInput(d: InputDeps): Input {
         return;
       }
       case 'cancel': state = cancel(state); closePick(); refresh(); return;
-      case 'guide': state = toggleGuide(state); d.onTool(label()); return;
+      case 'guide': state = toggleGuide(state); announce(); return;
       case 'symmetry': return; // Task 12
-      case 'tool':
-        state = setTool(state, cmd.tool);
-        closePick();
-        d.view.setSnapSource(source); // clears the old tool's markers
-        refresh();
-        showHover();
-        d.onTool(label());
-        return;
+      case 'tool': pickTool(cmd.tool); return;
     }
   };
   const onKeyUp = (e: KeyboardEvent): void => { if (e.code === 'Space' || e.key === ' ') d.view.setSpace(false); };
@@ -239,7 +239,10 @@ export function createInput(d: InputDeps): Input {
 
   return {
     tool: () => state.tool,
+    clearPick: closePick,
     rebuilt() { if (pick) reselect(pick.sel.single); },
+    setTool(t) { if (!isViewOnly()) pickTool(t); },
+    toggleGuide() { if (isViewOnly()) return; state = toggleGuide(state); announce(); },
     dispose() { window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKeyUp); window.removeEventListener('blur', onBlur); canvas.removeEventListener('blur', onBlur); popover.dispose(); d.view.setHandlers({}); d.view.setSnapSource(null); d.view.setPreview([]); },
   };
 }
