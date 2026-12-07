@@ -8,7 +8,7 @@ import { spanPieces, type EdgeHit, type GuideHit } from '../editor/hit';
 import { sameRecipe, type Recipe } from '../editor/recipe';
 import { eraseEdge, eraseWhole } from '../editor/tools/erase';
 import { locateFace, type Arrangement, type EdgeRole } from '../kernel/index';
-import { mergeFaces, selectAt, setRole, toggleGuide as toggleStrokeGuide, type Selection } from '../editor/tools/select';
+import { mergeFaces, selectAt, setRole, rearm, toggleGuide as toggleStrokeGuide, type Selection } from '../editor/tools/select';
 import { toPx } from '../editor/view';
 import { snapsNear } from '../editor/snaps';
 import type { Vec2 } from '../kernel/index';
@@ -58,15 +58,16 @@ export function createInput(d: InputDeps): Input {
     if (!sameRecipe(next, r)) d.commit(next);
     d.view.setEdgeHover(null);
   };
-  /** The highlight and × on the hovered edge or guide: only in erase and select. */
+  /** The highlight (and, erasing, the ×) on the hovered edge or guide; select shows the highlight alone, at its own reach. */
   const showHover = (): void => {
     const t = cursor && (state.tool === 'erase' || state.tool === 'select') && !scrub ? target() : null;
-    const hit = t && cursor ? tracker.peek(t, cursor, reachMm()) : null;
+    const selecting = state.tool === 'select';
+    const hit = t && cursor ? tracker.peek(t, cursor, selecting ? reachMmNow() : reachMm()) : null;
     if (!t || !hit) { d.view.setEdgeHover(null); return; }
-    if (hit.kind === 'guide') { d.view.setEdgeHover({ curves: hit.curves, mid: hit.mid }); return; }
+    if (hit.kind === 'guide') { d.view.setEdgeHover({ curves: hit.curves, mid: hit.mid, mark: !selecting }); return; }
     // The whole span goes, not just the piece under the cursor.
-    const curves = spanPieces(t.arr, hit).map(id => t.arr.planar.edges[id].curve);
-    d.view.setEdgeHover({ curves, mid: hit.mid });
+    const curves = selecting ? t.arr.torus.edges[hit.torusEdge].pieces.map(q => t.arr.planar.edges[q.edge]).filter(q => !q.virtual).map(q => q.curve) : spanPieces(t.arr, hit).map(id => t.arr.planar.edges[id].curve);
+    d.view.setEdgeHover({ curves, mid: hit.mid, mark: !selecting });
   };
 
   // Select: what was picked, where, and a face waiting for its merge neighbour.
@@ -98,7 +99,7 @@ export function createInput(d: InputDeps): Input {
     const b = d.built();
     if (!pick || !b) return;
     pick.sel = selectAt(b.arrangement, builtRecipe(b), pick.cursor, single, pick.reachMm);
-    if (pick.sel.face === undefined) pick.armed = null;
+    pick.armed = rearm(pick.armed, pick.sel);
     present();
   };
   const commitIf = (next: Recipe): void => { if (!sameRecipe(next, d.recipe())) d.commit(next); };

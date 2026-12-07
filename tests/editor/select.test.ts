@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { hitEdge } from '../../src/editor/hit';
 import { GREY_CUBE, nextSeq, type Recipe } from '../../src/editor/recipe';
-import { mergeFaces, selectAt, setRole, toggleGuide } from '../../src/editor/tools/select';
+import { sceneOf } from '../../src/editor/scene';
+import { mergeFaces, rearm, selectAt, setRole, toggleGuide } from '../../src/editor/tools/select';
 import { buildArrangement, type Arrangement, type Geometry, type Stroke } from '../../src/kernel';
 import { g, seg } from '../kernel/helpers';
 import { starters } from './starters';
@@ -182,22 +183,51 @@ describe('toggleGuide', () => {
   const base = withStrokes(GREY_CUBE, [u1]);
   const stroke = (r: Recipe) => r.geometry.strokes.find(s => s.id === 'u1')!;
 
-  test('twice round-trips guide, and seq grows each time', () => {
+  test('twice returns a recipe deep-equal to the original (the stroke keeps its seq)', () => {
     const a = toggleGuide(base, 'u1');
     expect(stroke(a).guide).toBe(true);
-    expect(stroke(a).seq!).toBeGreaterThan(1);
+    expect(stroke(a).seq).toBe(1);
     const b = toggleGuide(a, 'u1');
-    expect(stroke(b).guide ?? false).toBe(false);
-    expect(stroke(b).seq!).toBeGreaterThan(stroke(a).seq!);
-    expect(b.geometry.strokes).toHaveLength(1);
+    expect(b).toEqual(base);
+    expect('guide' in stroke(b)).toBe(false);
   });
 
-  test('a skeleton line or an unknown stroke is the same recipe; making a guide drops its erasures and roles', () => {
+  test('grey cube: toggling a stroke twice does not change what an erasure on a later stroke erased', () => {
+    const x: Stroke = { ...seg('X', g(0, 0, [1, 2], [0, 1]), g(0, 0, [1, 2], [1, 1])), seq: 1 };
+    const y: Stroke = { ...seg('Y', g(0, 0, [0, 1], [1, 2]), g(0, 0, [1, 1], [1, 2])), seq: 2 };
+    const r: Recipe = { ...withStrokes(GREY_CUBE, [x, y]), geometry: { ...withStrokes(GREY_CUBE, [x, y]).geometry, erasures: [{ stroke: 'Y', near: [0.25, 0.5], seq: 3 }] } };
+    const faces = (q: Recipe): number => build(q).torus.faces.length;
+    const twice = toggleGuide(toggleGuide(r, 'X'), 'X');
+    expect(twice).toEqual(r);
+    expect(faces(twice)).toBe(faces(r));
+  });
+
+  test('a skeleton line or unknown stroke is the same recipe; a guide keeps its erasures (the kernel ignores them) and loses its roles (they would be notices)', () => {
     expect(toggleGuide(base, 'sk.v.0.0')).toBe(base);
     expect(toggleGuide(base, 'nope')).toBe(base);
     const geometry: Geometry = { ...base.geometry, erasures: [{ stroke: 'u1', near: [0.5, 0.1], seq: 2 }], roles: [{ at: { stroke: 'u1', near: [0.5, 0.5], seq: 3 }, role: 'inlay' }] };
     const out = toggleGuide({ ...base, geometry }, 'u1');
-    expect(out.geometry.erasures).toEqual([]);
+    expect(out.geometry.erasures).toEqual(geometry.erasures);
     expect(out.geometry.roles).toEqual([]);
+    expect(build(out).notices.filter(n => n.includes('u1'))).toEqual([]);
+  });
+});
+
+describe('rearm', () => {
+  test('a merge stays armed only on the face now under the click point', () => {
+    const sel = (face?: number) => ({ faces: face === undefined ? [] : [face], edges: [], single: false, face });
+    expect(rearm(null, sel(4))).toBeNull();
+    expect(rearm(2, sel(4))).toBe(4);
+    expect(rearm(2, sel())).toBeNull();
+  });
+});
+
+describe('scene', () => {
+  test('sceneOf emits one edge per torus edge, in id order (the canvas indexes by id)', () => {
+    for (const name of ['basketweave.json', 'herringbone.json', 'octagon-dot.json']) {
+      const arr = build(startRecipe(name));
+      expect(sceneOf(arr).edges.map(e => e.torusEdge)).toEqual(arr.torus.edges.map((_, i) => i));
+      expect(arr.torus.edges.map(e => e.id)).toEqual(arr.torus.edges.map((_, i) => i));
+    }
   });
 });

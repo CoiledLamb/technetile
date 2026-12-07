@@ -12,7 +12,7 @@ import { isViewOnly } from './layout';
 /** Snap markers: points in mm; `nearest` indexes the one to fill (-1: none). */
 export interface SnapMarkers { pts: Vec2[]; nearest: number }
 /** The hovered edge to highlight: its curves and the point (mm, base copy) where the × goes. */
-export interface EdgeHover { curves: Curve[]; mid: Vec2 }
+export interface EdgeHover { curves: Curve[]; mid: Vec2; mark?: boolean /* the ×; default on */ }
 /** What a select click picked: torus face and edge ids, outlined in every period copy. */
 export interface Picked { faces: number[]; edges: number[] }
 export interface DrawState { selection?: Picked | null; selectedClass?: number; hoverFace?: number; snaps?: SnapMarkers; edgeHover?: EdgeHover | null }
@@ -90,7 +90,7 @@ function buildPaths(arr: Arrangement, scene: Scene): Paths {
   outline.moveTo(o[0][0], o[0][1]);
   for (let k = 1; k < o.length; k++) outline.lineTo(o[k][0], o[k][1]);
   outline.closePath();
-  return { arr, period: arr.period, guideOverflow: curveOverflow(scene.guides, arr.period), hasGroove: scene.edges.some(e => e.role === 'groove'), edgeCurves: scene.edges.map(e => e.curves), faces, joint, inlay, groove, guides, slivers, outline };
+  return { arr, period: arr.period, guideOverflow: curveOverflow(scene.guides, arr.period), hasGroove: scene.edges.some(e => e.role === 'groove'), edgeCurves: scene.edges.reduce<Curve[][]>((m, e) => { m[e.torusEdge] = e.curves; return m; }, []), faces, joint, inlay, groove, guides, slivers, outline };
 }
 
 function readColors(): Colors {
@@ -228,16 +228,18 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
       c.strokeStyle = colors.accent;
       c.lineWidth = px(WIDTH.edge);
       each(() => c.stroke(hp));
-      // The ×: two short lines in CSS px, constant size at every zoom.
-      c.setTransform(dpr, 0, 0, dpr, 0, 0);
-      c.lineWidth = WIDTH.cross;
-      c.beginPath();
-      for (const [i, j] of copies) {
-        const [x, y] = toPx(view, [eh.mid[0] + i * A[0] + j * B[0], eh.mid[1] + i * A[1] + j * B[1]]);
-        c.moveTo(x - X_HALF_PX, y - X_HALF_PX); c.lineTo(x + X_HALF_PX, y + X_HALF_PX);
-        c.moveTo(x - X_HALF_PX, y + X_HALF_PX); c.lineTo(x + X_HALF_PX, y - X_HALF_PX);
+      if (eh.mark !== false) {
+        // The ×: two short lines in CSS px, constant size at every zoom.
+        c.setTransform(dpr, 0, 0, dpr, 0, 0);
+        c.lineWidth = WIDTH.cross;
+        c.beginPath();
+        for (const [i, j] of copies) {
+          const [x, y] = toPx(view, [eh.mid[0] + i * A[0] + j * B[0], eh.mid[1] + i * A[1] + j * B[1]]);
+          c.moveTo(x - X_HALF_PX, y - X_HALF_PX); c.lineTo(x + X_HALF_PX, y + X_HALF_PX);
+          c.moveTo(x - X_HALF_PX, y + X_HALF_PX); c.lineTo(x + X_HALF_PX, y - X_HALF_PX);
+        }
+        c.stroke();
       }
-      c.stroke();
     }
     if (preview.length && !isViewOnly()) {
       const pp = new Path2D();

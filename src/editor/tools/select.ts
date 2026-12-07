@@ -4,7 +4,7 @@
 import { locateFace, type Arrangement, type EdgeRef, type EdgeRole, type Vec2 } from '../../kernel/index';
 import { curveMid, hitEdge } from '../hit';
 import { nextSeq, type Recipe } from '../recipe';
-import { dropOf, edgeErasures, nearOf, wholeStroke } from './erase';
+import { edgeErasures, nearOf, wholeStroke } from './erase';
 
 /**
  * What a click picked, as torus ids. `faces` or `edges` is its whole congruence class, or just the
@@ -69,20 +69,26 @@ export function mergeFaces(r: Recipe, arr: Arrangement, a: number, b: number): R
   return erasures.length === 0 ? r : { ...r, geometry: { ...r.geometry, erasures: [...r.geometry.erasures, ...erasures] } };
 }
 
+/** After a rebuild, a pending merge follows the face now under the click point; none there, it is off. */
+export function rearm(armed: number | null, sel: Selection): number | null {
+  return armed === null ? null : sel.face ?? null;
+}
+
 /**
- * Flip a user stroke between guide and drawn, stamped anew. Becoming a guide drops its erasures
- * and roles (a guide has none, as in eraseWhole). A skeleton line or unknown id: the same recipe.
+ * Flip a user stroke between guide and drawn, keeping its seq: toggling twice is the identity, so
+ * erasures stamped after it still see the cuts it makes. Becoming a guide drops the stroke's roles
+ * (the kernel reports a role on a guide as a notice); its erasures stay, the kernel ignores them
+ * silently on a guide. A skeleton line or unknown id: the same recipe.
  */
 export function toggleGuide(r: Recipe, stroke: string): Recipe {
   const s = r.geometry.strokes.find(x => x.id === stroke);
   if (!s) return r;
-  const seq = nextSeq(r);
   const g = r.geometry;
-  const base = s.guide ? g : { ...g, erasures: dropOf(r, stroke).geometry.erasures, roles: dropOf(r, stroke).geometry.roles };
   const flip = (x: typeof s): typeof s => {
     if (x.id !== stroke) return x;
     const { guide: _guide, ...rest } = x;
-    return (s.guide ? { ...rest, seq } : { ...rest, guide: true, seq }) as typeof s;
+    return (s.guide ? rest : { ...rest, guide: true }) as typeof s;
   };
-  return { ...r, geometry: { ...base, strokes: g.strokes.map(flip) } };
+  const roles = s.guide ? g.roles : g.roles.filter(x => x.at.stroke !== stroke);
+  return { ...r, geometry: { ...g, roles, strokes: g.strokes.map(flip) } };
 }
