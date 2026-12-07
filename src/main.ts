@@ -32,7 +32,8 @@ export const kernel = createKernelClient(spawn, {
   clearTimeout: h => window.clearTimeout(h as number),
 });
 
-// Status bar: tool keys, symmetry label, warnings, notices, build time. Startup notices stay in the panel.
+// Tool bar: tools, guide, symmetry mode, undo, redo, fit; then the readout (symmetry label, warnings,
+// notices, build time). Startup notices stay in the panel.
 let startupNotices: string[] = [];
 // `mirror: 1 skipped`, tied to the recipe its stroke committed (editor/deferred.ts): undo, redo,
 // any other commit and a symmetry mode change clear it.
@@ -41,9 +42,13 @@ let symMode: string | null = null;
 /** The one writer of the status bar's editor notes. */
 const showNotes = (): void => statusbar.setNotes(symNote ? [...startupNotices, symNote.text] : startupNotices);
 const statusbar = createStatusbar({
-  host: layout.status,
+  host: layout.bar,
   onTool: t => input?.setTool(t),
   onGuide: () => input?.toggleGuide(),
+  onSym: () => input?.cycleSym(),
+  onUndo: () => input?.undo(),
+  onRedo: () => input?.redo(),
+  onFit: () => view2d.fit(),
   onWarning: (w, b) => { // the class selects through Task 10's selection (one mechanism), then the view centres on it
     input?.clearPick();
     const faces = b.arrangement.torus.faces.filter(f => b.arrangement.classified.faceClass[f.id] === w.cls).map(f => f.id);

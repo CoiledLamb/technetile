@@ -34,7 +34,7 @@ export interface InputDeps {
   onSym(mode: SymMode): void;              // the symmetry mode changed (status bar)
   onSymNote(note: string | null): void;    // after each stroke commit: `mirror: 1 skipped`, or null to clear
 }
-export interface Input { tool(): Tool; setTool(t: Tool): void; toggleGuide(): void; clearPick(): void; rebuilt(): void /* a new build is on screen: re-resolve the selection */; dispose(): void }
+export interface Input { tool(): Tool; setTool(t: Tool): void; toggleGuide(): void; cycleSym(): void; undo(): void; redo(): void; clearPick(): void; rebuilt(): void /* a new build is on screen: re-resolve the selection */; dispose(): void }
 
 const FALLBACK_TOL_MM = 1e-3;
 const REACH_PX = 8; // erase hit reach
@@ -212,6 +212,14 @@ export function createInput(d: InputDeps): Input {
     announce();
   };
   announce();
+  // Undo and redo, from the keys or the bar's buttons.
+  const step = (kind: 'undo' | 'redo'): void => {
+    state = cancel(state); // a pending point may not survive the step
+    tracker.reset(); // the recipe changes under what was erased
+    refresh();
+    if (kind === 'undo') d.undo(); else d.redo();
+  };
+  const nextSym = (): void => { state = cycleSym(state); d.onSym(state.sym); refresh(hoverSnap); };
 
   const canvas = d.view.canvas;
   const onKey = (e: KeyboardEvent): void => {
@@ -233,10 +241,7 @@ export function createInput(d: InputDeps): Input {
     switch (cmd.kind) {
       case 'undo': case 'redo':
         e.preventDefault();
-        state = cancel(state); // a pending point may not survive the step
-        tracker.reset(); // the recipe changes under what was erased
-        refresh();
-        if (cmd.kind === 'undo') d.undo(); else d.redo();
+        step(cmd.kind);
         return;
       case 'erase': {
         e.preventDefault();
@@ -248,7 +253,7 @@ export function createInput(d: InputDeps): Input {
       }
       case 'cancel': state = cancel(state); closePick(); refresh(); return;
       case 'guide': state = toggleGuide(state); announce(); return;
-      case 'symmetry': state = cycleSym(state); d.onSym(state.sym); refresh(hoverSnap); return;
+      case 'symmetry': nextSym(); return;
       case 'tool': pickTool(cmd.tool); return;
     }
   };
@@ -265,6 +270,9 @@ export function createInput(d: InputDeps): Input {
     rebuilt() { if (pick) reselect(pick.sel.single); },
     setTool(t) { if (!isViewOnly()) pickTool(t); },
     toggleGuide() { if (isViewOnly()) return; state = toggleGuide(state); announce(); },
+    cycleSym() { if (!isViewOnly()) nextSym(); },
+    undo() { if (!isViewOnly()) step('undo'); },
+    redo() { if (!isViewOnly()) step('redo'); },
     dispose() { window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKeyUp); window.removeEventListener('blur', onBlur); canvas.removeEventListener('blur', onBlur); popover.dispose(); d.view.setHandlers({}); d.view.setSnapSource(null); d.view.setPreview([]); },
   };
 }

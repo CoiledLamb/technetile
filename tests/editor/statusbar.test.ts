@@ -1,4 +1,4 @@
-// The notices button path, with a minimal fake DOM (the suite runs in node).
+// The tool bar's buttons and the notices button path, with a minimal fake DOM (the suite runs in node).
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { buildArrangement } from '../../src/kernel/index';
 import { createStatusbar } from '../../src/ui/statusbar';
@@ -7,8 +7,12 @@ import { starters } from './starters';
 type L = (e: unknown) => void;
 class FakeEl {
   tag: string; className = ''; textContent = ''; hidden = false; type = '';
-  children: FakeEl[] = []; listeners: Record<string, L[]> = {};
+  children: FakeEl[] = []; listeners: Record<string, L[]> = {}; attrs: Record<string, string> = {};
   classList = { toggle: (_c: string, _on?: boolean) => undefined };
+  setAttribute(k: string, v: string) { this.attrs[k] = v; }
+  /** Own text plus the children's, as the DOM's textContent would read. */
+  text(): string { return this.textContent + this.children.map(c => c.text()).join(''); }
+  all(): FakeEl[] { return [this, ...this.children.flatMap(c => c.all())]; }
   constructor(tag: string) { this.tag = tag; }
   addEventListener(t: string, f: L) { (this.listeners[t] ??= []).push(f); }
   append(...c: FakeEl[]) { this.children.push(...c); }
@@ -30,14 +34,49 @@ afterEach(() => vi.unstubAllGlobals());
 function setup() {
   const host = new FakeEl('footer');
   const focusCanvas = vi.fn();
-  const bar = createStatusbar({ host: host as unknown as HTMLElement, onTool: () => undefined, onGuide: () => undefined, onWarning: () => undefined, focusCanvas });
+  const calls: string[] = [];
+  const bar = createStatusbar({
+    host: host as unknown as HTMLElement,
+    onTool: t => calls.push(`tool ${t}`), onGuide: () => calls.push('guide'), onSym: () => calls.push('sym'),
+    onUndo: () => calls.push('undo'), onRedo: () => calls.push('redo'), onFit: () => calls.push('fit'),
+    onWarning: () => undefined, focusCanvas,
+  });
   const arrangement = buildArrangement(starters[0].geometry);
   bar.setBuilt({ geometry: starters[0].geometry, arrangement, snaps: [], cellSymmetries: [], ms: 3 });
   bar.setNotes(['a note']);
-  const noteBtn = host.children.find(c => c.className.includes('sb-notes'))!;
-  const panel = host.children.find(c => c.className.includes('sb-panel'))!;
-  return { noteBtn, panel, focusCanvas };
+  const noteBtn = host.all().find(c => c.className.includes('sb-notes'))!;
+  const panel = host.all().find(c => c.className.includes('sb-panel'))!;
+  const button = (label: string) => host.all().find(c => c.tag === 'button' && c.text() === label)!;
+  return { host, bar, noteBtn, panel, focusCanvas, calls, button };
 }
+
+test('the readout sits at the bar right, after the button groups', () => {
+  const { host } = setup();
+  expect(host.children.map(c => c.className)).toEqual(['grpb ed', 'grpb ed', 'grpb', 'read', 'sb-panel']);
+  const read = host.children[3];
+  expect(read.children.map(c => c.className)).toEqual(['sb-sym', 'sb-warn', 'sb-notes', 'sb-ms']);
+  expect(read.children[3].textContent).toBe('3 ms');
+});
+
+test('every bar button does its action, then hands focus back to the canvas', () => {
+  const { button, calls, focusCanvas } = setup();
+  const labels = ['segmentS', 'lineL', 'circleC', 'arcA', 'eraseE', 'selectV', 'guideG', 'offM', 'undo', 'redo', 'fitF'];
+  for (const l of labels) button(l).fire('click');
+  expect(calls).toEqual(['tool segment', 'tool line', 'tool circle', 'tool arc', 'tool erase', 'tool select', 'guide', 'sym', 'undo', 'redo', 'fit']);
+  expect(focusCanvas).toHaveBeenCalledTimes(labels.length);
+});
+
+test('the symmetry button shows the mode; the pressed tool and toggles are marked', () => {
+  const { bar, button, host } = setup();
+  expect(button('offM').attrs['aria-pressed']).toBe('false');
+  bar.setSymMode('mirror');
+  expect(button('mirrorM').attrs['aria-pressed']).toBe('true');
+  bar.setSymMode('full');
+  expect(button('fullM').attrs['aria-pressed']).toBe('true');
+  bar.setTool('arc', true);
+  const pressed = host.all().filter(c => c.attrs['aria-pressed'] === 'true').map(c => c.text());
+  expect(pressed).toEqual(['arcA', 'guideG', 'fullM']);
+});
 
 test('notices button returns focus to the canvas, opening and closing', () => {
   const { noteBtn, panel, focusCanvas } = setup();

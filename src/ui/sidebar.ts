@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-// The sidebar: lattice, rotation, cell, drop and intervals, repeat, snap density, starters. The
+// The sidebar: starters, then the skeleton (lattice, rotation, cell, drop and intervals, repeat, snap density). The
 // edits are editor/skeletonEdits.ts; this file only draws, listens and commits (one commit per
 // control change). An error shows under its control and changes nothing.
 
@@ -43,15 +43,21 @@ export function createSidebar(d: SidebarDeps): Sidebar {
     if (tag === 'button') (e as HTMLButtonElement).type = 'button';
     return e;
   };
-  const row = (label: string, ...kids: HTMLElement[]): HTMLElement => {
-    const r = mk('div', 'sd-row');
-    r.append(mk('span', 'sd-label', label), ...kids);
+  /** A `label | control(s) | unit` row; `.two` when it holds two controls. */
+  const row = (label: string, kids: HTMLElement[], unit = ''): HTMLElement => {
+    const r = mk('div', kids.length === 2 ? 'row two' : 'row');
+    r.append(mk('span', '', label), ...kids, mk('i', '', unit));
     return r;
   };
+  const section = (title: string, ...kids: HTMLElement[]): HTMLElement => {
+    const s = mk('section', 'grp');
+    s.append(mk('h2', '', title), ...kids);
+    return s;
+  };
   const group = <T>(items: [T, string][], on: (v: T) => void): { el: HTMLElement; btns: [T, HTMLButtonElement][] } => {
-    const el = mk('span', 'sd-group');
+    const el = mk('div', 'seg');
     const btns = items.map(([v, t]): [T, HTMLButtonElement] => {
-      const b = mk('button', 'sd-btn', t);
+      const b = mk('button', '', t);
       b.addEventListener('click', () => { on(v); d.focusCanvas(); });
       el.append(b);
       return [v, b];
@@ -59,7 +65,7 @@ export function createSidebar(d: SidebarDeps): Sidebar {
     return { el, btns };
   };
   const num = (min: number, max: number, step: string): HTMLInputElement => {
-    const i = mk('input', 'sd-num');
+    const i = mk('input', '');
     i.type = 'number'; i.min = String(min); i.max = String(max); i.step = step;
     return i;
   };
@@ -79,14 +85,13 @@ export function createSidebar(d: SidebarDeps): Sidebar {
   const skel = (patch: Partial<Skeleton>, where: HTMLElement): void => apply(setSkeleton(d.recipe(), patch), where);
 
   const lat = group(LATTICES, v => skel({ lattice: v }, latErr));
-  const rotEl = mk('span', 'sd-group');
-  const rot0 = mk('button', 'sd-btn', '0°'), rotX = mk('button', 'sd-btn');
+  const rotEl = mk('div', 'seg');
+  const rot0 = mk('button', '', '0°'), rotX = mk('button', '');
   rot0.addEventListener('click', () => { skel({ rotationDeg: 0 }, latErr); d.focusCanvas(); });
   rotX.addEventListener('click', () => { skel({ rotationDeg: d.recipe().geometry.skeleton.lattice === 'square' ? 45 : 30 }, latErr); d.focusCanvas(); });
   rotEl.append(rot0, rotX);
 
   const cw = num(1, 100000, 'any'), ch = num(1, 100000, 'any');
-  const times = mk('span', 'sd-x', '×'), mm = mk('span', 'sd-unit', 'mm');
   const onCell = (): void => {
     const w = Number(cw.value), sk = d.recipe().geometry.skeleton;
     const h = sk.lattice === 'square' ? Number(ch.value) : w;
@@ -97,7 +102,8 @@ export function createSidebar(d: SidebarDeps): Sidebar {
 
   const drop = group(DROPS, v => skel({ drop: v }, dropErr));
   const splitSel = (axis: 'x' | 'y'): HTMLSelectElement => {
-    const s = mk('select', 'sd-sel');
+    const s = mk('select', '');
+    s.setAttribute('aria-label', `split ${axis}`);
     s.addEventListener('change', () => {
       const cur = d.recipe().geometry.skeleton.intervals ?? {};
       const [n, dd] = s.value.split('/').map(Number);
@@ -124,40 +130,38 @@ export function createSidebar(d: SidebarDeps): Sidebar {
 
   const snap = group(SNAPS, v => d.commit(setSnapDensity(d.recipe(), v)));
 
-  // The library (starters/library): "plain" first, then one optgroup per group. Each starter is a
-  // whole recipe, its own snap density included; loading it is one commit.
+  // The library (starters/library): "plain" first, then one labelled grid per group. Each starter
+  // is a whole recipe, its own snap density included; loading it is one commit.
   const starters = loadLibrary();
-  const start = mk('select', 'sd-sel sd-start');
-  start.append(mk('option', '', '–'));
+  const startEls: HTMLElement[] = [];
   for (const sec of menuSections(starters)) {
-    const opts = sec.items.map(({ at, name }) => { const o = mk('option', '', name); o.value = String(at); return o; });
-    if (sec.label === null) { start.append(...opts); continue; }
-    const g = mk('optgroup', '');
-    g.label = sec.label;
-    g.append(...opts);
-    start.append(g);
+    if (sec.label !== null) startEls.push(mk('div', 'sub', sec.label));
+    const grid = mk('div', 'starters');
+    for (const { at, name } of sec.items) {
+      const b = mk('button', '', name);
+      b.addEventListener('click', () => {
+        clearErrors();
+        d.commitStarter(starters[at].recipe);
+        d.focusCanvas();
+      });
+      grid.append(b);
+    }
+    startEls.push(grid);
   }
-  start.addEventListener('change', () => {
-    const s = start.value === '' ? undefined : starters[Number(start.value)];
-    start.value = '';
-    if (!s) return;
-    clearErrors();
-    d.commitStarter(s.recipe);
-    d.focusCanvas();
-  });
-  start.value = '';
 
-  const cellRow = row('cell', cw, times, ch, mm);
-  const dropRow = row('drop', drop.el);
-  const splitRow = row('split', mk('span', 'sd-unit', 'x'), ix, mk('span', 'sd-unit', 'y'), iy);
+  const cellRow = row('cell', [cw, ch], 'mm');
+  const dropRow = row('drop', [drop.el]);
+  const splitRow = row('split', [ix, iy]);
   d.host.replaceChildren(
-    row('', lat.el), latErr,
-    row('rotate', rotEl),
-    cellRow, cellErr,
-    dropRow, splitRow, dropErr,
-    row('repeat', rn, mk('span', 'sd-x', '×'), rm), repErr, repNote,
-    row('snap', snap.el),
-    row('starter', start),
+    section('Starters', ...startEls),
+    section('Skeleton',
+      row('lattice', [lat.el]), latErr,
+      row('rotate', [rotEl]),
+      cellRow, cellErr,
+      dropRow, splitRow, dropErr,
+      row('repeat', [rn, rm], 'cells'), repErr, repNote,
+      row('snap', [snap.el]),
+    ),
   );
 
   const fillSplit = (s: HTMLSelectElement, cur: Rat | undefined): void => {
@@ -177,7 +181,7 @@ export function createSidebar(d: SidebarDeps): Sidebar {
     rotX.setAttribute('aria-pressed', String(sk.rotationDeg !== 0));
     cw.value = fmt(sk.cellMm[0]);
     ch.value = fmt(sk.cellMm[1]);
-    ch.hidden = !square; times.hidden = !square;
+    ch.hidden = !square; cellRow.classList.toggle('two', square);
     dropRow.hidden = !square; splitRow.hidden = !square;
     for (const [v, b] of drop.btns) b.setAttribute('aria-pressed', String(sameRat(v, sk.drop)));
     fillSplit(ix, sk.intervals?.x);

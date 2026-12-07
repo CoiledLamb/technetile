@@ -1,5 +1,7 @@
-// The status footer: tool keys, guide and symmetry-mode state, symmetry label, ⚠N, notice count and
-// panel, build time. The text comes from editor/status.ts; this file only draws and listens.
+// The tool bar under the canvas: tool buttons, guide and symmetry-mode toggles, undo, redo and fit,
+// then the status readout on the right (symmetry label, ⚠N, notice count and panel, build time).
+// The text comes from editor/status.ts; this file only draws and listens. Every button hands focus
+// back to the canvas, so its keys keep working.
 
 import { noticeList, nextWarning, symmetryLabel, warnings, type SymMode, type Warning } from '../editor/status';
 import type { Built } from '../editor/kernelClient';
@@ -9,6 +11,10 @@ export interface StatusbarDeps {
   host: HTMLElement;
   onTool(t: Tool): void;           // same path as the keys
   onGuide(): void;
+  onSym(): void;                   // cycle the mode, as M does
+  onUndo(): void;
+  onRedo(): void;
+  onFit(): void;
   onWarning(w: Warning, built: Built): void; // select and centre
   focusCanvas(): void;             // focus returns here after a click
 }
@@ -21,7 +27,10 @@ export interface Statusbar {
   dispose(): void;
 }
 
-const TOOLS: [Tool, string][] = [['segment', 'S'], ['line', 'L'], ['circle', 'C'], ['arc', 'A'], ['erase', 'E'], ['select', 'V']];
+const TOOLS: [Tool, string, string][] = [
+  ['segment', 'segment', 'S'], ['line', 'line', 'L'], ['circle', 'circle', 'C'],
+  ['arc', 'arc', 'A'], ['erase', 'erase', 'E'], ['select', 'select', 'V'],
+];
 const MODE: Record<SymMode, string> = { none: 'off', mirror: 'mirror', full: 'full' };
 
 export function createStatusbar(d: StatusbarDeps): Statusbar {
@@ -40,22 +49,40 @@ export function createStatusbar(d: StatusbarDeps): Statusbar {
     if (tag === 'button') (e as HTMLButtonElement).type = 'button';
     return e;
   };
+  const kbd = (key: string): HTMLElement => mk('kbd', '', key);
+  /** A bar button: `act`, then focus back to the canvas. */
+  const btn = (cls: string, label: string, key: string | null, act: () => void): HTMLButtonElement => {
+    const b = mk('button', cls, label);
+    if (key) b.append(kbd(key));
+    b.addEventListener('click', () => { act(); d.focusCanvas(); });
+    return b;
+  };
+  const press = (b: HTMLElement, on: boolean): void => b.setAttribute('aria-pressed', String(on));
 
-  const tools = mk('span', 'tools');
+  const tools = mk('div', 'grpb ed');
   const toolBtns = new Map<Tool, HTMLButtonElement>();
-  for (const [t, key] of TOOLS) {
-    const b = mk('button', 'sb-btn', key);
-    b.addEventListener('click', () => { d.onTool(t); d.focusCanvas(); });
+  for (const [t, name, key] of TOOLS) {
+    const b = btn('', name, key, () => d.onTool(t));
     toolBtns.set(t, b);
     tools.append(b);
   }
-  const guideBtn = mk('button', 'sb-btn', 'G');
-  guideBtn.addEventListener('click', () => { d.onGuide(); d.focusCanvas(); });
-  tools.append(guideBtn);
-  const modeEl = mk('span', 'sb-mode');
-  tools.append(modeEl);
-  const sym = mk('span', 'sb-sym');
-  const warnBtn = mk('button', 'sb-btn sb-warn');
+
+  const guideBtn = btn('', 'guide', 'G', () => d.onGuide());
+  const symBtn = btn('', '', null, () => d.onSym());
+  const symText = mk('span', '');
+  symBtn.append(symText, kbd('M'));
+  const toggles = mk('div', 'grpb ed');
+  toggles.append(guideBtn, symBtn);
+
+  const hist = mk('div', 'grpb');
+  hist.append(
+    btn('ed', 'undo', null, () => d.onUndo()),
+    btn('ed', 'redo', null, () => d.onRedo()),
+    btn('', 'fit', 'F', () => d.onFit()),
+  );
+
+  const sym = mk('b', 'sb-sym');
+  const warnBtn = mk('button', 'sb-warn');
   warnBtn.addEventListener('click', () => {
     const w = nextWarning(warns, lastCls);
     if (!w || !built) return;
@@ -63,12 +90,13 @@ export function createStatusbar(d: StatusbarDeps): Statusbar {
     d.onWarning(w, built);
     d.focusCanvas();
   });
-  const noteBtn = mk('button', 'sb-btn sb-notes');
+  const noteBtn = mk('button', 'sb-notes');
+  const ms = mk('span', 'sb-ms');
+  const read = mk('div', 'read');
+  read.append(sym, warnBtn, noteBtn, ms);
   const panel = mk('div', 'sb-panel');
   panel.hidden = true;
-  const ms = mk('span', 'sb-ms');
-  const spacer = mk('span', 'sb-fill');
-  d.host.replaceChildren(tools, sym, spacer, warnBtn, noteBtn, ms, panel);
+  d.host.replaceChildren(tools, toggles, hist, read, panel);
 
   const closePanel = (): void => { open = false; panel.hidden = true; };
   noteBtn.addEventListener('click', () => {
@@ -100,15 +128,16 @@ export function createStatusbar(d: StatusbarDeps): Statusbar {
     noteBtn.hidden = n === 0;
     noteBtn.classList.toggle('on', failure !== null);
     ms.textContent = built ? `${Math.round(built.ms)} ms` : '';
-    modeEl.textContent = `M ${MODE[mode]}`;
+    symText.textContent = MODE[mode];
+    press(symBtn, mode !== 'none');
     if (open) renderPanel();
   }
   render();
 
   return {
     setTool(tool, guide) {
-      for (const [t, b] of toolBtns) b.classList.toggle('on', t === tool);
-      guideBtn.classList.toggle('on', guide);
+      for (const [t, b] of toolBtns) press(b, t === tool);
+      press(guideBtn, guide);
     },
     setSymMode(m) { mode = m; render(); },
     setBuilt(b) { built = b; render(); },
