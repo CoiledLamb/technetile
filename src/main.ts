@@ -5,6 +5,7 @@ import { createHistory, type History } from './editor/history';
 import type { Recipe } from './editor/recipe';
 import { buildLayout, isViewOnly } from './ui/layout';
 import { createCanvas } from './ui/canvas';
+import { snapsNear } from './editor/snaps';
 import { createPersistence, loadInitial } from './ui/persistence';
 
 const host = document.getElementById('app');
@@ -35,7 +36,8 @@ const showStatus = (): void => { layout.status.textContent = [...startupNotices,
 
 const view2d = createCanvas(layout.canvas);
 /** Every finished build repaints the 2D view; a failed build leaves the last drawing alone. */
-function redraw(b: Built): void { view2d.setArrangement(b.arrangement); }
+let latestBuilt: Built | null = null;
+function redraw(b: Built): void { latestBuilt = b; view2d.setArrangement(b.arrangement); }
 
 kernel.onBuilt(b => { kernelNotice = ''; showStatus(); redraw(b); });
 kernel.onFailed(f => { kernelNotice = f.code; showStatus(); });
@@ -57,6 +59,14 @@ async function start(): Promise<void> {
   const commit = (r: Recipe): void => { if (history.commit(r)) changed(); };
 
   kernel.request(history.present().geometry);
+
+  // Snap markers follow the cursor from the latest build: no worker round trip, none while view-only.
+  view2d.setSnapSource((cursor, radiusMm) => {
+    const b = latestBuilt;
+    if (!b) return [];
+    const r: Recipe = { version: 1, geometry: b.geometry, snapDensity: history.present().snapDensity };
+    return snapsNear(r, b, cursor, radiusMm);
+  });
 
   window.addEventListener('keydown', e => {
     if (e.altKey) return;

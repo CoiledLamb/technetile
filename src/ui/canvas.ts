@@ -4,16 +4,25 @@
 
 import { periodCopies } from '../editor/copies';
 import { sceneOf, type Scene } from '../editor/scene';
-import { fit, toMm, zoomAt, type View } from '../editor/view';
-import type { Arrangement, Curve } from '../kernel/index';
+import { nearestSnap, type Snap } from '../editor/snaps';
+import { fit, toMm, toPx, zoomAt, type View } from '../editor/view';
+import type { Arrangement, Curve, Vec2 } from '../kernel/index';
 import { isViewOnly } from './layout';
 
-export interface DrawState { selectedClass?: number; hoverFace?: number }
+/** Snap markers: points in mm; `nearest` indexes the one to fill (-1: none). */
+export interface SnapMarkers { pts: Vec2[]; nearest: number }
+export interface DrawState { selectedClass?: number; hoverFace?: number; snaps?: SnapMarkers }
+export type SnapSource = (cursor: Vec2, radiusMm: number) => Snap[];
+
+const SNAP_RADIUS_PX = 40;
+const SNAP_NEAREST_PX = 16;
+const SNAP_MARKER_PX = 6;
 
 export interface CanvasHandle {
   setArrangement(a: Arrangement): void;   // draws at once; fits on the first one only
   setDrawState(s: DrawState): void;       // selection / hover; repaints on the next frame
   invalidate(): void;                     // repaint on the next frame
+  setSnapSource(f: SnapSource | null): void; // null: no markers (also clears them); pointermove asks it, once per frame
   fit(): void;
   view(): View;
   redrawMs(): number;                     // one full redraw now, its performance.now() delta
@@ -76,6 +85,9 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
   let fitted = false;
   let sized = false; // the first real size has arrived: fitting before it would fit a 1 px view
   let raf = 0;
+  let snapSource: SnapSource | null = null;
+  let hover: { x: number; y: number } | null = null; // latest pointer, CSS px in the canvas
+  let hoverRaf = 0;
   let dpr = 1;
   let layer: HTMLCanvasElement | null = null;
   function layerCtx(): CanvasRenderingContext2D {
@@ -172,12 +184,41 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
       const f = p.faces.find(q => q.id === state.hoverFace);
       if (f) { c.lineWidth = px(WIDTH.hover); each(() => c.stroke(f.path)); }
     }
+    if (state.snaps && snapSource && !isViewOnly()) {
+      // Markers in CSS px, constant size at every zoom: hairline ink squares, the nearest filled with the accent.
+      c.setTransform(dpr, 0, 0, dpr, 0, 0);
+      c.lineWidth = 1;
+      c.strokeStyle = colors.fg;
+      c.fillStyle = colors.accent;
+      const h = SNAP_MARKER_PX / 2;
+      state.snaps.pts.forEach((q, n) => {
+        const [x, y] = toPx(view, q);
+        if (n === state.snaps!.nearest) c.fillRect(x - h, y - h, 2 * h, 2 * h);
+        c.strokeRect(Math.round(x - h) + 0.5, Math.round(y - h) + 0.5, 2 * h, 2 * h);
+      });
+    }
     c.setTransform(1, 0, 0, 1, 0, 0);
   }
 
   function schedule(): void {
     if (raf) return;
     raf = requestAnimationFrame(() => { raf = 0; draw(); });
+  }
+
+  function clearSnaps(): void {
+    hover = null;
+    if (hoverRaf) { cancelAnimationFrame(hoverRaf); hoverRaf = 0; }
+    if (state.snaps) { state = { ...state, snaps: undefined }; schedule(); }
+  }
+  function updateSnaps(): void {
+    hoverRaf = 0;
+    if (!hover || !snapSource || isViewOnly()) return;
+    const cursor = toMm(view, hover.x, hover.y);
+    const snaps = snapSource(cursor, SNAP_RADIUS_PX / view.pxPerMm);
+    const n = nearestSnap(snaps, cursor);
+    const ok = n !== null && Math.hypot(n.p[0] - cursor[0], n.p[1] - cursor[1]) * view.pxPerMm <= SNAP_NEAREST_PX;
+    state = { ...state, snaps: { pts: snaps.map(q => q.p), nearest: ok ? snaps.indexOf(n) : -1 } };
+    draw();
   }
 
   // Pan: middle or right drag; a primary or touch drag too while view-only.
@@ -187,10 +228,19 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
     if (!(e.button === 1 || e.button === 2 || (e.button === 0 && isViewOnly()))) return;
     e.preventDefault();
     pan = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    clearSnaps();
     canvas.setPointerCapture(e.pointerId);
   });
   canvas.addEventListener('pointermove', e => {
-    if (!pan || pan.id !== e.pointerId) return;
+    if (!pan) {
+      if (snapSource && !isViewOnly()) {
+        const r = canvas.getBoundingClientRect();
+        hover = { x: e.clientX - r.left, y: e.clientY - r.top };
+        if (!hoverRaf) hoverRaf = requestAnimationFrame(updateSnaps);
+      }
+      return;
+    }
+    if (pan.id !== e.pointerId) return;
     view = { ...view, cx: view.cx - (e.clientX - pan.x) / view.pxPerMm, cy: view.cy + (e.clientY - pan.y) / view.pxPerMm };
     pan.x = e.clientX; pan.y = e.clientY;
     schedule();
@@ -198,10 +248,12 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
   const endPan = (e: PointerEvent): void => { if (pan && pan.id === e.pointerId) pan = null; };
   canvas.addEventListener('pointerup', endPan);
   canvas.addEventListener('pointercancel', endPan);
+  canvas.addEventListener('pointerleave', clearSnaps);
   canvas.addEventListener('wheel', e => {
     e.preventDefault();
     const r = canvas.getBoundingClientRect();
     const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+    clearSnaps();
     view = zoomAt(view, e.clientX - r.left, e.clientY - r.top, Math.exp(-dy * 0.0015));
     schedule();
   }, { passive: false });
@@ -220,11 +272,12 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
       if (!fitted) doFit();
       draw();
     },
-    setDrawState(s) { state = s; schedule(); },
+    setDrawState(s) { state = { ...s, snaps: s.snaps ?? state.snaps }; schedule(); },
+    setSnapSource(f) { snapSource = f; clearSnaps(); },
     invalidate: schedule,
     fit() { doFit(); schedule(); },
     view: () => view,
     redrawMs() { const t = performance.now(); draw(); return performance.now() - t; },
-    dispose() { ro.disconnect(); if (raf) cancelAnimationFrame(raf); },
+    dispose() { ro.disconnect(); if (raf) cancelAnimationFrame(raf); if (hoverRaf) cancelAnimationFrame(hoverRaf); },
   };
 }
