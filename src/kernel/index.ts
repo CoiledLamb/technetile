@@ -9,10 +9,10 @@ import { classify, type Classified } from './classes';
 import type { Curve } from './curves';
 import { GeometryError } from './errors';
 import { varietyHash } from './hash';
-import { instantiate, resolveStrokes, strokeMeets, translatesNear } from './instantiate';
+import { instantiate, resolveStrokes, strokeMeets, translatesNear, type Domain } from './instantiate';
 import { findRectPeriod, latticeBasis, periodTooLarge, periodVectors, toLattice } from './lattice';
 import { buildPlanar, type Planar } from './planar';
-import { glue, type Torus } from './torus';
+import { glue, locateFace as locateTorusFace, type Torus } from './torus';
 import type { Geometry, SnapRef, Vec2 } from './types';
 import { MAX_LATTICE_COORD, validateGeometry } from './validate';
 
@@ -21,7 +21,7 @@ export type { Arc, Curve, Seg } from './curves';
 export type { HalfEdge, PEdge, PFace, Planar, PVertex } from './planar';
 export type { Torus, TorusEdge, TorusFace } from './torus';
 export type { Classified, PhysicalPiece, Symmetry } from './classes';
-export { locateFace } from './torus';
+export type { Domain } from './instantiate';
 export { gridSnapCandidates, resolveGridSnap } from './snaps';
 export { skeletonStrokes } from './skeleton';
 export { latticeBasis, periodVectors, lift, fromLattice, toLattice, rectPeriod, findRectPeriod } from './lattice';
@@ -31,6 +31,9 @@ export { GeometryError } from './errors';
 export interface SnapPoint { ref: SnapRef; p: Vec2 } // p in mm
 export interface Arrangement {
   period: { A: Vec2; B: Vec2; O: Vec2 };
+  // The fundamental parallelogram F = O + [0,1]·A + [0,1]·B with the tolerances the build used
+  // (tolMm, flatMm, minCellMm): what locateFace needs. Plain numbers, JSON- and clone-safe.
+  domain: Domain;
   // The rectangular texture period (findRectPeriod); null when none exists within the search range.
   // Over 64 cells, or null, comes with a notice: the baker (plan 3) decides what to do with it.
   rect: { wMm: number; hMm: number; cells: number } | null;
@@ -72,12 +75,22 @@ export function buildArrangement(g: Geometry): Arrangement {
     : periodTooLarge(rect.cells) ? [`texture period covers ${Math.round(rect.cells)} cells (> 64)`] : [];
   const arrangement: Arrangement = {
     period: { A: [domain.A[0], domain.A[1]], B: [domain.B[0], domain.B[1]], O: [domain.O[0], domain.O[1]] },
+    domain: { O: [domain.O[0], domain.O[1]], A: [domain.A[0], domain.A[1]], B: [domain.B[0], domain.B[1]], tolMm: domain.tolMm, flatMm: domain.flatMm, minCellMm: domain.minCellMm },
     rect,
     planar, torus, classified, guides, hash,
     notices: [...new Set([...inst.notices, ...classified.notices, ...rectNotice])],
   };
   stripNegZero(arrangement);
   return arrangement;
+}
+
+/**
+ * The id of the torus face containing pMm (mm, any period copy), or −1 when pMm lies within about
+ * tolMm of a real edge or vertex (see torus.ts). Works on an arrangement that crossed the worker
+ * boundary (structuredClone or JSON) as well as on a fresh one.
+ */
+export function locateFace(arr: Arrangement, pMm: Vec2): number {
+  return locateTorusFace(arr.domain, arr.planar, arr.torus, pMm);
 }
 
 /**

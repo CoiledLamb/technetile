@@ -5,7 +5,6 @@
 import { expect, test } from 'vitest';
 import { FUZZ_PRESETS, mulberry32, randomGeometry } from '../../src/kernel/fuzz';
 import { buildArrangement, locateFace, type Arrangement, type Geometry, type TorusFace } from '../../src/kernel/index';
-import { instantiate } from '../../src/kernel/instantiate';
 import { cleanDeep } from './helpers';
 
 const COUNT = 5000;
@@ -22,9 +21,8 @@ function check(geom: Geometry): string | null {
   const t = a.torus;
   const euler = t.eulerVertexCount - t.edges.length + t.faces.reduce((s, f) => s + chi(f), 0);
   if (euler !== 0) return `Euler V − E + Σχ = ${euler}`;
-  const { domain } = instantiate(geom);
   for (const f of t.faces) {
-    const k = locateFace(domain, a.planar, t, f.interiorPoint);
+    const k = locateFace(a, f.interiorPoint);
     if (k !== f.id) return `face ${f.id}: interiorPoint [${f.interiorPoint}] locates to ${k}`;
   }
   return null;
