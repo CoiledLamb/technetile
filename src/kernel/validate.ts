@@ -5,18 +5,28 @@
 // skeleton codes of `validateSkeleton`) instead of a TypeError deep in the pipeline, an endless
 // translate loop over absurd coordinates, or non-finite output.
 //
-// Only the shape is checked here. Problems the pipeline can recover from (a snap that does not
-// resolve, a degenerate stroke, an arc with only one of from/to, an erasure or role that finds no
-// edge, a periodic line through an x-snap) stay notices.
+// Only the shape is checked here, plus one bound on work: a periodic line between grid snaps may
+// cross the period's sides at most MAX_LINE_CROSSINGS times per line period (a direction such as
+// (1/16384, 1) would otherwise clip into tens of thousands of pieces and freeze the worker).
+// Problems the pipeline can recover from (a snap that does not resolve, a degenerate stroke, an
+// arc with only one of from/to, an erasure or role that finds no edge, a periodic line through an
+// x-snap) stay notices.
 
 import { GeometryError } from './errors';
+import { linePeriod } from './instantiate';
 import { show, validateSkeleton } from './lattice';
-import type { Geometry } from './types';
+import type { Geometry, SnapRef } from './types';
 
 /** Largest |lattice coordinate| a snap or `near` may have: far beyond any drawing, small enough that translate searches stay bounded. */
 export const MAX_LATTICE_COORD = 64;
 /** Largest |numerator| and denominator of a snap fraction; keeps exact rational arithmetic within safe integers. */
 export const MAX_RAT_TERM = 1_000_000;
+/**
+ * Most crossings of F's sides by one period of a periodic line: copies then lie about a cell / 128
+ * apart. The gesture fuzzer's streams reach 99 (seed 7) and build in ~26 ms; (1/16384, 1) would
+ * take seconds, and (1/999983, 1) used to fail as `internal`.
+ */
+export const MAX_LINE_CROSSINGS = 128;
 
 const KINDS: readonly string[] = ['seg', 'line', 'arc'];
 const ROLES: readonly string[] = ['joint', 'inlay', 'groove'];
@@ -60,7 +70,7 @@ function checkEdgeRef(x: unknown, where: string): void {
   checkVec(x.near, `${where}.near`);
 }
 
-function checkStroke(x: unknown, where: string): void {
+function checkStroke(x: unknown, where: string, repeat: [number, number]): void {
   if (!isObject(x)) throw invalid(where, 'stroke must be an object');
   if (typeof x.id !== 'string') throw invalid(where, 'id must be a string');
   where = `stroke ${x.id}`;
@@ -74,6 +84,13 @@ function checkStroke(x: unknown, where: string): void {
   } else {
     checkSnap(x.p, `${where}.p`);
     checkSnap(x.q, `${where}.q`);
+    const p = x.p as SnapRef, q = x.q as SnapRef;
+    if (x.kind === 'line' && p.k === 'g' && q.k === 'g') {
+      const lp = linePeriod(p, q, repeat);
+      if (lp !== null && lp.crossings > MAX_LINE_CROSSINGS) {
+        throw invalid(where, `periodic line crosses the period ${lp.crossings} times (most ${MAX_LINE_CROSSINGS}); its direction is too steep or too fine`);
+      }
+    }
   }
 }
 
@@ -82,7 +99,7 @@ export function validateGeometry(g: unknown): asserts g is Geometry {
   if (!isObject(g)) throw invalid('recipe', 'must be an object');
   validateSkeleton(g.skeleton as Geometry['skeleton'], g.repeat as Geometry['repeat']);
   for (const key of ['strokes', 'erasures', 'roles'] as const) if (!Array.isArray(g[key])) throw invalid(key, 'must be an array');
-  (g.strokes as unknown[]).forEach((s, k) => checkStroke(s, `strokes[${k}]`));
+  (g.strokes as unknown[]).forEach((s, k) => checkStroke(s, `strokes[${k}]`, g.repeat as [number, number]));
   (g.erasures as unknown[]).forEach((e, k) => checkEdgeRef(e, `erasures[${k}]`));
   (g.roles as unknown[]).forEach((r, k) => {
     if (!isObject(r)) throw invalid(`roles[${k}]`, 'must be { at, role }');

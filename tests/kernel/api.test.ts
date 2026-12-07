@@ -271,6 +271,25 @@ describe('malformed recipes throw GeometryError, never TypeError', () => {
     expect(err).toBeInstanceOf(GeometryError);
     expect((err as Error).message).toMatch(code);
   });
+  test.each([16384, 999983])('a periodic line of direction (1/%i, 1) is rejected at validation, fast (final-review M1)', d => {
+    const geom = withStrokes(greyCube(), [{ id: 'l', kind: 'line', p: g(0, 0, [0, 1], [0, 1]), q: { k: 'g', i: 0, j: 1, u: [1, d], v: [0, 1] } }]);
+    const t0 = performance.now();
+    let err: unknown;
+    try { buildArrangement(geom); } catch (e) { err = e; }
+    expect(performance.now() - t0).toBeLessThan(100);
+    expect(err).toBeInstanceOf(GeometryError);
+    expect((err as GeometryError).code).toBe('recipe-invalid');
+    expect((err as Error).message).toMatch(/stroke l: periodic line crosses the period \d+ times/);
+  });
+  test('the periodic-line cap counts crossings of the period, not of a cell', () => {
+    const lineTo = (q: ReturnType<typeof g>, repeat: [number, number]): Geometry => ({ ...withStrokes(greyCube(), [{ id: 'l', kind: 'line', p: g(0, 0, [0, 1], [0, 1]), q }]), repeat });
+    // Direction (1/2, 63.5) = (1, 127)/2: 1 + 127 = 128 crossings, the most allowed.
+    expect(() => buildArrangement(lineTo(g(0, 63, [1, 2], [1, 2]), [1, 1]))).not.toThrow();
+    expect(() => buildArrangement(lineTo(g(0, 64, [1, 2], [0, 1]), [1, 1]))).toThrow(/recipe-invalid: stroke l: periodic line crosses the period 129 times/);
+    // On a 4×4 repeat, direction (1, 128) closes after k = 4 steps: 1 + 128 crossings of the 4×4 period.
+    expect(() => buildArrangement(lineTo(g(0, 64, [1, 2], [0, 1]), [4, 4]))).toThrow(/crosses the period 129 times/);
+    expect(() => buildArrangement(lineTo(g(1, 64, [0, 1], [0, 1]), [4, 4]))).not.toThrow(); // (1, 64): 1 + 64
+  });
   test('validateSkeleton alone is robust to malformed repeat, drop and intervals', () => {
     const throwsGeometryError = (f: () => void, code: RegExp) => {
       let err: unknown;
