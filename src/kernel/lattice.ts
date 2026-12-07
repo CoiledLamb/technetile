@@ -9,26 +9,43 @@ const SEARCH = 16;
 const ROTATED_ASPECTS: Rat[] = [[1, 1], [2, 1], [3, 2], [4, 3], [3, 1]];
 
 const isRat = (r: unknown): r is Rat =>
-  Array.isArray(r) && r.length === 2 && Number.isInteger(r[0]) && Number.isInteger(r[1]) && r[1] > 0;
+  Array.isArray(r) && r.length === 2 && Number.isSafeInteger(r[0]) && Number.isSafeInteger(r[1]) && r[1] > 0;
 
 function sameRat(r: Rat, n: number, d: number): boolean {
   const q = rat(r[0], r[1]);
   return q[0] === n && q[1] === d;
 }
 
+const LATTICES: readonly string[] = ['square', 'triangle', 'hexagon'];
+const MIN_CELL_MM = 1;
+const MAX_CELL_MM = 100_000;
+/** A possibly malformed value for an error message (a number pair as n/d, or n<sep>d); never throws. */
+export function show(x: unknown, sep = '/'): string {
+  if (Array.isArray(x) && x.length === 2 && x.every(v => typeof v === 'number')) return `${x[0]}${sep}${x[1]}`;
+  try { return JSON.stringify(x) ?? String(x); } catch { return Object.prototype.toString.call(x); }
+}
+
+/**
+ * Throws GeometryError unless s and repeat describe a valid skeleton. Robust to arbitrary input
+ * (recipes come from URLs): wrong types throw the matching code, never a TypeError.
+ */
 export function validateSkeleton(s: Skeleton, repeat: [number, number]): void {
+  if (s === null || typeof s !== 'object' || Array.isArray(s)) throw new GeometryError('recipe-invalid', 'skeleton must be an object');
+  if (!LATTICES.includes(s.lattice)) throw new GeometryError('recipe-invalid', `unknown lattice ${show(s.lattice)}`);
+  if (!Array.isArray(repeat) || repeat.length !== 2) throw new GeometryError('repeat-range', `repeat ${show(repeat)} must be [N, M]`);
   for (const n of repeat) {
-    if (!Number.isInteger(n) || n < 1 || n > 4) throw new GeometryError('repeat-range', `repeat ${repeat[0]}x${repeat[1]} outside 1..4`);
+    if (!Number.isInteger(n) || n < 1 || n > 4) throw new GeometryError('repeat-range', `repeat ${show(repeat, 'x')} outside 1..4`);
   }
+  if (!Array.isArray(s.cellMm) || s.cellMm.length !== 2) throw new GeometryError('size-invalid', `cellMm ${show(s.cellMm)} must be [w, h]`);
   const [w, h] = s.cellMm;
-  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) {
-    throw new GeometryError('size-invalid', `cell ${w}x${h} must be finite and positive`);
+  if (typeof w !== 'number' || typeof h !== 'number' || !(w >= MIN_CELL_MM && w <= MAX_CELL_MM && h >= MIN_CELL_MM && h <= MAX_CELL_MM)) {
+    throw new GeometryError('size-invalid', `cell ${show(s.cellMm, 'x')} must be finite, in ${MIN_CELL_MM}..${MAX_CELL_MM} mm`);
   }
   const square = s.lattice === 'square';
   if (!square && w !== h) throw new GeometryError('size-invalid', `${s.lattice} edges must be equal, got ${w}x${h}`);
 
   const rotOk = square ? s.rotationDeg === 0 || s.rotationDeg === 45 : s.rotationDeg === 0 || s.rotationDeg === 30;
-  if (!rotOk) throw new GeometryError('rotation-invalid', `${s.rotationDeg}° on ${s.lattice}`);
+  if (!rotOk) throw new GeometryError('rotation-invalid', `${show(s.rotationDeg)}° on ${s.lattice}`);
 
   if (square && s.rotationDeg === 45) {
     const ok = ROTATED_ASPECTS.some(([n, d]) => {
@@ -39,13 +56,14 @@ export function validateSkeleton(s: Skeleton, repeat: [number, number]): void {
   }
 
   const dropOk = isRat(s.drop) && (sameRat(s.drop, 0, 1) || (square && (sameRat(s.drop, 1, 2) || sameRat(s.drop, 1, 3))));
-  if (!dropOk) throw new GeometryError('drop-invalid', `drop ${s.drop[0]}/${s.drop[1]} on ${s.lattice}`);
+  if (!dropOk) throw new GeometryError('drop-invalid', `drop ${show(s.drop)} on ${s.lattice}`);
 
-  if (s.intervals) {
+  if (s.intervals !== undefined) {
+    if (s.intervals === null || typeof s.intervals !== 'object' || Array.isArray(s.intervals)) throw new GeometryError('intervals-invalid', `intervals ${show(s.intervals)} must be an object`);
     if (!square) throw new GeometryError('intervals-invalid', `intervals only apply to square lattices`);
     for (const r of [s.intervals.x, s.intervals.y]) {
       if (r !== undefined && !(isRat(r) && r[0] > 0 && r[0] < r[1])) {
-        throw new GeometryError('intervals-invalid', `${r[0]}/${r[1]} not in (0,1)`);
+        throw new GeometryError('intervals-invalid', `${show(r)} not in (0,1)`);
       }
     }
   }

@@ -395,6 +395,23 @@ export function resolveStrokes(g: Geometry): { resolved: Resolved[]; notices: st
   return { resolved, notices };
 }
 
+/**
+ * For each pair of resolved strokes (a before b in stroke order), every point where they meet:
+ * exactly the points an x-snap { k: 'x', a, b } chooses from (each stands for all its period
+ * copies; resolution takes the copy nearest `near`). Pass the pre-erasure strokes, as x-snap
+ * resolution sees them.
+ */
+export function strokeMeets(g: Geometry, resolved: Resolved[]): { a: string; b: string; pts: Vec2[] }[] {
+  const ctx = context(g);
+  const out: { a: string; b: string; pts: Vec2[] }[] = [];
+  for (let i = 0; i < resolved.length; i++) {
+    for (let j = i + 1; j < resolved.length; j++) {
+      out.push({ a: resolved[i].stroke, b: resolved[j].stroke, pts: meetPoints(resolved[i].curves, resolved[j].curves, ctx, false) });
+    }
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Domain
 
