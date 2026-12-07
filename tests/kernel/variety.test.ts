@@ -29,6 +29,7 @@ test('variety gate: ≥ 300 distinct sliver-free structures', () => {
     perPreset[p].add(a.hash);
   }
   const s = ((performance.now() - start) / 1000).toFixed(1);
+  if (ran < COUNT) console.warn(`variety: the ${BUDGET_MS / 1000} s budget truncated the run at ${ran}/${COUNT} recipes; the count covers only those`);
   console.log(`variety: ${all.size} distinct sliver-free hashes; ran ${ran}/${COUNT} in ${s} s, built ${built}, sliver-rejected ${slivered}, with notices ${withNotices}; per preset [${perPreset.map(x => x.size).join(', ')}]`);
   expect(all.size).toBeGreaterThanOrEqual(300);
 }, TIMEOUT_MS);
