@@ -20,8 +20,8 @@ function letterOf(e: KeyLike): string {
 /** Whether a command is a single-character shortcut: those fire only while the canvas has focus. */
 export const needsFocus = (c: Command): boolean => c.kind !== 'undo' && c.kind !== 'redo' && c.kind !== 'cancel';
 
-/** While Space is held (pan), tools and erasing are off; undo, redo and cancel stay. */
-export const blockedBySpace = (c: Command): boolean => c.kind === 'erase' || c.kind === 'tool';
+/** While Space is held (pan), tools, the symmetry mode and erasing are off; undo, redo and cancel stay. */
+export const blockedBySpace = (c: Command): boolean => c.kind === 'erase' || c.kind === 'tool' || c.kind === 'symmetry';
 
 export function commandOf(e: KeyLike, isMac: boolean): Command | null {
   if (e.isComposing || e.altKey) return null;

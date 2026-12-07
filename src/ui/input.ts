@@ -1,7 +1,7 @@
 // Pointer and keyboard input for the tools. The state machine itself is pure (editor/tools/draw.ts);
 // this wires it to the canvas and owns the one keydown listener.
 
-import { cancel, dropCursor, drawClick, drawMove, initDraw, isDrawingTool, preview, setTool, toggleGuide, type DrawState, type Tool } from '../editor/tools/draw';
+import { cancel, cycleSym, dropCursor, drawClick, drawMove, initDraw, isDrawingTool, preview, setTool, toggleGuide, type DrawState, type Tool } from '../editor/tools/draw';
 import type { Built } from '../editor/kernelClient';
 import { createEraseTracker, type EraseTarget } from '../editor/eraseTracker';
 import { spanPieces, type EdgeHit, type GuideHit } from '../editor/hit';
@@ -10,8 +10,10 @@ import { eraseEdge, eraseWhole } from '../editor/tools/erase';
 import { locateFace, type Arrangement, type EdgeRole } from '../kernel/index';
 import { mergeFaces, selectAt, setRole, rearm, toggleGuide as toggleStrokeGuide, type Selection } from '../editor/tools/select';
 import { toPx } from '../editor/view';
-import { snapsNear } from '../editor/snaps';
-import type { Vec2 } from '../kernel/index';
+import { snapsNear, type Snap } from '../editor/snaps';
+import type { SymMode } from '../editor/status';
+import { previewCopies, replicate } from '../editor/symmetry';
+import type { Curve, Vec2 } from '../kernel/index';
 import type { CanvasHandle, SnapSource } from './canvas';
 import { isViewOnly } from './layout';
 import { createPopover, type PopoverModel } from './popover';
@@ -29,6 +31,8 @@ export interface InputDeps {
   undo(): void;
   redo(): void;
   onTool(tool: Tool, guide: boolean): void; // the tool and guide state changed (status bar)
+  onSym(mode: SymMode): void;              // the symmetry mode changed (status bar)
+  onSymNote(note: string | null): void;    // after each stroke commit: `mirror: 1 skipped`, or null to clear
 }
 export interface Input { tool(): Tool; setTool(t: Tool): void; toggleGuide(): void; clearPick(): void; rebuilt(): void /* a new build is on screen: re-resolve the selection */; dispose(): void }
 
@@ -39,6 +43,7 @@ const SELECT_REACH_PX = 4; // select: an edge within this wins over the face
 export function createInput(d: InputDeps): Input {
   let state: DrawState = initDraw('segment'); // default tool on load
   let cursor: Vec2 | null = null;
+  let hoverSnap: Snap | null = null; // the snap under the cursor, for redrawing the preview on M
 
   const tracker = createEraseTracker();
   let scrub: { t: EraseTarget; whole: boolean } | null = null;
@@ -129,8 +134,18 @@ export function createInput(d: InputDeps): Input {
     present();
   };
 
+  /** With a symmetry mode on: the copies the click at `hover` would commit too (hairline, like the rubber band). */
+  const copiesAt = (hover: Snap | null): Curve[] => {
+    const b = d.built();
+    if (state.sym === 'none' || !hover || !b || state.pending.length === 0) return [];
+    const r = d.recipe();
+    const out = drawClick(state, hover, r);
+    return out.stroke ? previewCopies(r, b, out.stroke, state.sym, state.pending[0].p) : [];
+  };
   const refresh = (hover: Parameters<typeof preview>[2] = null): void => {
-    d.view.setPreview(cursor && isDrawingTool(state.tool) ? preview(state, cursor, hover) : []);
+    if (!cursor || !isDrawingTool(state.tool)) { d.view.setPreview([]); return; }
+    const band = preview(state, cursor, hover);
+    d.view.setPreview(state.sym === 'none' ? band : [...band, ...copiesAt(hover)]);
   };
 
   const source: SnapSource = {
@@ -146,6 +161,7 @@ export function createInput(d: InputDeps): Input {
   d.view.setHandlers({
     hover(c, nearest) {
       cursor = c;
+      hoverSnap = nearest;
       if (!c) state = dropCursor(state);
       if (c && isDrawingTool(state.tool)) state = drawMove(state, c);
       refresh(nearest);
@@ -175,12 +191,18 @@ export function createInput(d: InputDeps): Input {
       const r = d.recipe();
       const out = drawClick(state, at, r);
       state = out.state;
-      if (out.stroke) d.commit({ ...r, geometry: { ...r.geometry, strokes: [...r.geometry.strokes, out.stroke] } });
+      if (out.stroke) {
+        // The original and its copies: one commit, one undo step.
+        const b = d.built();
+        const made = state.sym !== 'none' && b ? replicate(r, b, out.stroke, state.sym) : { strokes: [out.stroke], skipped: 0 };
+        d.commit({ ...r, geometry: { ...r.geometry, strokes: [...r.geometry.strokes, ...made.strokes] } });
+        d.onSymNote(made.skipped > 0 ? `${state.sym}: ${made.skipped} skipped` : null);
+      }
       refresh();
     },
     cancel() { state = cancel(state); refresh(); },
   });
-  const announce = (): void => d.onTool(state.tool, state.guide);
+  const announce = (): void => { d.onTool(state.tool, state.guide); d.onSym(state.sym); };
   const pickTool = (t: Tool): void => {
     state = setTool(state, t);
     closePick();
@@ -226,7 +248,7 @@ export function createInput(d: InputDeps): Input {
       }
       case 'cancel': state = cancel(state); closePick(); refresh(); return;
       case 'guide': state = toggleGuide(state); announce(); return;
-      case 'symmetry': return; // Task 12
+      case 'symmetry': state = cycleSym(state); d.onSym(state.sym); refresh(hoverSnap); return;
       case 'tool': pickTool(cmd.tool); return;
     }
   };

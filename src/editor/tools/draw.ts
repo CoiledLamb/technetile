@@ -4,6 +4,7 @@
 import type { Curve, Stroke, Vec2 } from '../../kernel/index';
 import { nextSeq, type Recipe } from '../recipe';
 import { normalizeStroke, type Snap } from '../snaps';
+import type { SymMode } from '../status';
 
 export type Tool = 'segment' | 'line' | 'circle' | 'arc' | 'erase' | 'select';
 export interface DrawState {
@@ -12,6 +13,7 @@ export interface DrawState {
   pending: Snap[];          // clicked so far: segment/line [p], circle [c], arc [c] or [c, start]
   sweep: number;            // arc after the start: the signed angle swept around the centre, rad (CCW positive)
   lastAngle: number | null; // arc after the start: the cursor's last angle around the centre
+  sym: SymMode;             // per-stroke symmetry for new strokes (M); a tool state, not saved
 }
 
 const TAU = 2 * Math.PI;
@@ -19,11 +21,14 @@ const SAME_MM = 1e-3;   // two snaps closer than this are the same point
 const SAME_RAD = 1e-6;  // an arc end this close to the start angle is degenerate
 
 export function initDraw(tool: Tool = 'segment'): DrawState {
-  return { tool, guide: false, pending: [], sweep: 0, lastAngle: null };
+  return { tool, guide: false, pending: [], sweep: 0, lastAngle: null, sym: 'none' };
 }
-/** Switching tool cancels whatever is pending; the guide flag stays. */
-export function setTool(s: DrawState, tool: Tool): DrawState { return { ...initDraw(tool), guide: s.guide }; }
+/** Switching tool cancels whatever is pending; the guide flag and the symmetry mode stay. */
+export function setTool(s: DrawState, tool: Tool): DrawState { return { ...initDraw(tool), guide: s.guide, sym: s.sym }; }
 export function toggleGuide(s: DrawState): DrawState { return { ...s, guide: !s.guide }; }
+const NEXT_SYM: Record<SymMode, SymMode> = { none: 'mirror', mirror: 'full', full: 'none' };
+/** M: none → mirror → full → none. */
+export function cycleSym(s: DrawState): DrawState { return { ...s, sym: NEXT_SYM[s.sym] }; }
 export function cancel(s: DrawState): DrawState { return { ...s, pending: [], sweep: 0, lastAngle: null }; }
 /** The tools that draw: the others take no clicks and show no snap markers. */
 export const isDrawingTool = (t: Tool): boolean => t === 'segment' || t === 'line' || t === 'circle' || t === 'arc';

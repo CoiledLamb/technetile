@@ -33,6 +33,9 @@ export const kernel = createKernelClient(spawn, {
 
 // Status bar: tool keys, symmetry label, warnings, notices, build time. Startup notices stay in the panel.
 let startupNotices: string[] = [];
+let symNote: string | null = null; // `mirror: 1 skipped` until the next stroke commit
+/** The one writer of the status bar's editor notes. */
+const showNotes = (): void => statusbar.setNotes(symNote ? [...startupNotices, symNote] : startupNotices);
 const statusbar = createStatusbar({
   host: layout.status,
   onTool: t => input?.setTool(t),
@@ -65,10 +68,10 @@ kernel.onFailed(f => statusbar.setFailure({ code: f.code, message: f.message }))
 async function start(): Promise<void> {
   const loaded = await loadInitial();
   startupNotices = loaded.notices;
-  statusbar.setNotes(startupNotices);
+  showNotes();
 
   const history: History = createHistory(loaded.recipe);
-  const persistence = createPersistence(line => { startupNotices = [...startupNotices, line]; statusbar.setNotes(startupNotices); });
+  const persistence = createPersistence(line => { startupNotices = [...startupNotices, line]; showNotes(); });
 
   // The present changed by an edit, undo or redo: rebuild, then save.
   const changed = (): void => {
@@ -104,6 +107,8 @@ async function start(): Promise<void> {
     undo: () => { if (history.undo()) changed(); },
     redo: () => { if (history.redo()) changed(); },
     onTool: (tool, guide) => statusbar.setTool(tool, guide),
+    onSym: m => statusbar.setSymMode(m),
+    onSymNote: n => { if (n !== symNote) { symNote = n; showNotes(); } },
   });
   layout.canvas.focus({ preventScroll: true });
   window.addEventListener('pagehide', () => persistence.flush());
