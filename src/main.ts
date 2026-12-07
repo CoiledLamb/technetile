@@ -14,6 +14,8 @@ const spawn = (): WorkerLike => {
     onmessage: null,
   };
   w.onmessage = e => like.onmessage?.({ data: e.data });
+  w.onerror = e => like.onerror?.({ message: e.message });
+  w.onmessageerror = () => like.onerror?.({ message: 'messageerror' });
   return like;
 };
 export const kernel = createKernelClient(spawn, {

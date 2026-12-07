@@ -4,7 +4,7 @@
 
 import type { Arrangement, Geometry, SnapPoint, Symmetry } from '../kernel/index';
 
-export interface WorkerLike { postMessage(m: unknown): void; terminate(): void; onmessage: ((e: { data: unknown }) => void) | null }
+export interface WorkerLike { postMessage(m: unknown): void; terminate(): void; onmessage: ((e: { data: unknown }) => void) | null; onerror?: ((e: { message?: string }) => void) | null }
 export interface Built { geometry: Geometry; arrangement: Arrangement; snaps: SnapPoint[]; cellSymmetries: Symmetry[]; ms: number }
 export interface Failed { geometry: Geometry; code: string; message: string }
 export interface KernelClient {
@@ -40,6 +40,7 @@ export function createKernelClient(spawn: () => WorkerLike, clock: Clock, opts?:
   function attach(): WorkerLike {
     const w = spawn();
     w.onmessage = e => { if (w === worker) onReply(e.data); };
+    w.onerror = e => { if (w === worker) abort('worker-error', e.message ?? 'worker error'); };
     return w;
   }
 
@@ -72,23 +73,27 @@ export function createKernelClient(spawn: () => WorkerLike, clock: Clock, opts?:
         cellSymmetries: msg.cellSymmetries as Symmetry[],
         ms: Date.now() - done.t0,
       };
+      next(); // dispatch the pending build before any callback can re-enter request()
       for (const cb of builtCbs) cb(b);
     } else {
       const err = msg.error !== null && typeof msg.error === 'object' ? msg.error as Record<string, unknown> : {};
+      next();
       fail(done.geometry, typeof err.code === 'string' ? err.code : 'internal', typeof err.message === 'string' ? err.message : '');
     }
-    next();
   }
 
-  function onTimeout(): void {
+  function onTimeout(): void { abort('timeout', `build over ${timeoutMs} ms`); }
+
+  // Kill the worker, respawn it, report the in-flight build as failed, then drain pending.
+  function abort(code: string, message: string): void {
     if (disposed || !inFlight) return;
     const done = inFlight;
+    clock.clearTimeout(done.timer);
     inFlight = null;
-    worker?.terminate();
-    if (worker) worker.onmessage = null;
+    if (worker) { worker.onmessage = null; worker.onerror = null; worker.terminate(); }
     worker = attach();
-    fail(done.geometry, 'timeout', `build over ${timeoutMs} ms`);
     next();
+    fail(done.geometry, code, message);
   }
 
   function fail(geometry: Geometry, code: string, message: string): void {
@@ -110,7 +115,7 @@ export function createKernelClient(spawn: () => WorkerLike, clock: Clock, opts?:
       if (inFlight) clock.clearTimeout(inFlight.timer);
       inFlight = null;
       pending = null;
-      if (worker) { worker.onmessage = null; worker.terminate(); }
+      if (worker) { worker.onmessage = null; worker.onerror = null; worker.terminate(); }
       worker = null;
     },
   };

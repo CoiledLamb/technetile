@@ -7,6 +7,7 @@ class FakeWorker implements WorkerLike {
   posted: { id: number; geometry: Geometry }[] = [];
   terminated = false;
   onmessage: ((e: { data: unknown }) => void) | null = null;
+  onerror: ((e: { message?: string }) => void) | null = null;
   postMessage(m: unknown): void { this.posted.push(m as { id: number; geometry: Geometry }); }
   terminate(): void { this.terminated = true; }
   reply(data: unknown): void { this.onmessage?.({ data }); }
@@ -138,4 +139,71 @@ test('dispose terminates the worker and silences callbacks', () => {
   clock.advance(5000);
   expect(built).toHaveLength(0);
   expect(failed).toHaveLength(0);
+});
+
+test('a live worker reply with a stale or unknown id is ignored', () => {
+  const { workers, client, built, failed } = setup();
+  client.request(wide(100));
+  const w = workers[0];
+  w.reply({ id: 999, ok: true, arrangement: {}, snaps: [], cellSymmetries: [] });
+  w.reply({ id: 999, ok: false, error: { code: 'x', message: 'x' } });
+  w.reply('junk');
+  expect(built).toHaveLength(0);
+  expect(failed).toHaveLength(0);
+  w.ok();
+  expect(built).toHaveLength(1);
+});
+
+test('a request made inside onBuilt keeps one in flight and the newest wins', () => {
+  const { workers, clock, client, built } = setup();
+  client.onBuilt(b => { if (b.geometry.skeleton.cellMm[0] === 100) client.request(wide(400)); });
+  client.request(wide(100));
+  client.request(wide(200));
+  workers[0].ok();
+  expect(workers[0].posted.map(p => p.geometry)).toEqual([wide(100), wide(200)]);
+  workers[0].ok();
+  expect(workers[0].posted.map(p => p.geometry)).toEqual([wide(100), wide(200), wide(400)]);
+  clock.advance(1999);
+  expect(workers).toHaveLength(1);
+  workers[0].ok();
+  expect(built.map(b => b.geometry)).toEqual([wide(100), wide(200), wide(400)]);
+  clock.advance(5000);
+  expect(workers).toHaveLength(1);
+});
+
+test('a request made inside onFailed keeps one in flight and the newest wins', () => {
+  const { workers, clock, client, failed } = setup();
+  client.onFailed(() => client.request(wide(400)));
+  client.request(wide(100));
+  client.request(wide(200));
+  const w = workers[0];
+  w.reply({ id: w.posted[0].id, ok: false, error: { code: 'recipe-invalid', message: 'm' } });
+  expect(failed).toHaveLength(1);
+  expect(w.posted.map(p => p.geometry)).toEqual([wide(100), wide(200)]);
+  w.ok();
+  expect(w.posted.map(p => p.geometry)).toEqual([wide(100), wide(200), wide(400)]);
+  clock.advance(1999);
+  expect(workers).toHaveLength(1);
+});
+
+test('a throwing onBuilt does not strand the pending request', () => {
+  const { workers, client } = setup();
+  client.onBuilt(() => { throw new Error('boom'); });
+  client.request(wide(100));
+  client.request(wide(200));
+  expect(() => workers[0].ok()).toThrow('boom');
+  expect(workers[0].posted.map(p => p.geometry)).toEqual([wide(100), wide(200)]);
+});
+
+test('a worker error fails the build, respawns and drains pending', () => {
+  const { workers, clock, client, failed } = setup();
+  client.request(wide(100));
+  client.request(wide(200));
+  workers[0].onerror?.({ message: 'load failed' });
+  expect(workers[0].terminated).toBe(true);
+  expect(workers).toHaveLength(2);
+  expect(failed).toEqual([{ geometry: wide(100), code: 'worker-error', message: 'load failed' }]);
+  expect(workers[1].posted.map(p => p.geometry)).toEqual([wide(200)]);
+  clock.advance(1999);
+  expect(workers).toHaveLength(2);
 });
