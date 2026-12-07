@@ -58,6 +58,15 @@ describe('translatesNear', () => {
     const t = translatesNear([[0, 0], [10, 10]], [[0, 0], [10, 10]], d);
     expect(t).toEqual([[0, 0]]);
   });
+  test('non-finite or huge ranges throw GeometryError internal instead of looping (Task 8 fix)', () => {
+    const d = { A: [300, 0] as Vec2, B: [0, 300] as Vec2 };
+    const internal = (f: () => unknown) => { let err: unknown; try { f(); } catch (e) { err = e; } expect(err).toBeInstanceOf(GeometryError); expect((err as GeometryError).code).toBe('internal'); };
+    internal(() => translatesNear([[0, 0], [1, 1]], [[1e20, 1e20], [1e20, 1e20]], d)); // m ≈ 3e17: m++ is a no-op
+    internal(() => translatesNear([[0, 0], [1, 1]], [[0, 0], [1e12, 1]], d)); // billions of candidates
+    internal(() => translatesNear([[0, 0], [1, 1]], [[NaN, 0], [1, 1]], d));
+    internal(() => translatesNear([[-Infinity, 0], [1, 1]], [[0, 0], [1, 1]], d));
+    expect(translatesNear([[0, 0], [1, 1]], [[5, 5], [4, 4]], d)).toEqual([]); // empty target box: nothing, not an error
+  });
 });
 
 describe('domain', () => {

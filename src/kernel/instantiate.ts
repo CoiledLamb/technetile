@@ -38,6 +38,8 @@ const SIDE_CLEAR = 10; // × tolMm: features closer than this to an F side rejec
 const ERASE_REACH = 0.25; // × minCellMm: farthest an erasure may be from its stroke
 const BOX_PAD = 2; // × tolMm: slack on target boxes so touching bboxes are not missed
 const FULL_REL = 1e-12; // same full-circle test as curves.ts
+const MAX_TRANSLATE_INDEX = 1 << 20; // translatesNear: largest |m|, |n| (valid recipes stay within a few hundred)
+const MAX_TRANSLATES = 1 << 22; // translatesNear: most candidate (m, n) pairs in one call
 
 type Box = [Vec2, Vec2];
 type GSnap = Extract<SnapRef, { k: 'g' }>;
@@ -86,22 +88,32 @@ function subCurve(c: Curve, s: number, e: number): Curve {
 /**
  * All (m, n) whose translate curveBox + m·A + n·B overlaps targetBox (inclusive). The translation
  * must lie in the Minkowski box [target.lo − curve.hi, target.hi − curve.lo]; candidates come from
- * that box's corners in (A, B) coordinates and are then tested exactly.
+ * that box's corners in (A, B) coordinates and are then tested exactly. An empty target box gives
+ * no translates; non-finite boxes or a range beyond MAX_TRANSLATE_INDEX / MAX_TRANSLATES throw
+ * GeometryError('internal') (validated input never gets there) instead of looping.
  */
 export function translatesNear(curveBox: [Vec2, Vec2], targetBox: [Vec2, Vec2], d: { A: Vec2; B: Vec2 }): [number, number][] {
   const lo: Vec2 = [targetBox[0][0] - curveBox[1][0], targetBox[0][1] - curveBox[1][1]];
   const hi: Vec2 = [targetBox[1][0] - curveBox[0][0], targetBox[1][1] - curveBox[0][1]];
   const det = cross(d.A, d.B);
-  if (det === 0 || !Number.isFinite(det) || ![...lo, ...hi].every(Number.isFinite) || lo[0] > hi[0] || lo[1] > hi[1]) return [];
+  if (det === 0 || !Number.isFinite(det) || ![...lo, ...hi].every(Number.isFinite)) {
+    throw new GeometryError('internal', `translatesNear: non-finite boxes or degenerate period (${JSON.stringify([curveBox, targetBox])})`);
+  }
+  if (lo[0] > hi[0] || lo[1] > hi[1]) return [];
   let mLo = Infinity, mHi = -Infinity, nLo = Infinity, nHi = -Infinity;
   for (const v of [lo, hi, [lo[0], hi[1]], [hi[0], lo[1]]] as Vec2[]) {
     const m = cross(v, d.B) / det, n = cross(d.A, v) / det;
     mLo = Math.min(mLo, m); mHi = Math.max(mHi, m);
     nLo = Math.min(nLo, n); nHi = Math.max(nHi, n);
   }
+  const m0 = Math.floor(mLo), m1 = Math.ceil(mHi), n0 = Math.floor(nLo), n1 = Math.ceil(nHi);
+  // Far or huge ranges would loop for ever (m++ is a no-op past 2^53) or exhaust memory.
+  if (![m0, m1, n0, n1].every(x => Math.abs(x) <= MAX_TRANSLATE_INDEX) || (m1 - m0 + 1) * (n1 - n0 + 1) > MAX_TRANSLATES) {
+    throw new GeometryError('internal', `translatesNear: range m ${m0}..${m1}, n ${n0}..${n1} is too large`);
+  }
   const out: [number, number][] = [];
-  for (let m = Math.floor(mLo); m <= Math.ceil(mHi); m++) {
-    for (let n = Math.floor(nLo); n <= Math.ceil(nHi); n++) {
+  for (let m = m0; m <= m1; m++) {
+    for (let n = n0; n <= n1; n++) {
       const t = shiftOf(d, m, n);
       if (t[0] >= lo[0] && t[0] <= hi[0] && t[1] >= lo[1] && t[1] <= hi[1]) out.push([m, n]);
     }

@@ -100,6 +100,30 @@ describe('intersection snap candidates', () => {
     const onCut = out.filter(s => s.ref.k === 'x' && s.ref.b === 'cut');
     expect(onCut.some(s => s.p[1] > 1 && s.p[1] < 299)).toBe(true);
   });
+  test('the window must lie within the lattice range recipes accept (Task 8 fix)', () => {
+    const invalid = (w: [Vec2, Vec2], geom: Geometry = greyCube()) => { let err: unknown; try { intersectionSnapCandidates(geom, w); } catch (e) { err = e; } expect(err).toBeInstanceOf(GeometryError); expect((err as GeometryError).code).toBe('window-invalid'); };
+    invalid([[1e20, 1e20], [1e20, 1e20]]); // tiny but far away: used to hang in translatesNear
+    invalid([[0, 0], [64 * 300 + 1, 0]]);
+    invalid([[-64 * 300 - 1, 0], [0, 0]]);
+    invalid([[0, 0], [0, 1e9]]);
+    // Triangle s = 200: (0, 12000) mm is only 12 m away but lattice v ≈ 69; lattice coordinates count, not mm.
+    invalid([[0, 0], [0, 12000]], { ...greyCube(), skeleton: { lattice: 'triangle', cellMm: [200, 200], rotationDeg: 0, drop: [0, 1] } });
+    expect(() => intersectionSnapCandidates(greyCube(), [[-64 * 300, -64 * 300], [64 * 300, 64 * 300]])).not.toThrow();
+  });
+  test('refs from a window at the edge of the range are valid recipes and re-resolve to p (Task 8 fix)', () => {
+    const geom = withStrokes(greyCube(), [{ ...arc('gc', g(0,0,[0,1],[0,1]), g(0,0,[1,2],[1,2])), guide: true }]);
+    const out = intersectionSnapCandidates(geom, [[63 * 300 - 20, 63 * 300 - 20], [64 * 300, 64 * 300]]);
+    expect(out.length).toBeGreaterThan(0);
+    for (const s of out) {
+      if (s.ref.k !== 'x') throw new Error('x-snap expected');
+      expect(Math.max(Math.abs(s.ref.near[0]), Math.abs(s.ref.near[1]))).toBeLessThanOrEqual(64);
+      const probe = withStrokes(geom, [seg('probe', s.ref, g(60, 60, [1, 3], [1, 5]))]);
+      expect(() => buildArrangement(probe)).not.toThrow();
+      const r = resolveStrokes(probe).resolved.find(x => x.stroke === 'probe')!;
+      const a = r.curves[0].kind === 'seg' ? r.curves[0].a : [NaN, NaN];
+      expect(Math.hypot(a[0] - s.p[0], a[1] - s.p[1])).toBeLessThan(1e-9);
+    }
+  });
   test('the window is inclusive and only returns copies inside it', () => {
     const out = intersectionSnapCandidates(greyCube(), [[0, 0], [600, 300]]);
     // sk.h × sk.v meet at every lattice corner: (0,0), (300,0), (600,0), (0,300), (300,300), (600,300).
