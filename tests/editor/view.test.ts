@@ -48,13 +48,40 @@ describe('periodCopies', () => {
     const m = periodCopies(sqP, [10, 10], [3010, 3010]).length;
     expect(m).toBeLessThanOrEqual(144);
   });
-  test('sheared periods: every returned copy meets the box, none missed', () => {
-    const P = { O: [0, 0] as [number, number], A: [300, 0] as [number, number], B: [150, 260] as [number, number] };
-    const got = periodCopies(P, [-100, -100], [900, 700]);
-    const keys = new Set(got.map(c => c.join()));
-    expect(keys.size).toBe(got.length);
-    expect(keys.has('0,0')).toBe(true);
-    expect(keys.has('20,20')).toBe(false);
+  // Independent oracle: overlap of the open parallelogram and the open box by clipping the
+  // parallelogram polygon against the box (Sutherland-Hodgman) and testing for positive area.
+  const overlaps = (P: { O: [number, number]; A: [number, number]; B: [number, number] }, i: number, j: number, lo: [number, number], hi: [number, number]): boolean => {
+    const x = P.O[0] + i * P.A[0] + j * P.B[0], y = P.O[1] + i * P.A[1] + j * P.B[1];
+    let poly: [number, number][] = [[x, y], [x + P.A[0], y + P.A[1]], [x + P.A[0] + P.B[0], y + P.A[1] + P.B[1]], [x + P.B[0], y + P.B[1]]];
+    const clip = (keep: (p: [number, number]) => number): void => {
+      const out: [number, number][] = [];
+      poly.forEach((p, n) => {
+        const q = poly[(n + 1) % poly.length];
+        const dp = keep(p), dq = keep(q);
+        if (dp >= 0) out.push(p);
+        if ((dp >= 0) !== (dq >= 0)) { const t = dp / (dp - dq); out.push([p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])]); }
+      });
+      poly = out;
+    };
+    clip(p => p[0] - lo[0]); clip(p => hi[0] - p[0]); clip(p => p[1] - lo[1]); clip(p => hi[1] - p[1]);
+    let area = 0;
+    poly.forEach((p, n) => { const q = poly[(n + 1) % poly.length]; area += p[0] * q[1] - q[0] * p[1]; });
+    return Math.abs(area) / 2 > 1e-6;
+  };
+  test.each([
+    ['hex/tri', { O: [12, -7], A: [300, 0], B: [150, 259.8076211353316] }],
+    ['strongly sheared', { O: [-40, 25], A: [300, 40], B: [290, 120] }],
+    ['rotated', { O: [0, 0], A: [212.13, 212.13], B: [-212.13, 212.13] }],
+  ] as const)('%s: exactly the copies that overlap the box, none missed', (_n, PP) => {
+    const P = { O: [...PP.O] as [number, number], A: [...PP.A] as [number, number], B: [...PP.B] as [number, number] };
+    for (const [lo, hi] of [[[-100, -100], [900, 700]], [[250, 30], [330, 90]], [[-1500, 200], [1500, 260]]] as [[number, number], [number, number]][]) {
+      const got = periodCopies(P, lo, hi);
+      const keys = new Set(got.map(c => c.join()));
+      expect(keys.size).toBe(got.length);
+      const want = new Set<string>();
+      for (let i = -40; i <= 40; i++) for (let j = -40; j <= 40; j++) if (overlaps(P, i, j, lo, hi)) want.add(`${i},${j}`);
+      expect([...keys].sort()).toEqual([...want].sort());
+    }
   });
   test('the cap holds and the nearest copies win', () => {
     const got = periodCopies(sqP, [-1e6, -1e6], [1e6, 1e6], 50);

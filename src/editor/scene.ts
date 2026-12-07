@@ -26,7 +26,7 @@ export function sceneOf(arr: Arrangement): Scene {
   const edges = torus.edges.map(e => ({
     torusEdge: e.id,
     role: classified.edgeRoles[e.id] ?? 'joint',
-    curves: e.pieces.map(p => planar.edges[p.edge].curve).filter((_, k) => !planar.edges[e.pieces[k].edge].virtual),
+    curves: e.pieces.filter(p => !planar.edges[p.edge].virtual).map(p => planar.edges[p.edge].curve),
   }));
   const { O, A, B } = period;
   const outline: Vec2[] = [O, [O[0] + A[0], O[1] + A[1]], [O[0] + A[0] + B[0], O[1] + A[1] + B[1]], [O[0] + B[0], O[1] + B[1]]];

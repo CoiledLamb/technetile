@@ -25,6 +25,7 @@ interface Paths {
   arr: Arrangement; // the cache key: arrangement.hash is a shape hash (scale- and position-blind), so it can't key geometry
   period: Arrangement['period'];
   faces: { id: number; cls: number; path: Path2D; sliver: boolean }[];
+  hasGroove: boolean;
   joint: Path2D; inlay: Path2D; groove: Path2D; guides: Path2D; slivers: Path2D; outline: Path2D;
 }
 
@@ -56,7 +57,7 @@ function buildPaths(arr: Arrangement, scene: Scene): Paths {
   outline.moveTo(o[0][0], o[0][1]);
   for (let k = 1; k < o.length; k++) outline.lineTo(o[k][0], o[k][1]);
   outline.closePath();
-  return { arr, period: arr.period, faces, joint, inlay, groove, guides, slivers, outline };
+  return { arr, period: arr.period, hasGroove: scene.edges.some(e => e.role === 'groove'), faces, joint, inlay, groove, guides, slivers, outline };
 }
 
 function readColors(): Colors {
@@ -76,6 +77,12 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
   let sized = false; // the first real size has arrived: fitting before it would fit a 1 px view
   let raf = 0;
   let dpr = 1;
+  let layer: HTMLCanvasElement | null = null;
+  function layerCtx(): CanvasRenderingContext2D {
+    layer ??= document.createElement('canvas');
+    if (layer.width !== canvas.width || layer.height !== canvas.height) { layer.width = canvas.width; layer.height = canvas.height; }
+    return layer.getContext('2d')!;
+  }
 
   canvas.style.touchAction = 'none';
 
@@ -107,12 +114,12 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
     const lo = toMm(view, 0, view.h), hi = toMm(view, view.w, 0);
     const copies = periodCopies(p.period, lo, hi);
     const { A, B } = p.period;
-    const place = (i: number, j: number): void => {
+    // Device y of mm y is dpr·h/2 + (cy - y)·k, so the path's y enters as -k·y.
+    const place = (t: CanvasRenderingContext2D, i: number, j: number): void => {
       const dx = i * A[0] + j * B[0], dy = i * A[1] + j * B[1];
-      c.setTransform(k, 0, 0, -k, dpr * view.w / 2 + (dx - view.cx) * k, dpr * view.h / 2 + (view.cy - dy) * -k * -1);
+      t.setTransform(k, 0, 0, -k, dpr * view.w / 2 + (dx - view.cx) * k, dpr * view.h / 2 + (view.cy - dy) * k);
     };
-    // Screen y of mm y is h/2 - (y - cy)·s: device = dpr·h/2 + (cy - y)·k, and the path's y enters as -k·y.
-    const each = (fn: () => void): void => { for (const [i, j] of copies) { place(i, j); fn(); } };
+    const each = (fn: () => void): void => { for (const [i, j] of copies) { place(c, i, j); fn(); } };
     const px = (n: number): number => n / s; // CSS px → mm under the transform (dpr is in the transform)
     c.lineJoin = 'round';
     c.lineCap = 'butt';
@@ -131,11 +138,24 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
     each(() => c.stroke(p.joint));
     c.lineWidth = px(WIDTH.inlay);
     each(() => c.stroke(p.inlay));
-    c.lineWidth = px(WIDTH.grooveOuter);
-    each(() => c.stroke(p.groove));
-    c.strokeStyle = colors.bg;
-    c.lineWidth = px(WIDTH.grooveInner);
-    each(() => c.stroke(p.groove));
+    if (p.hasGroove) {
+      // Double line: a wide ink stroke with its core cut out of a transparent layer, so whatever fill
+      // lies under the groove shows through.
+      const l = layerCtx();
+      l.setTransform(1, 0, 0, 1, 0, 0);
+      l.clearRect(0, 0, layer!.width, layer!.height);
+      l.lineJoin = 'round';
+      l.lineCap = 'butt';
+      l.globalCompositeOperation = 'source-over';
+      l.strokeStyle = colors.fg;
+      l.lineWidth = px(WIDTH.grooveOuter);
+      for (const [i, j] of copies) { place(l, i, j); l.stroke(p.groove); }
+      l.globalCompositeOperation = 'destination-out';
+      l.lineWidth = px(WIDTH.grooveInner);
+      for (const [i, j] of copies) { place(l, i, j); l.stroke(p.groove); }
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.drawImage(layer!, 0, 0);
+    }
 
     c.strokeStyle = colors.guide;
     c.lineWidth = px(WIDTH.ink);
@@ -146,7 +166,8 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
     each(() => c.stroke(p.slivers));
     c.setLineDash([]);
     c.lineWidth = px(WIDTH.hair);
-    each(() => c.stroke(p.outline));
+    place(c, 0, 0);
+    c.stroke(p.outline); // the base repeat unit only, once
     if (state.hoverFace !== undefined) {
       const f = p.faces.find(q => q.id === state.hoverFace);
       if (f) { c.lineWidth = px(WIDTH.hover); each(() => c.stroke(f.path)); }
