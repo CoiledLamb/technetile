@@ -30,7 +30,7 @@ test('erase whole vertical joint', () => expect(total(instantiate({ ...greyCube(
 test('erasing a closed periodic diagonal leaves no stub (RF5)', () => { const geom = { ...withStrokes(greyCube(), [line('d', g(0,0,[1,4],[1,4]), g(0,0,[5,4],[5,4]))]), erasures:[{ stroke:'d', near:[0.5,0.5] as Vec2 }] }; expect(total(instantiate(geom).pieces)).toBeCloseTo(600, 6); });
 test('full circle inside F has no seam (RF5)', () => { const r = instantiate(withStrokes(greyCube(), [arc('c', g(0,0,[5,6],[5,6]), g(0,0,[5,6],[29,30]))])); expect(r.pieces.filter(p => p.stroke === 'c')).toEqual([expect.objectContaining({ closedLoop: true })]); });
 test('erasure far from stroke → notice', () => expect(instantiate({ ...greyCube(), erasures:[{ stroke:'sk.v.0.0', near:[0.5,0.5] }] }).notices[0]).toMatch(/^erasure 0: no edge near/));
-test('guides never become pieces', () => { const r = instantiate(withStrokes(greyCube(), [{ ...line('d', g(0,0,[0,1],[0,1]), g(0,0,[1,1],[1,1])), guide:true }])); expect(total(r.pieces)).toBeCloseTo(600, 6); expect(r.guides.length).toBeGreaterThan(0); });
+test('guides never become pieces', () => { const r = instantiate(withStrokes(greyCube(), [{ ...line('d', g(0,0,[0,1],[0,1]), g(0,0,[1,1],[1,1])), guide:true }])); expect(total(r.pieces)).toBeCloseTo(600, 6); expect(r.pieces.some(p => p.stroke === 'd')).toBe(false); expect(r.resolved.find(x => x.stroke === 'd')).toMatchObject({ guide: true, curves: [expect.objectContaining({ kind: 'seg' })] }); });
 
 // ---------------------------------------------------------------------------------------------
 // Extra pins for later tasks

@@ -592,15 +592,18 @@ function clipStroke(F: Frame, R: Resolved): { curve: Curve; closedLoop: boolean 
   return out;
 }
 
-export function instantiate(g: Geometry): { domain: Domain; resolved: Resolved[]; pieces: Piece[]; guides: Piece[]; notices: string[] } {
+/**
+ * Resolve, erase and clip: the pieces of every non-guide stroke inside F. Guides are not clipped
+ * (nothing consumes clipped guides; the arrangement exposes them unclipped, from `resolved`).
+ */
+export function instantiate(g: Geometry): { domain: Domain; resolved: Resolved[]; pieces: Piece[]; notices: string[] } {
   const { resolved, notices } = resolveStrokes(g);
   const domain = makeDomain(g, resolved);
   const F = frame(domain);
   const pieces: Piece[] = [];
-  const guides: Piece[] = [];
   for (const R of resolved) {
-    const sink = R.guide ? guides : pieces;
-    for (const p of clipStroke(F, R)) sink.push({ curve: p.curve, stroke: R.stroke, strokeIndex: R.strokeIndex, closedLoop: p.closedLoop });
+    if (R.guide) continue;
+    for (const p of clipStroke(F, R)) pieces.push({ curve: p.curve, stroke: R.stroke, strokeIndex: R.strokeIndex, closedLoop: p.closedLoop });
   }
-  return { domain, resolved, pieces, guides, notices };
+  return { domain, resolved, pieces, notices };
 }
