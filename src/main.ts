@@ -67,6 +67,8 @@ async function start(): Promise<void> {
     recipe: () => history.present(),
     built: () => latestBuilt,
     commit,
+    begin: () => history.begin(),
+    end: () => history.end(),
     undo: () => { if (history.undo()) changed(); },
     redo: () => { if (history.redo()) changed(); },
     onTool: label => { toolLabel = label; showStatus(); },

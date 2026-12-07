@@ -11,19 +11,26 @@ import { isViewOnly } from './layout';
 
 /** Snap markers: points in mm; `nearest` indexes the one to fill (-1: none). */
 export interface SnapMarkers { pts: Vec2[]; nearest: number }
-export interface DrawState { selectedClass?: number; hoverFace?: number; snaps?: SnapMarkers }
+/** The hovered edge to highlight: its curves and the point (mm, base copy) where the × goes. */
+export interface EdgeHover { curves: Curve[]; mid: Vec2 }
+export interface DrawState { selectedClass?: number; hoverFace?: number; snaps?: SnapMarkers; edgeHover?: EdgeHover | null }
 export interface SnapSource { near(cursor: Vec2, radiusMm: number): Snap[]; tolMm(): number }
 /** Pointer events for the tools. `hover` fires once per frame with the cursor and the nearest snap (null: none in reach; cursor null: pointer gone). */
 export interface CanvasHandlers {
   hover?(cursor: Vec2 | null, nearest: Snap | null): void;
   click?(at: Snap): void;  // primary click on a snap within reach; clicks on no snap are dropped
   cancel?(): void;         // right-click without drag
+  down?(cursor: Vec2, shift: boolean): boolean; // primary press: true starts a scrub (drag, up) and no click follows
+  drag?(cursor: Vec2): void;                    // scrub: each pointer position, and points between them
+  up?(): void;                                  // scrub ended (release or cancel)
 }
 
 const SNAP_RADIUS_PX = 40;
 const SNAP_NEAREST_PX = 16;
 const SNAP_MARKER_PX = 6;
 const CLICK_SLOP_PX = 4;
+const SCRUB_STEP_PX = 3;
+const X_HALF_PX = 4;
 
 export interface CanvasHandle {
   setArrangement(a: Arrangement): void;   // draws at once; fits on the first one only
@@ -32,6 +39,7 @@ export interface CanvasHandle {
   setSnapSource(f: SnapSource | null): void; // null: no markers (also clears them); pointermove asks it, once per frame
   setHandlers(h: CanvasHandlers): void;
   setPreview(curves: Curve[]): void;         // rubber band in mm, hairline accent; repaints on the next frame
+  setEdgeHover(h: EdgeHover | null): void;  // highlighted edge with an × at its midpoint, in every copy; repaints on the next frame
   fit(): void;
   view(): View;
   redrawMs(): number;                     // one full redraw now, its performance.now() delta
@@ -48,7 +56,7 @@ interface Paths {
   joint: Path2D; inlay: Path2D; groove: Path2D; guides: Path2D; slivers: Path2D; outline: Path2D;
 }
 
-const WIDTH = { ink: 1, grooveOuter: 4, grooveInner: 2, inlay: 3, hair: 1, hover: 2 };
+const WIDTH = { ink: 1, grooveOuter: 4, grooveInner: 2, inlay: 3, hair: 1, hover: 2, edge: 3, cross: 1.5 };
 const DASH_GUIDE = [4, 4];
 const DASH_SLIVER = [6, 4];
 
@@ -198,6 +206,24 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
       const f = p.faces.find(q => q.id === state.hoverFace);
       if (f) { c.lineWidth = px(WIDTH.hover); each(() => c.stroke(f.path)); }
     }
+    if (state.edgeHover && !isViewOnly()) {
+      const eh = state.edgeHover;
+      const hp = new Path2D();
+      for (const cv of eh.curves) addCurve(hp, cv);
+      c.strokeStyle = colors.accent;
+      c.lineWidth = px(WIDTH.edge);
+      each(() => c.stroke(hp));
+      // The ×: two short lines in CSS px, constant size at every zoom.
+      c.setTransform(dpr, 0, 0, dpr, 0, 0);
+      c.lineWidth = WIDTH.cross;
+      c.beginPath();
+      for (const [i, j] of copies) {
+        const [x, y] = toPx(view, [eh.mid[0] + i * A[0] + j * B[0], eh.mid[1] + i * A[1] + j * B[1]]);
+        c.moveTo(x - X_HALF_PX, y - X_HALF_PX); c.lineTo(x + X_HALF_PX, y + X_HALF_PX);
+        c.moveTo(x - X_HALF_PX, y + X_HALF_PX); c.lineTo(x + X_HALF_PX, y - X_HALF_PX);
+      }
+      c.stroke();
+    }
     if (preview.length && !isViewOnly()) {
       const pp = new Path2D();
       for (const cv of preview) addCurve(pp, cv);
@@ -256,7 +282,18 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
   let pan: { id: number; x: number; y: number; x0: number; y0: number; button: number } | null = null;
   let press: { id: number; x: number; y: number } | null = null; // primary press that may become a click
   canvas.addEventListener('contextmenu', e => e.preventDefault());
+  let scrub: { id: number; x: number; y: number } | null = null; // primary drag a handler took (erase scrub)
   canvas.addEventListener('pointerdown', e => {
+    if (e.button === 0 && !isViewOnly() && handlers.down) {
+      const r = canvas.getBoundingClientRect();
+      const x = e.clientX - r.left, y = e.clientY - r.top;
+      if (handlers.down(toMm(view, x, y), e.shiftKey)) {
+        e.preventDefault();
+        scrub = { id: e.pointerId, x, y };
+        canvas.setPointerCapture(e.pointerId);
+        return;
+      }
+    }
     if (e.button === 0 && !isViewOnly()) { press = { id: e.pointerId, x: e.clientX, y: e.clientY }; return; }
     if (!(e.button === 1 || e.button === 2 || (e.button === 0 && isViewOnly()))) return;
     e.preventDefault();
@@ -265,6 +302,19 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
     canvas.setPointerCapture(e.pointerId);
   });
   canvas.addEventListener('pointermove', e => {
+    if (scrub) {
+      if (scrub.id !== e.pointerId) return;
+      const r = canvas.getBoundingClientRect();
+      for (const ev of e.getCoalescedEvents?.() ?? [e]) {
+        // Every point along the way, so a fast drag still crosses each thin edge.
+        const x = ev.clientX - r.left, y = ev.clientY - r.top;
+        const n = Math.max(1, Math.ceil(Math.hypot(x - scrub.x, y - scrub.y) / SCRUB_STEP_PX));
+        const x0 = scrub.x, y0 = scrub.y;
+        for (let k = 1; k <= n; k++) handlers.drag?.(toMm(view, x0 + (x - x0) * k / n, y0 + (y - y0) * k / n));
+        scrub.x = x; scrub.y = y;
+      }
+      return;
+    }
     if (!pan) {
       if (snapSource && !isViewOnly()) {
         const r = canvas.getBoundingClientRect();
@@ -279,6 +329,7 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
     schedule();
   });
   const endPan = (e: PointerEvent): void => {
+    if (scrub && scrub.id === e.pointerId) { scrub = null; handlers.up?.(); return; }
     if (press && press.id === e.pointerId) {
       const p = press;
       press = null;
@@ -316,14 +367,20 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
 
   return {
     setArrangement(a) {
-      if (!paths || paths.arr !== a) paths = buildPaths(a, sceneOf(a));
+      if (!paths || paths.arr !== a) { paths = buildPaths(a, sceneOf(a)); state = { ...state, edgeHover: null }; } // it pointed into the old one
       if (!fitted) doFit();
       draw();
+      if (hover && !hoverRaf) hoverRaf = requestAnimationFrame(updateSnaps); // what is under the pointer changed
     },
-    setDrawState(s) { state = { ...s, snaps: s.snaps ?? state.snaps }; schedule(); },
+    setDrawState(s) { state = { ...s, snaps: s.snaps ?? state.snaps, edgeHover: s.edgeHover ?? state.edgeHover }; schedule(); },
     setSnapSource(f) { snapSource = f; clearSnaps(); },
     setHandlers(h) { handlers = h; },
     setPreview(curves) { preview = curves; schedule(); },
+    setEdgeHover(h) {
+      if (!h && !state.edgeHover) return;
+      state = { ...state, edgeHover: h };
+      schedule();
+    },
     invalidate: schedule,
     fit() { doFit(); schedule(); },
     view: () => view,
