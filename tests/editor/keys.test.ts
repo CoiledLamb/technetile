@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { commandOf, type KeyLike } from '../../src/editor/keys';
+import { commandOf, blockedBySpace, type KeyLike } from '../../src/editor/keys';
 
 const k = (key: string, o: Partial<KeyLike> = {}): KeyLike =>
   ({ key, code: '', ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, repeat: false, isComposing: false, ...o });
@@ -71,5 +71,25 @@ describe('etiquette', () => {
   test('Latin key wins over code (AZERTY)', () => {
     expect(commandOf(k('q', { code: 'KeyA' }), false)).toBeNull();
     expect(commandOf(k('a', { code: 'KeyQ' }), false)).toEqual({ kind: 'tool', tool: 'arc' });
+  });
+});
+
+describe('code fallback only for non-Latin letters', () => {
+  test('symbols on other layouts do not borrow code', () => {
+    expect(commandOf(k(',', { code: 'KeyM' }), false)).toBeNull();
+    expect(commandOf(k(';', { code: 'KeyZ', ctrlKey: true }), false)).toBeNull();
+  });
+  test('Cyrillic still maps', () => {
+    expect(commandOf(k('ы', { code: 'KeyS' }), false)).toEqual({ kind: 'tool', tool: 'segment' });
+  });
+});
+
+describe('held Space', () => {
+  test('blocks erase and tool, not undo, redo or cancel', () => {
+    expect(blockedBySpace({ kind: 'erase', whole: false })).toBe(true);
+    expect(blockedBySpace({ kind: 'tool', tool: 'arc' })).toBe(true);
+    expect(blockedBySpace({ kind: 'undo' })).toBe(false);
+    expect(blockedBySpace({ kind: 'redo' })).toBe(false);
+    expect(blockedBySpace({ kind: 'cancel' })).toBe(false);
   });
 });

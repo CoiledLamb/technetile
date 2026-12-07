@@ -41,6 +41,7 @@ export interface CanvasHandle {
   setPreview(curves: Curve[]): void;         // rubber band in mm, hairline accent; repaints on the next frame
   setEdgeHover(h: EdgeHover | null): void;  // highlighted edge with an × at its midpoint, in every copy; repaints on the next frame
   fit(): void;
+  spaceHeld(): boolean;
   setSpace(held: boolean): void;            // Space held: primary drag pans; cursor grab
   readonly canvas: HTMLCanvasElement;
   view(): View;
@@ -317,6 +318,7 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
   });
   canvas.addEventListener('pointermove', e => {
     if (scrub) {
+      if (space) return;
       if (scrub.id !== e.pointerId) return;
       const r = canvas.getBoundingClientRect();
       for (const ev of e.getCoalescedEvents?.() ?? [e]) {
@@ -347,7 +349,7 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
     if (press && press.id === e.pointerId) {
       const p = press;
       press = null;
-      if (e.type === 'pointerup' && e.button === 0 && Math.hypot(e.clientX - p.x, e.clientY - p.y) < CLICK_SLOP_PX) {
+      if (e.type === 'pointerup' && e.button === 0 && !space && Math.hypot(e.clientX - p.x, e.clientY - p.y) < CLICK_SLOP_PX) {
         const r = canvas.getBoundingClientRect();
         const at = snapsAt(e.clientX - r.left, e.clientY - r.top);
         if (at?.nearest) handlers.click?.(at.nearest);
@@ -401,10 +403,15 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
     setSpace(held) {
       if (space === held) return;
       space = held;
+      if (held) { // a gesture already under way must not commit or erase
+        press = null;
+        if (scrub) { canvas.releasePointerCapture(scrub.id); scrub = null; handlers.up?.(); }
+      }
       if (!held && pan && pan.button === 0 && !isViewOnly()) pan = null; // releasing Space ends the pan
       setCursor();
     },
     canvas,
+    spaceHeld: () => space,
     view: () => view,
     redrawMs() { const t = performance.now(); draw(); return performance.now() - t; },
     dispose() { ro.disconnect(); if (raf) cancelAnimationFrame(raf); if (hoverRaf) cancelAnimationFrame(hoverRaf); },

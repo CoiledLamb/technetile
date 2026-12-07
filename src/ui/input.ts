@@ -13,7 +13,7 @@ import type { Vec2 } from '../kernel/index';
 import type { CanvasHandle, SnapSource } from './canvas';
 import { isViewOnly } from './layout';
 import { isMac } from './platform';
-import { commandOf, needsFocus } from '../editor/keys';
+import { blockedBySpace, commandOf, needsFocus } from '../editor/keys';
 
 export interface InputDeps {
   view: CanvasHandle;
@@ -130,6 +130,7 @@ export function createInput(d: InputDeps): Input {
     }
     const cmd = commandOf(e, isMac);
     if (!cmd || (needsFocus(cmd) && !focused)) return;
+    if (d.view.spaceHeld() && blockedBySpace(cmd)) { if (cmd.kind === 'erase') e.preventDefault(); return; }
     if (cmd.kind === 'fit') { e.preventDefault(); d.view.fit(); return; } // also view-only
     if (isViewOnly()) return;
     switch (cmd.kind) {

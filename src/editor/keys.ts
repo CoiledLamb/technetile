@@ -12,12 +12,16 @@ const TOOLS: Record<string, Tool> = { s: 'segment', l: 'line', c: 'circle', a: '
 /** The printed letter (lower case), or from `code` when the layout's key is not a Latin letter. */
 function letterOf(e: KeyLike): string {
   if (/^[a-zA-Z]$/.test(e.key)) return e.key.toLowerCase();
+  if (!/^\p{L}$/u.test(e.key)) return ''; // symbols never borrow `code`
   const m = /^Key([A-Z])$/.exec(e.code);
   return m ? m[1].toLowerCase() : '';
 }
 
 /** Whether a command is a single-character shortcut: those fire only while the canvas has focus. */
 export const needsFocus = (c: Command): boolean => c.kind !== 'undo' && c.kind !== 'redo' && c.kind !== 'cancel';
+
+/** While Space is held (pan), tools and erasing are off; undo, redo and cancel stay. */
+export const blockedBySpace = (c: Command): boolean => c.kind === 'erase' || c.kind === 'tool';
 
 export function commandOf(e: KeyLike, isMac: boolean): Command | null {
   if (e.isComposing || e.altKey) return null;
