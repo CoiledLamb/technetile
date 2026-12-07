@@ -386,8 +386,10 @@ function shrink(r0: Recipe, n: number, m: number): Recipe {
   };
   // A kept stroke that the shrink itself makes a translate of an earlier kept one (an offset that is
   // a period of the new repeat but not of the old) is the same curve now: it goes (a grown copy
-  // spanning back into cell 0), and its refs, erasures and roles go to the earlier one. A stroke
-  // drawn again in the very same place (offset an old period, e.g. 0) is the user's and stays.
+  // spanning back into cell 0), and its refs, erasures and roles go to the earlier one. Only a
+  // stroke with the same seq counts (grown copies share their original's; a user stroke is always
+  // newer, and with one seq no erasure lies between them). A stroke drawn again in the very same
+  // place (offset an old period, e.g. 0) is the user's and stays.
   const dupOf = new Map<string, string>();
   const kepts: Stroke[] = [];
   for (const s of g.strokes) {
@@ -395,7 +397,7 @@ function shrink(r0: Recipe, n: number, m: number): Recipe {
     const S = o.byId.get(s.id);
     const twin = S && kepts.find(t => {
       const T = o.byId.get(t.id);
-      const v = T && (t.guide === true) === (s.guide === true) ? shiftBetween(o, S, T) : null;
+      const v = T && (t.guide === true) === (s.guide === true) && (t.seq ?? 0) === (s.seq ?? 0) ? shiftBetween(o, S, T) : null;
       return v !== null && mod(v[0], n) === 0 && mod(v[1], m) === 0 && !(mod(v[0], N) === 0 && mod(v[1], M) === 0);
     });
     if (twin) { alive.set(s.id, false); dupOf.set(s.id, twin.id); } else kepts.push(s);

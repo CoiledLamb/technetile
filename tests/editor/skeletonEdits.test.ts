@@ -380,8 +380,12 @@ describe('repeat retry', () => {
 
 const gr = (i: number, j: number, u: Rat, v: Rat): SnapRef => ({ k: 'g', i, j, u, v });
 
-/** Every real edge (sampled) with its lattice x strictly inside cell column 0 is in both arrangements, with the same role. */
-function expectSameCell0(aG: Geometry, bG: Geometry): void {
+/**
+ * Every real edge (sampled) with its lattice x strictly inside cell column 0 is in both arrangements,
+ * with the same role. `lossOnly`: only that a's column-0 edges are all in b (a kept stroke that spans
+ * into removed cells brings its removed part back into the kept cells, so b may have more).
+ */
+function expectSameCell0(aG: Geometry, bG: Geometry, lossOnly = false): void {
   const a = buildArrangement(aG), b = buildArrangement(bG);
   const d = TOL * cellMm(aG);
   const inCell0 = (g: Geometry, p: Vec2): boolean => {
@@ -389,7 +393,7 @@ function expectSameCell0(aG: Geometry, bG: Geometry): void {
     const x = q[0] - g.repeat[0] * Math.floor(q[0] / g.repeat[0]);
     return x > 1e-6 && x < 1 - 1e-6;
   };
-  for (const [from, to, g] of [[a, b, aG], [b, a, bG]] as const) {
+  for (const [from, to, g] of (lossOnly ? [[a, b, aG]] : [[a, b, aG], [b, a, bG]]) as [Arrangement, Arrangement, Geometry][]) {
     for (const s of edgeSamples(from)) {
       if (!inCell0(g, s.p)) continue;
       const e = edgeAt(to, s.p, d);
@@ -425,6 +429,20 @@ describe('fix round 1', () => {
     expectSameCell0(edited.geometry, small.geometry);
     // and a plain grow → shrink round trip still drops the copies' own erasures
     expect(buildArrangement(ok(setRepeat(r, 1, 1)).geometry)).toEqual(buildArrangement(starter('octagon-dot.json').geometry));
+  });
+
+  test('shrink keeps a deliberate stroke that is a translate on the new period only (newer seq)', () => {
+    // fix round 2, the re-reviewer's P1: b = a shifted by (1,0), drawn after a's erasure, redraws
+    // part of cell 0 over the erased span; 1×1 makes it a translate of a, but it is the user's
+    const a = { id: 'a', kind: 'seg' as const, p: gr(0, 0, [1, 2], [1, 2]), q: gr(1, 0, [4, 5], [1, 2]), seq: 1 };
+    const b = { id: 'b', kind: 'seg' as const, p: gr(1, 0, [1, 2], [1, 2]), q: gr(2, 0, [4, 5], [1, 2]), seq: 3 };
+    const r: Recipe = { ...GREY_CUBE, geometry: { ...GREY_CUBE.geometry, repeat: [2, 1], strokes: [a, b], erasures: [{ stroke: 'a', near: [0.65, 0.5], seq: 2 }] } };
+    expect(buildArrangement(r.geometry).notices).toEqual([]);
+    const small = ok(setRepeat(r, 1, 1));
+    expect(small.geometry.strokes.map(s => s.id)).toEqual(['a', 'b']);
+    // nothing drawn in cell 0 is lost (b's removed-cell part, [1.5, 2], wraps onto [0.5, 1] and
+    // covers the rest of a's erased span: a spanning stroke is kept whole)
+    expectSameCell0(r.geometry, small.geometry, true);
   });
 
   test('growth of a seg longer than the period keeps its erasure (and role) in every cell', () => {
