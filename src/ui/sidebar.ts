@@ -4,12 +4,13 @@
 // control change). An error shows under its control and changes nothing.
 
 import type { Built } from '../editor/kernelClient';
-import { parseRecipe, type Recipe } from '../editor/recipe';
+import type { Recipe } from '../editor/recipe';
 import {
   aspectOnList, nearestAspectH, requestRepeat, retryRepeat, setSkeleton, setSnapDensity,
   type PendingRepeat,
 } from '../editor/skeletonEdits';
-import type { Geometry, LatticeType, Rat, Skeleton } from '../kernel/index';
+import type { LatticeType, Rat, Skeleton } from '../kernel/index';
+import { loadLibrary, menuSections } from './library';
 
 export interface SidebarDeps {
   host: HTMLElement;
@@ -22,12 +23,6 @@ export interface SidebarDeps {
 export interface Sidebar {
   sync(r: Recipe): void;           // the present changed (edit, undo, redo)
   setBuilt(b: Built): void;        // a build landed
-}
-
-/** The starters menu's source: the kernel fixtures for now (Task 14 swaps in the library here). */
-export function starterList(): { name: string; geometry: Geometry }[] {
-  const files = import.meta.glob<{ name: string; geometry: Geometry }>('../../starters/geometry/*.json', { eager: true, import: 'default' });
-  return Object.keys(files).sort().map(k => ({ name: files[k].name, geometry: files[k].geometry }));
 }
 
 const LATTICES: [LatticeType, string][] = [['square', '□'], ['triangle', '△'], ['hexagon', '⬡']];
@@ -127,18 +122,25 @@ export function createSidebar(d: SidebarDeps): Sidebar {
 
   const snap = group(SNAPS, v => d.commit(setSnapDensity(d.recipe(), v)));
 
-  const starters = starterList();
+  // The library (starters/library): "plain" first, then one optgroup per group. Each starter is a
+  // whole recipe, its own snap density included; loading it is one commit.
+  const starters = loadLibrary();
   const start = mk('select', 'sd-sel sd-start');
   start.append(mk('option', '', '–'));
-  starters.forEach((s, k) => { const o = mk('option', '', s.name); o.value = String(k); start.append(o); });
+  for (const sec of menuSections(starters)) {
+    const opts = sec.items.map(({ at, name }) => { const o = mk('option', '', name); o.value = String(at); return o; });
+    if (sec.label === null) { start.append(...opts); continue; }
+    const g = mk('optgroup', '');
+    g.label = sec.label;
+    g.append(...opts);
+    start.append(g);
+  }
   start.addEventListener('change', () => {
-    const s = starters[Number(start.value)];
+    const s = start.value === '' ? undefined : starters[Number(start.value)];
     start.value = '';
     if (!s) return;
-    const out = parseRecipe({ version: 1, geometry: s.geometry, snapDensity: d.recipe().snapDensity });
-    if ('error' in out) { show(latErr, out.error); return; }
     clearErrors();
-    d.commitStarter(out.recipe);
+    d.commitStarter(s.recipe);
     d.focusCanvas();
   });
   start.value = '';

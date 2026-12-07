@@ -19,3 +19,18 @@ export function loadLibrary(): Starter[] {
   for (const e of errors) console.warn(`starters: ${e}`);
   return [{ name: 'plain', group: 'plain', recipe: GREY_CUBE }, ...entries.map((e: LibraryEntry) => ({ name: e.name, group: e.group, recipe: e.recipe }))];
 }
+
+/**
+ * The menu's sections in list order: "plain" alone (no label), then one labelled section per
+ * group, in the order the groups first appear. `at` is the starter's index in the list.
+ */
+export function menuSections(list: Starter[]): { label: string | null; items: { at: number; name: string }[] }[] {
+  const out: { label: string | null; items: { at: number; name: string }[] }[] = [];
+  list.forEach((s, at) => {
+    const label = s.group === 'plain' ? null : s.group;
+    let sec = out.find(x => x.label === label);
+    if (!sec) { sec = { label, items: [] }; out.push(sec); }
+    sec.items.push({ at, name: s.name });
+  });
+  return out;
+}
