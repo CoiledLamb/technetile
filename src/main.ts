@@ -3,9 +3,9 @@ import './ui/style.css';
 import { createKernelClient, type Built, type WorkerLike } from './editor/kernelClient';
 import { createHistory, type History } from './editor/history';
 import type { Recipe } from './editor/recipe';
-import { buildLayout, isViewOnly } from './ui/layout';
+import { buildLayout } from './ui/layout';
 import { createCanvas } from './ui/canvas';
-import { snapsNear } from './editor/snaps';
+import { createInput } from './ui/input';
 import { createPersistence, loadInitial } from './ui/persistence';
 
 const host = document.getElementById('app');
@@ -29,10 +29,11 @@ export const kernel = createKernelClient(spawn, {
   clearTimeout: h => window.clearTimeout(h as number),
 });
 
-// Status line: startup notices stay; the kernel's own line comes and goes with the builds.
+// Status line: tool letter, startup notices (they stay), and the kernel's own line (it comes and goes with the builds).
 let startupNotices: string[] = [];
 let kernelNotice = '';
-const showStatus = (): void => { layout.status.textContent = [...startupNotices, kernelNotice].filter(Boolean).join('  '); };
+let toolLabel = ''; // the tool's key letter, plus G while guide mode is on
+const showStatus = (): void => { layout.status.textContent = [toolLabel, ...startupNotices, kernelNotice].filter(Boolean).join('  '); };
 
 const view2d = createCanvas(layout.canvas);
 /** Every finished build repaints the 2D view; a failed build leaves the last drawing alone. */
@@ -60,27 +61,15 @@ async function start(): Promise<void> {
 
   kernel.request(history.present().geometry);
 
-  // Snap markers follow the cursor from the latest build: no worker round trip, none while view-only.
-  view2d.setSnapSource((cursor, radiusMm) => {
-    const b = latestBuilt;
-    if (!b) return [];
-    const r: Recipe = { version: 1, geometry: b.geometry, snapDensity: history.present().snapDensity };
-    return snapsNear(r, b, cursor, radiusMm);
-  });
-
-  window.addEventListener('keydown', e => {
-    if (e.altKey) return;
-    const t = e.target as HTMLElement | null;
-    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
-    const k = e.key.toLowerCase();
-    if (k === 'f' && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); view2d.fit(); return; } // also view-only
-    if (!(e.ctrlKey || e.metaKey) || isViewOnly()) return;
-    let moved: Recipe | null;
-    if (k === 'z' && !e.shiftKey) moved = history.undo();
-    else if ((k === 'z' && e.shiftKey) || k === 'y') moved = history.redo();
-    else return;
-    e.preventDefault();
-    if (moved) changed();
+  // Tools, snap markers and the single keydown listener.
+  createInput({
+    view: view2d,
+    recipe: () => history.present(),
+    built: () => latestBuilt,
+    commit,
+    undo: () => { if (history.undo()) changed(); },
+    redo: () => { if (history.redo()) changed(); },
+    onTool: label => { toolLabel = label; showStatus(); },
   });
   window.addEventListener('pagehide', () => persistence.flush());
 

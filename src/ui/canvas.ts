@@ -12,17 +12,26 @@ import { isViewOnly } from './layout';
 /** Snap markers: points in mm; `nearest` indexes the one to fill (-1: none). */
 export interface SnapMarkers { pts: Vec2[]; nearest: number }
 export interface DrawState { selectedClass?: number; hoverFace?: number; snaps?: SnapMarkers }
-export type SnapSource = (cursor: Vec2, radiusMm: number) => Snap[];
+export interface SnapSource { near(cursor: Vec2, radiusMm: number): Snap[]; tolMm(): number }
+/** Pointer events for the tools. `hover` fires once per frame with the cursor and the nearest snap (null: none in reach; cursor null: pointer gone). */
+export interface CanvasHandlers {
+  hover?(cursor: Vec2 | null, nearest: Snap | null): void;
+  click?(at: Snap): void;  // primary click on a snap within reach; clicks on no snap are dropped
+  cancel?(): void;         // right-click without drag
+}
 
 const SNAP_RADIUS_PX = 40;
 const SNAP_NEAREST_PX = 16;
 const SNAP_MARKER_PX = 6;
+const CLICK_SLOP_PX = 4;
 
 export interface CanvasHandle {
   setArrangement(a: Arrangement): void;   // draws at once; fits on the first one only
   setDrawState(s: DrawState): void;       // selection / hover; repaints on the next frame
   invalidate(): void;                     // repaint on the next frame
   setSnapSource(f: SnapSource | null): void; // null: no markers (also clears them); pointermove asks it, once per frame
+  setHandlers(h: CanvasHandlers): void;
+  setPreview(curves: Curve[]): void;         // rubber band in mm, hairline accent; repaints on the next frame
   fit(): void;
   view(): View;
   redrawMs(): number;                     // one full redraw now, its performance.now() delta
@@ -86,6 +95,8 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
   let sized = false; // the first real size has arrived: fitting before it would fit a 1 px view
   let raf = 0;
   let snapSource: SnapSource | null = null;
+  let handlers: CanvasHandlers = {};
+  let preview: Curve[] = [];
   let hover: { x: number; y: number } | null = null; // latest pointer, CSS px in the canvas
   let hoverRaf = 0;
   let dpr = 1;
@@ -184,6 +195,14 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
       const f = p.faces.find(q => q.id === state.hoverFace);
       if (f) { c.lineWidth = px(WIDTH.hover); each(() => c.stroke(f.path)); }
     }
+    if (preview.length && !isViewOnly()) {
+      const pp = new Path2D();
+      for (const cv of preview) addCurve(pp, cv);
+      place(c, 0, 0);
+      c.strokeStyle = colors.accent;
+      c.lineWidth = px(WIDTH.hair);
+      c.stroke(pp);
+    }
     if (state.snaps && snapSource && !isViewOnly()) {
       // Markers in CSS px, constant size at every zoom: hairline ink squares, the nearest filled with the accent.
       c.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -207,27 +226,38 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
 
   function clearSnaps(): void {
     hover = null;
+    handlers.hover?.(null, null);
     if (hoverRaf) { cancelAnimationFrame(hoverRaf); hoverRaf = 0; }
     if (state.snaps) { state = { ...state, snaps: undefined }; schedule(); }
   }
+  /** The snaps around a pointer position and the nearest one, if within reach. */
+  function snapsAt(x: number, y: number): { cursor: Vec2; snaps: Snap[]; nearest: Snap | null } | null {
+    if (!snapSource || isViewOnly()) return null;
+    const cursor = toMm(view, x, y);
+    const snaps = snapSource.near(cursor, SNAP_RADIUS_PX / view.pxPerMm);
+    const n = nearestSnap(snaps, cursor, snapSource.tolMm());
+    const ok = n !== null && Math.hypot(n.p[0] - cursor[0], n.p[1] - cursor[1]) * view.pxPerMm <= SNAP_NEAREST_PX;
+    return { cursor, snaps, nearest: ok ? n : null };
+  }
   function updateSnaps(): void {
     hoverRaf = 0;
-    if (!hover || !snapSource || isViewOnly()) return;
-    const cursor = toMm(view, hover.x, hover.y);
-    const snaps = snapSource(cursor, SNAP_RADIUS_PX / view.pxPerMm);
-    const n = nearestSnap(snaps, cursor);
-    const ok = n !== null && Math.hypot(n.p[0] - cursor[0], n.p[1] - cursor[1]) * view.pxPerMm <= SNAP_NEAREST_PX;
-    state = { ...state, snaps: { pts: snaps.map(q => q.p), nearest: ok ? snaps.indexOf(n) : -1 } };
+    if (!hover) return;
+    const at = snapsAt(hover.x, hover.y);
+    if (!at) return;
+    state = { ...state, snaps: { pts: at.snaps.map(q => q.p), nearest: at.nearest ? at.snaps.indexOf(at.nearest) : -1 } };
+    handlers.hover?.(at.cursor, at.nearest);
     draw();
   }
 
   // Pan: middle or right drag; a primary or touch drag too while view-only.
-  let pan: { id: number; x: number; y: number } | null = null;
+  let pan: { id: number; x: number; y: number; x0: number; y0: number; button: number } | null = null;
+  let press: { id: number; x: number; y: number } | null = null; // primary press that may become a click
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   canvas.addEventListener('pointerdown', e => {
+    if (e.button === 0 && !isViewOnly()) { press = { id: e.pointerId, x: e.clientX, y: e.clientY }; return; }
     if (!(e.button === 1 || e.button === 2 || (e.button === 0 && isViewOnly()))) return;
     e.preventDefault();
-    pan = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    pan = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, button: e.button };
     clearSnaps();
     canvas.setPointerCapture(e.pointerId);
   });
@@ -245,7 +275,22 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
     pan.x = e.clientX; pan.y = e.clientY;
     schedule();
   });
-  const endPan = (e: PointerEvent): void => { if (pan && pan.id === e.pointerId) pan = null; };
+  const endPan = (e: PointerEvent): void => {
+    if (press && press.id === e.pointerId) {
+      const p = press;
+      press = null;
+      if (e.type === 'pointerup' && e.button === 0 && Math.hypot(e.clientX - p.x, e.clientY - p.y) < CLICK_SLOP_PX) {
+        const r = canvas.getBoundingClientRect();
+        const at = snapsAt(e.clientX - r.left, e.clientY - r.top);
+        if (at?.nearest) handlers.click?.(at.nearest);
+      }
+    }
+    if (pan && pan.id === e.pointerId) {
+      const p = pan;
+      pan = null;
+      if (e.type === 'pointerup' && p.button === 2 && !isViewOnly() && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) < CLICK_SLOP_PX) handlers.cancel?.();
+    }
+  };
   canvas.addEventListener('pointerup', endPan);
   canvas.addEventListener('pointercancel', endPan);
   canvas.addEventListener('pointerleave', clearSnaps);
@@ -274,6 +319,8 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
     },
     setDrawState(s) { state = { ...s, snaps: s.snaps ?? state.snaps }; schedule(); },
     setSnapSource(f) { snapSource = f; clearSnaps(); },
+    setHandlers(h) { handlers = h; },
+    setPreview(curves) { preview = curves; schedule(); },
     invalidate: schedule,
     fit() { doFit(); schedule(); },
     view: () => view,
