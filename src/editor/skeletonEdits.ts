@@ -11,12 +11,15 @@
 //   new unit, so a non-multiple growth (2 → 3) fills the extra cell from the first old cell.
 // - Erasures and roles are rewritten, not copied: each one's computed span (erasureSpans / spanOf
 //   on the recipe as it stood) gives a fresh `near` at the span's middle, never a span boundary,
-//   on the stroke copy (or that cell's own skeleton line `sk.<f>.<i>.<j>`) that carries it.
+//   on every stroke copy (or that cell's own skeleton line `sk.<f>.<i>.<j>`) through that point.
 // - Shrinking keeps the cells with index below the new counts. A user stroke goes when every ref
 //   point lies in a removed cell; a kept stroke that spans into removed cells stays and is
-//   re-normalised. Refs to a removed skeleton line go to its translate in the kept cells, refs to
-//   a removed user stroke go to an earlier kept stroke it is a period translate of; a stroke left
-//   with a ref to nothing goes too (repeatedly). Erasures and roles on removed strokes go.
+//   re-normalised, unless the smaller period makes it a translate of an earlier kept stroke (a
+//   grown copy reaching back into cell 0): then it goes and its erasures and roles in the kept
+//   cells move to that stroke. A stroke redrawn in the very same place always stays. Refs to a
+//   removed skeleton line go to its translate in the kept cells, refs to a removed user stroke go
+//   to an earlier kept stroke it is a period translate of; a stroke left with a ref to nothing
+//   goes too (repeatedly). Other erasures and roles on removed strokes go.
 // - Mixed: shrink first, then grow.
 
 import { bbox, closestParam, translate, type Curve } from '../kernel/curves';
@@ -293,18 +296,29 @@ function grow(r0: Recipe, n: number, m: number, dead: Set<number>): Recipe {
   }
 
   // Erasures and roles: per copy, one fresh ref at the middle of the span the original removed or
-  // covered. One that found no span (a notice) stays as it was, uncopied.
+  // covered, on every stroke copy through that point. A stroke that overlaps its own old translate
+  // there (a seg longer than the period) had that part removed by the same erasure; now the
+  // translate is another copy, so it gets the erasure too (same seq: one batch). One that found
+  // no span (a notice) stays as it was, uncopied.
+  const through = SAME_REL * o.minCell;
   const rewrite = <T>(span: Curve | null, stroke: string, make: (at: { stroke: string; near: Vec2 }) => T, keep: T): T[] => {
     if (!span) return [keep];
-    const mid = toLattice(g.skeleton, curveMid(span)); // on the stroke itself (its period copy 0)
+    const midMm = curveMid(span);
+    const mid = toLattice(g.skeleton, midMm); // on the stroke itself (its period copy 0)
     const q: Off = [Math.floor(mid[0] / N + EPS) * N, Math.floor(mid[1] / M + EPS) * M];
     const near0: Vec2 = [mid[0] - q[0], mid[1] - q[1]];
+    const ts = translatesOf(o, stroke, midMm).filter(x => x.d <= through).map(x => x.t);
+    if (!ts.some(t => t[0] === 0 && t[1] === 0)) ts.unshift([0, 0]);
     const out: T[] = [];
     for (const d of D) {
       const near = add(near0, d);
       if (!inNew(near)) continue;
-      const id = rename(stroke, [d[0] - q[0], d[1] - q[1]], false);
-      if (id !== null) out.push(make({ stroke: id, near: clean(near) }));
+      const ids = new Set<string>();
+      for (const t of ts) {
+        const id = rename(stroke, [d[0] - q[0] + t[0], d[1] - q[1] + t[1]], false);
+        if (id !== null) ids.add(id);
+      }
+      for (const id of ids) out.push(make({ stroke: id, near: clean(near) }));
     }
     return out;
   };
@@ -320,23 +334,30 @@ function grow(r0: Recipe, n: number, m: number, dead: Set<number>): Recipe {
 // ---------------------------------------------------------------------------------------------
 // Shrinking
 
-/** True when old stroke b's curves are a's shifted by a period vector of the repeat (n, m). */
-function translateOf(o: Old, a: Resolved, b: Resolved, n: number, m: number): boolean {
-  if (a.curves.length !== b.curves.length || a.curves.length === 0 || a.closed !== b.closed) return false;
+/** The whole-cell offset (lattice units) that shifts old stroke a's curves onto b's, or null when none does. */
+function shiftBetween(o: Old, a: Resolved, b: Resolved): Off | null {
+  if (a.curves.length !== b.curves.length || a.curves.length === 0 || a.closed !== b.closed) return null;
   const tol = SAME_REL * o.minCell;
   const anchor = (c: Curve): Vec2 => (c.kind === 'seg' ? c.a : c.c);
   const p = anchor(a.curves[0]), q = anchor(b.curves[0]);
   const lv = toLattice(o.g.skeleton, [q[0] - p[0], q[1] - p[1]]);
   const x = Math.round(lv[0]), y = Math.round(lv[1]);
-  if (Math.abs(lv[0] - x) > 1e-6 || Math.abs(lv[1] - y) > 1e-6 || mod(x, n) !== 0 || mod(y, m) !== 0) return false;
+  if (Math.abs(lv[0] - x) > 1e-6 || Math.abs(lv[1] - y) > 1e-6) return null;
   const v = fromLattice(o.g.skeleton, [x, y]);
   const close = (s: Vec2, t: Vec2): boolean => Math.hypot(s[0] - t[0], s[1] - t[1]) <= tol;
-  return a.curves.every((c, k) => {
+  const same = a.curves.every((c, k) => {
     const t = translate(c, v), d = b.curves[k];
     if (t.kind === 'seg' && d.kind === 'seg') return close(t.a, d.a) && close(t.b, d.b);
     if (t.kind === 'arc' && d.kind === 'arc') return close(t.c, d.c) && Math.abs(t.r - d.r) <= tol && Math.abs(t.t0 - d.t0) <= 1e-9 && Math.abs(t.t1 - d.t1) <= 1e-9;
     return false;
   });
+  return same ? [x, y] : null;
+}
+
+/** b's curves are a's shifted by a period vector of the repeat (n, m) (offset 0 included). */
+function translateOf(o: Old, a: Resolved, b: Resolved, n: number, m: number): boolean {
+  const v = shiftBetween(o, a, b);
+  return v !== null && mod(v[0], n) === 0 && mod(v[1], m) === 0;
 }
 
 function shrink(r0: Recipe, n: number, m: number): Recipe {
@@ -363,14 +384,21 @@ function shrink(r0: Recipe, n: number, m: number): Recipe {
     }
     return null;
   };
-  // A kept stroke that is a period translate (new period) of an earlier kept one is the same curve
-  // now: it goes, and refs to it go to the earlier one (a grown copy spanning back into cell 0).
+  // A kept stroke that the shrink itself makes a translate of an earlier kept one (an offset that is
+  // a period of the new repeat but not of the old) is the same curve now: it goes (a grown copy
+  // spanning back into cell 0), and its refs, erasures and roles go to the earlier one. A stroke
+  // drawn again in the very same place (offset an old period, e.g. 0) is the user's and stays.
+  const dupOf = new Map<string, string>();
   const kepts: Stroke[] = [];
   for (const s of g.strokes) {
     if (!alive.get(s.id)) continue;
     const S = o.byId.get(s.id);
-    if (S && kepts.some(t => (t.guide === true) === (s.guide === true) && o.byId.has(t.id) && translateOf(o, S, o.byId.get(t.id)!, n, m))) alive.set(s.id, false);
-    else kepts.push(s);
+    const twin = S && kepts.find(t => {
+      const T = o.byId.get(t.id);
+      const v = T && (t.guide === true) === (s.guide === true) ? shiftBetween(o, S, T) : null;
+      return v !== null && mod(v[0], n) === 0 && mod(v[1], m) === 0 && !(mod(v[0], N) === 0 && mod(v[1], M) === 0);
+    });
+    if (twin) { alive.set(s.id, false); dupOf.set(s.id, twin.id); } else kepts.push(s);
   }
   // A stroke whose x-snap names a removed stroke with no kept translate goes too, until none does.
   for (let changed = true; changed;) {
@@ -393,20 +421,34 @@ function shrink(r0: Recipe, n: number, m: number): Recipe {
     strokes.push(out);
   });
 
-  const keepRef = (stroke: string): boolean => {
-    const sk = skel(stroke);
-    if (sk) return sk.at[0] < n && sk.at[1] < m;
-    return !order.has(stroke) || alive.get(stroke) === true;
-  };
   // A kept erasure or role moves to the middle of its span, following its stroke's re-normalisation.
-  const nearFor = (span: Curve | null, at: EdgeRef): Vec2 => {
-    const v = shiftOf.get(at.stroke) ?? [0, 0];
-    return clean(add(span ? toLattice(g.skeleton, curveMid(span)) : at.near, v));
+  // One on a dropped duplicate goes to the stroke it duplicates when that middle lies in a kept cell
+  // (else it is removed cells' content). One on any other removed stroke goes.
+  const reduce = (p: Vec2): Vec2 => clean([p[0] - Math.floor(p[0] / n + EPS) * n, p[1] - Math.floor(p[1] / m + EPS) * m]);
+  const refFor = (span: Curve | null, at: EdgeRef): EdgeRef | null => {
+    const mid = span ? toLattice(g.skeleton, curveMid(span)) : at.near;
+    const sk = skel(at.stroke);
+    if (sk) return sk.at[0] < n && sk.at[1] < m ? { ...at, near: clean(mid) } : null;
+    if (!order.has(at.stroke)) return at;
+    if (alive.get(at.stroke)) return { ...at, near: clean(add(mid, shiftOf.get(at.stroke) ?? [0, 0])) };
+    const twin = dupOf.get(at.stroke);
+    return twin !== undefined && kept(mid) ? { ...at, stroke: twin, near: reduce(mid) } : null;
+  };
+  // The same ref twice in one edit (a retargeted one meeting its twin's own copy) is one ref.
+  const sameAt = (a: EdgeRef, b: EdgeRef): boolean => {
+    if (a.stroke !== b.stroke || a.seq !== b.seq) return false;
+    const p = reduce(a.near), q = reduce(b.near);
+    return Math.abs(p[0] - q[0]) <= 1e-9 && Math.abs(p[1] - q[1]) <= 1e-9;
   };
   const eSpans = erasureSpans(g);
-  const erasures = g.erasures.flatMap((e, k) => (keepRef(e.stroke) ? [{ ...e, near: nearFor(eSpans[k], e) }] : []));
+  const erasures: EdgeRef[] = [];
+  g.erasures.forEach((e, k) => { const at = refFor(eSpans[k], e); if (at && !erasures.some(x => sameAt(x, at))) erasures.push(at); });
   const rSpans = roleSpans(g);
-  const roles = g.roles.flatMap((x, k) => (keepRef(x.at.stroke) ? [{ ...x, at: { ...x.at, near: nearFor(rSpans[k], x.at) } }] : []));
+  const roles: { at: EdgeRef; role: EdgeRole }[] = [];
+  g.roles.forEach((x, k) => {
+    const at = refFor(rSpans[k], x.at);
+    if (at && !roles.some(y => y.role === x.role && sameAt(y.at, at))) roles.push({ ...x, at });
+  });
   return { ...small, geometry: { ...small.geometry, strokes, erasures, roles } };
 }
 

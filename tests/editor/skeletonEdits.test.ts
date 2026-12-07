@@ -374,3 +374,69 @@ describe('repeat retry', () => {
     expect(requestRepeat(r, 9, 1, null)).toEqual({ result: { error: 'repeat-range' }, pending: null });
   });
 });
+
+// ---------------------------------------------------------------------------------------------
+// Fix round 1
+
+const gr = (i: number, j: number, u: Rat, v: Rat): SnapRef => ({ k: 'g', i, j, u, v });
+
+/** Every real edge (sampled) with its lattice x strictly inside cell column 0 is in both arrangements, with the same role. */
+function expectSameCell0(aG: Geometry, bG: Geometry): void {
+  const a = buildArrangement(aG), b = buildArrangement(bG);
+  const d = TOL * cellMm(aG);
+  const inCell0 = (g: Geometry, p: Vec2): boolean => {
+    const q = toLattice(g.skeleton, p);
+    const x = q[0] - g.repeat[0] * Math.floor(q[0] / g.repeat[0]);
+    return x > 1e-6 && x < 1 - 1e-6;
+  };
+  for (const [from, to, g] of [[a, b, aG], [b, a, bG]] as const) {
+    for (const s of edgeSamples(from)) {
+      if (!inCell0(g, s.p)) continue;
+      const e = edgeAt(to, s.p, d);
+      expect(e, `cell-0 edge at ${toLattice(g.skeleton, s.p)} missing`).not.toBeNull();
+      expect(e!.role).toBe(edgeAt(from, s.p, d)!.role);
+    }
+  }
+}
+
+describe('fix round 1', () => {
+  test('shrink keeps a stroke redrawn in the same place over an erased span', () => {
+    const line = (id: string, seq: number) => ({ id, kind: 'seg' as const, p: gr(0, 0, [0, 1], [1, 2]), q: gr(2, 0, [0, 1], [1, 2]), seq });
+    const r: Recipe = { ...GREY_CUBE, geometry: { ...GREY_CUBE.geometry, repeat: [2, 1], strokes: [line('a', 1), line('b', 3)], erasures: [{ stroke: 'a', near: [0.5, 0.5], seq: 2 }] } };
+    expect(buildArrangement(r.geometry).notices).toEqual([]);
+    const small = ok(setRepeat(r, 1, 1));
+    expect(small.geometry.strokes.map(s => s.id)).toEqual(['a', 'b']);
+    expectSameCells(small.geometry, r.geometry);
+    expectSameCell0(r.geometry, small.geometry);
+  });
+
+  test('shrink retargets the erasures of a dropped translate to the stroke it duplicates', () => {
+    // 2×1 octagon-dot; erase the cell-0 side of the dot at corner (1,0), drawn by the copy dot.nw+1.0
+    const r = grow(starter('octagon-dot.json'), 2, 1);
+    const arr = buildArrangement(r.geometry);
+    const h = (1 - Math.SQRT1_2) / 2;
+    const hit = hitEdge(arr, r, fromLattice(r.geometry.skeleton, [1 - h, h]), 5) as EdgeHit;
+    expect(hit.strokes).toContain('dot.nw+1.0');
+    const edited = eraseEdge(r, hit);
+    const small = ok(setRepeat(edited, 1, 1));
+    expect(small.geometry.strokes.some(s => s.id === 'dot.nw+1.0')).toBe(false);
+    expect(small.geometry.erasures.filter(e => e.stroke === 'dot.nw')).not.toHaveLength(0);
+    expect(buildArrangement(small.geometry).notices).toEqual([]);
+    expectSameCell0(edited.geometry, small.geometry);
+    // and a plain grow → shrink round trip still drops the copies' own erasures
+    expect(buildArrangement(ok(setRepeat(r, 1, 1)).geometry)).toEqual(buildArrangement(starter('octagon-dot.json').geometry));
+  });
+
+  test('growth of a seg longer than the period keeps its erasure (and role) in every cell', () => {
+    const s = { id: 'u1', kind: 'seg' as const, p: gr(0, 0, [0, 1], [1, 2]), q: gr(1, 0, [1, 2], [1, 2]), seq: 1 };
+    const r: Recipe = { ...GREY_CUBE, geometry: { ...GREY_CUBE.geometry, strokes: [s], erasures: [{ stroke: 'u1', near: [0.25, 0.5], seq: 2 }], roles: [{ at: { stroke: 'u1', near: [0.75, 0.5], seq: 3 }, role: 'groove' }] } };
+    const a0 = buildArrangement(r.geometry);
+    expect(a0.notices).toEqual([]);
+    for (const [n, m] of [[2, 1], [1, 2], [2, 2], [4, 1]]) {
+      const next = grow(r, n, m);
+      expect(buildArrangement(next.geometry).notices, `${n}×${m}`).toEqual([]);
+      expectSameCells(r.geometry, next.geometry);
+      expect(buildArrangement(ok(setRepeat(next, 1, 1)).geometry)).toEqual(a0);
+    }
+  });
+});
