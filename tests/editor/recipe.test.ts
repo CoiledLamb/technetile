@@ -37,6 +37,16 @@ describe('parseRecipe', () => {
     expect(r.recipe.geometry.erasures.every(e => typeof e.seq === 'number')).toBe(true);
     expect(r.recipe.geometry.strokes.every(s => typeof s.seq === 'number')).toBe(true);
   });
+  test('a link whose normalised seq would pass MAX_SAFE_INTEGER is refused', () => {
+    const geometry = (top: number): Geometry => ({
+      ...GREY_CUBE.geometry,
+      strokes: [{ id: 'a', kind: 'seg', p: { k: 'g', i: 0, j: 0, u: [0, 1], v: [1, 2] }, q: { k: 'g', i: 0, j: 0, u: [1, 2], v: [1, 2] }, seq: top }],
+      erasures: [{ stroke: 'sk.h.0.0', near: [0.25, 0] }, { stroke: 'sk.h.0.0', near: [0.75, 0] }],
+    });
+    expect(parseRecipe(wrap(geometry(Number.MAX_SAFE_INTEGER - 1)))).toEqual({ error: 'bad geometry: recipe-invalid' });
+    const ok = parseRecipe(wrap(geometry(Number.MAX_SAFE_INTEGER - 2)));
+    expect('recipe' in ok && ok.recipe.geometry.erasures.map(e => e.seq)).toEqual([Number.MAX_SAFE_INTEGER - 1, Number.MAX_SAFE_INTEGER]);
+  });
   test('migrations table is empty for v1', () => expect(Object.keys(MIGRATIONS)).toEqual([]));
 });
 

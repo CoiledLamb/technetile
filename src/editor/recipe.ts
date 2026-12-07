@@ -39,12 +39,16 @@ export function parseRecipe(json: unknown): { recipe: Recipe } | { error: string
     if (!isObject(cur.geometry)) return { error: 'bad shape' };
     const sd = cur.snapDensity ?? 2;
     if (sd !== 2 && sd !== 3 && sd !== 4) return { error: 'bad snapDensity' };
-    const geometry = JSON.parse(JSON.stringify(cur.geometry)) as Geometry;
-    try { validateGeometry(geometry); } catch (e) {
+    let geometry = JSON.parse(JSON.stringify(cur.geometry)) as Geometry;
+    try {
+      validateGeometry(geometry);
+      geometry = normalizeSeq(geometry);
+      validateGeometry(geometry); // stamps given to unstamped edits can pass MAX_SAFE_INTEGER
+    } catch (e) {
       const code = typeof (e as { code?: unknown })?.code === 'string' ? (e as { code: string }).code : '';
       return { error: code ? `bad geometry: ${code}` : 'bad geometry' };
     }
-    return { recipe: { version: 1, geometry: normalizeSeq(geometry), snapDensity: sd } };
+    return { recipe: { version: 1, geometry, snapDensity: sd } };
   } catch {
     return { error: 'bad shape' };
   }

@@ -10,7 +10,7 @@
 //   nearest `fromLattice(near)` within ¼ minCellMm, between neighbouring cuts) in the recipe as it
 //   stood at the role's seq s: strokes with seq < s and erasures with seq ≤ s (no seq: +∞ on roles
 //   and erasures, 0 on strokes; so an unstamped role sees every stroke and erasure, and an erasure
-//   sharing the role's seq, which only normalisation of two unstamped ones produces, came first).
+//   sharing the role's seq came first).
 //   Old resolutions are cached per distinct old recipe. Every current torus edge carrying the
 //   stroke with a planar piece whose midpoint lies within POS_TOL × tolMm of the span (any period
 //   copy) takes the role, so a later stroke that cuts the edge leaves every part with it, and a

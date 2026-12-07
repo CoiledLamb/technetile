@@ -67,7 +67,7 @@ describe('normalizeSeq', () => {
     expect(b.notices).toEqual(a.notices);
   });
 
-  test('strokes default to 0, erasures and roles to 1 + the largest seq', () => {
+  test('strokes default to 0, erasures to 1 + the largest seq and up, roles after them', () => {
     const geom: Geometry = {
       ...withStrokes(greyCube(), [
         { id: 'a', kind: 'seg', p: g(0, 0, [0, 1], [1, 2]), q: g(0, 0, [1, 2], [1, 2]), seq: 4 },
@@ -79,7 +79,7 @@ describe('normalizeSeq', () => {
     const n = normalizeSeq(geom);
     expect(n.strokes.map(s => s.seq)).toEqual([4, 0]);
     expect(n.erasures.map(e => e.seq)).toEqual([5, 2]);
-    expect(n.roles.map(r => r.at.seq)).toEqual([5]);
+    expect(n.roles.map(r => r.at.seq)).toEqual([6]);
     expect(normalizeSeq(greyCube()).erasures).toEqual([]);
     expect(normalizeSeq({ ...greyCube(), erasures: [{ stroke: 'sk.v.0.0', near: [0, 0.5] }] }).erasures[0].seq).toBe(1);
   });
@@ -92,9 +92,23 @@ describe('normalizeSeq', () => {
     };
     const n = normalizeSeq(geom);
     expect(n.erasures.map(e => e.seq)).toEqual([9, 12]);
-    expect(n.roles.map(r => r.at.seq)).toEqual([11, 12]);
+    expect(n.roles.map(r => r.at.seq)).toEqual([11, 13]);
     expect(normalizeSeq(n)).toEqual(n);
     expect(buildArrangement(n).hash).toBe(buildArrangement(geom).hash);
+  });
+  test('each unstamped erasure gets its own seq, in recipe order; unstamped roles come after them all', () => {
+    const geom: Geometry = {
+      ...withStrokes(greyCube(), [{ id: 'a', kind: 'seg', p: g(0, 0, [0, 1], [1, 2]), q: g(0, 0, [1, 2], [1, 2]), seq: 3 }]),
+      erasures: [
+        { stroke: 'sk.h.0.0', near: [0.25, 0] }, { stroke: 'sk.h.0.0', near: [0.75, 0], seq: 4 },
+        { stroke: 'sk.v.0.0', near: [0, 0.25] }, { stroke: 'sk.v.0.0', near: [0, 0.75] },
+      ],
+      roles: [{ at: { stroke: 'a', near: [0.25, 0.5] }, role: 'groove' }, { at: { stroke: 'a', near: [0.25, 0.5], seq: 2 }, role: 'inlay' }],
+    };
+    const n = normalizeSeq(geom);
+    expect(n.erasures.map(e => e.seq)).toEqual([5, 4, 6, 7]);
+    expect(n.roles.map(r => r.at.seq)).toEqual([8, 2]);
+    expect(normalizeSeq(n)).toEqual(n);
   });
 });
 

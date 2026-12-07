@@ -87,21 +87,26 @@ export function buildArrangement(g: Geometry): Arrangement {
 }
 
 /**
- * A copy of g with every `seq` explicit (spec §12.4): strokes without one get 0; erasures and roles
- * without one get 1 + the largest seq in the recipe (strokes, erasures and roles), i.e. after every
- * stroke, which is what a missing seq means on them, and after every stamped edit. So the built
- * arrangement never changes, and normalizing twice changes nothing.
+ * A copy of g with every `seq` explicit (spec §12.4): strokes without one get 0. Erasures without
+ * one get their own seq each, in recipe order, from 1 + the largest seq in the recipe (strokes,
+ * erasures and roles) up: after every stroke and every stamped edit, which is what a missing seq
+ * means on them, and never sharing a seq, since erasures sharing one are one edit (instantiate.ts)
+ * while unstamped ones apply one after another. Roles without one get the seq after all of those,
+ * so they still see every erasure (face refs without one come after everything too: faceRefs.ts).
+ * So the built arrangement never changes, and normalizing twice changes nothing. The new seqs can
+ * pass Number.MAX_SAFE_INTEGER only for a recipe already stamped near it: validate the result.
  * g must have the shape of a Geometry (validateGeometry); it is not modified.
  */
 export function normalizeSeq(g: Geometry): Geometry {
   const strokes = g.strokes.map(s => ({ ...s, seq: s.seq ?? 0 }));
   const stamped = [...strokes.map(s => s.seq), ...g.erasures.map(e => e.seq ?? 0), ...g.roles.map(r => r.at.seq ?? 0)];
-  const after = 1 + stamped.reduce((m, s) => Math.max(m, s), 0);
+  let next = 1 + stamped.reduce((m, s) => Math.max(m, s), 0);
+  const erasures = g.erasures.map(e => ({ ...e, seq: e.seq ?? next++ }));
   return {
     ...g,
     strokes,
-    erasures: g.erasures.map(e => ({ ...e, seq: e.seq ?? after })),
-    roles: g.roles.map(r => ({ ...r, at: { ...r.at, seq: r.at.seq ?? after } })),
+    erasures,
+    roles: g.roles.map(r => ({ ...r, at: { ...r.at, seq: r.at.seq ?? next } })),
   };
 }
 
