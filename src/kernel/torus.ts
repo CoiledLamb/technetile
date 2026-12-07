@@ -66,6 +66,7 @@ const SMOOTH_CROSS = 1e-7; // |cross| of unit tangents below which two direction
 const SMOOTH_CURV = 1e-7; // × 1/minCellMm: curvatures closer than this match
 const ISOTROPIC = 1e-9; // relative anisotropy of the second moments below which the axis is 0
 const MAX_COPIES = 8; // most copies on each side of the middle when unwrapping a single-wrap face
+const COARSE_STEPS = 64; // the inradius certificate's coarse polylabel runs at precision U / COARSE_STEPS
 const FULL_REL = 1e-12; // same full-circle test as curves.ts
 /** Offset of the partner part across a glued side, relative to the part touching that side. */
 const PARTNER: Record<Side, IVec> = { L: [-1, 0], R: [1, 0], D: [0, -1], U: [0, 1] };
@@ -494,12 +495,27 @@ export function glue(domain: Domain, P: Planar): Torus {
     }
     return rings;
   };
-  const widthOf = (rings: Vec2[][]): number => {
+  const widthOf = (rings: Vec2[][], normals: Vec2[]): number => {
     if (rings.length === 0) return 0;
     let best = 0, bestA = -Infinity;
     rings.forEach((r, i) => { const a = shoelace(r); if (a > bestA) { bestA = a; best = i; } });
     const poly = [rings[best], ...rings.filter((_, i) => i !== best)];
-    return nz(2 * Math.max(0, polylabel(poly, flatMm).distance));
+    return nz(2 * Math.max(0, inradius(poly, normals, flatMm)));
+  };
+  /** Unit normals of the face's straight real edges (deduplicated up to sign), plus `extra`. */
+  const straightNormals = (ps: { planarFace: number }[], extra: Vec2[]): Vec2[] => {
+    const out: Vec2[] = [...extra];
+    for (const p of ps) {
+      for (const h of halvesOf[p.planarFace]) {
+        const c = curveOf(h);
+        if (isVirtual(h) || c.kind !== 'seg') continue;
+        const d = [c.b[0] - c.a[0], c.b[1] - c.a[1]], L = Math.hypot(d[0], d[1]);
+        if (!(L > 0)) continue;
+        const n: Vec2 = [-d[1] / L, d[0] / L];
+        if (!out.some(q => Math.abs(cross(q, n)) < SMOOTH_CROSS)) out.push(n);
+      }
+    }
+    return out;
   };
 
   // 7. Faces.
@@ -533,7 +549,7 @@ export function glue(domain: Domain, P: Planar): Torus {
     if (w.length === 2) minWidthMm = Math.min(lenA, lenB);
     else {
       const base = ps.map(p => ({ pf: p.planarFace, o: [p.offset[0], p.offset[1]] as IVec }));
-      if (w.length === 0) minWidthMm = widthOf(ringsOf(base));
+      if (w.length === 0) minWidthMm = widthOf(ringsOf(base), straightNormals(ps, []));
       else {
         // Enough copies along the wrap that the caps sit beyond the widest disc of the middle copy.
         const W = mmOf(domain, w[0]), lw = Math.hypot(W[0], W[1]);
@@ -542,7 +558,7 @@ export function glue(domain: Domain, P: Planar): Torus {
         const M = Math.min(MAX_COPIES, Math.max(1, Math.ceil((hi - lo) / lw)));
         const inst: { pf: number; o: IVec }[] = [];
         for (let k = -M; k <= M; k++) for (const b of base) inst.push({ pf: b.pf, o: [b.o[0] + k * w[0][0], b.o[1] + k * w[0][1]] });
-        minWidthMm = widthOf(ringsOf(inst));
+        minWidthMm = widthOf(ringsOf(inst), straightNormals(ps, [[-W[1] / lw, W[0] / lw]]));
       }
     }
 
@@ -562,6 +578,56 @@ export function glue(domain: Domain, P: Planar): Torus {
 
   const closedCount = chains.filter(c => c.closed).length;
   return { faces, edges: tEdges, realVertices, eulerVertexCount: realVertices.length + closedCount };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Inradius
+
+/** Signed distance from p to the even–odd polygon (positive inside), on its straight edges. */
+function polygonDistance(poly: Vec2[][], p: Vec2): number {
+  let inside = false, d2 = Infinity;
+  for (const ring of poly) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const a = ring[j], b = ring[i];
+      if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < a[0] + ((p[1] - a[1]) * (b[0] - a[0])) / (b[1] - a[1])) inside = !inside;
+      const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy;
+      let t = L2 > 0 ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2 : 0;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const ex = a[0] + t * dx - p[0], ey = a[1] + t * dy - p[1];
+      d2 = Math.min(d2, ex * ex + ey * ey);
+    }
+  }
+  return (inside ? 1 : -1) * Math.sqrt(d2);
+}
+
+/**
+ * Inscribed radius of poly (polylabel's distance) to within `precision`, never above the true
+ * value. polylabel at full precision subdivides every equally good centre down to `precision`,
+ * so a face whose best centres form a ridge (a strip or long brick between parallel edges) costs
+ * ridge length / precision. A cheaper certificate settles those faces:
+ * - Upper bound U: every inscribed disc lies in the hull of the rings, so its diameter is at most
+ *   the rings' projected width along any direction; take the least over `normals`.
+ * - Lower bound: a real distance — polylabel's at a coarse precision, or at its point moved onto
+ *   the mid-line of the narrowest projection (the ridge of a strip).
+ * If a lower bound reaches U − precision/2, the width (2 × radius) is within `precision` of the
+ * optimum — tighter than polylabel's own guarantee. Otherwise polylabel runs at full precision,
+ * as before.
+ */
+function inradius(poly: Vec2[][], normals: Vec2[], precision: number): number {
+  let U = Infinity, nBest: Vec2 = [0, 1], mid = 0;
+  for (const n of normals) {
+    let lo = Infinity, hi = -Infinity;
+    for (const ring of poly) for (const q of ring) { const v = dot(n, q); if (v < lo) lo = v; if (v > hi) hi = v; }
+    if ((hi - lo) / 2 < U) { U = (hi - lo) / 2; nBest = n; mid = (lo + hi) / 2; }
+  }
+  if (U < Infinity) {
+    const coarse = polylabel(poly, Math.max(precision, U / COARSE_STEPS));
+    if (coarse.distance >= U - precision / 2) return coarse.distance;
+    const shift = mid - dot(nBest, [coarse[0], coarse[1]]);
+    const d = polygonDistance(poly, [coarse[0] + shift * nBest[0], coarse[1] + shift * nBest[1]]);
+    if (d >= U - precision / 2) return d;
+  }
+  return polylabel(poly, precision).distance;
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, test } from 'vitest';
 import { length, pointAt, type Curve } from '../../src/kernel/curves';
 import type { Domain } from '../../src/kernel/instantiate';
 import type { Planar } from '../../src/kernel/planar';
-import { locateFace, type Torus, type TorusFace } from '../../src/kernel/torus';
+import { glue, locateFace, type Torus, type TorusFace } from '../../src/kernel/torus';
 import type { Geometry, Vec2 } from '../../src/kernel/types';
 import { arc, bigArc500, centreTriangle, circleInTile, circleTangentToDiagonal, full, g, greyCube, hex, line, runningBond, seg, sixLinesThroughCentre, sq, T, tri, withStrokes } from './helpers';
 
@@ -266,6 +266,30 @@ describe('details', () => {
     expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(w, 9);
     expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(h, 9);
     expect(t.faces[0].parts.length).toBeGreaterThan(1);
+  });
+  const verticalPlanks = (): Geometry => ({ ...greyCube(), skeleton: sq(600, 300), erasures: [{ stroke: 'sk.h.0.0', near: [0.5, 0] }] });
+  test.each([
+    ['grey-cube planks', planks(), 300],
+    ['1200×300 planks', { ...planks(), skeleton: sq(1200, 300) }, 300],
+    ['oblong 600×300 vertical planks', verticalPlanks(), 600],
+    ['1200×300 brick', { ...greyCube(), skeleton: sq(1200, 300) }, 300],
+    ['45° planks', { ...planks(), skeleton: { ...sq(300, 300), rotationDeg: 45 } }, 300],
+  ] as const)('ridge faces: exact width, never above the truth: %s', (_, geom, width) => {
+    const { domain, t } = full(geom as Geometry);
+    for (const f of t.faces) {
+      expect(f.minWidthMm).toBeLessThanOrEqual(width + 1e-9 * width);
+      expect(f.minWidthMm).toBeGreaterThan(width - domain.flatMm);
+    }
+  });
+  test('perf: a long plank strip does not make polylabel crawl its ridge', () => {
+    // polylabel at precision flatMm subdivides the whole ridge of equally wide centres
+    // (~length / flatMm cells): 39 ms here before the inradius certificate, ~0.2 ms after.
+    const { domain, P } = full(verticalPlanks());
+    for (let i = 0; i < 5; i++) glue(domain, P);
+    const ts: number[] = [];
+    for (let i = 0; i < 20; i++) { const t0 = performance.now(); glue(domain, P); ts.push(performance.now() - t0); }
+    ts.sort((a, b) => a - b);
+    expect(ts[10]).toBeLessThan(5);
   });
   test('oblong brick axis follows the long side', () => {
     expect(T({ ...greyCube(), skeleton: sq(600, 300) }).faces[0].principalAxisRad).toBeCloseTo(0, 12);
