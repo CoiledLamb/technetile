@@ -131,7 +131,9 @@ test('tangency hit point lies on both curves within tol', () => {
   expect(h.tq).toBeCloseTo(0.25*PI, 6);
 });
 test('circle–circle hits lie on both circles', () => {
-  for (const h of intersect(C([0,0],100), C([100,30],80), 1e-6)) {
+  const hits = intersect(C([0,0],100), C([100,30],80), 1e-6);
+  expect(hits).toHaveLength(2);
+  for (const h of hits) {
     expect(Math.abs(Math.hypot(...h.pt) - 100)).toBeLessThan(1e-9);
     expect(Math.abs(Math.hypot(h.pt[0]-100, h.pt[1]-30) - 80)).toBeLessThan(1e-9);
   }
