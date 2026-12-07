@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { GeometryError } from '../../src/kernel/errors';
-import { fromLattice, latticeBasis, rectPeriod, toLattice, validateSkeleton } from '../../src/kernel/lattice';
+import { findRectPeriod, fromLattice, latticeBasis, rectPeriod, toLattice, validateSkeleton } from '../../src/kernel/lattice';
 import type { Rat } from '../../src/kernel/types';
 import { hex, sq, tri } from './helpers';
 
@@ -13,6 +13,15 @@ test('fromLattice/toLattice round trip', () => { const s = { ...sq(600,300), dro
 test('rectPeriod square', () => expect(rectPeriod(sq(300,300),[1,1])).toEqual({ wMm: 300, hMm: 300 }));
 test('rectPeriod running bond', () => expect(rectPeriod({ ...sq(600,300), drop:[1,2] },[1,1])).toEqual({ wMm: 600, hMm: 600 }));
 test('rectPeriod triangle', () => { const r = rectPeriod(tri(100),[1,1]); expect(r.wMm).toBeCloseTo(100); expect(r.hMm).toBeCloseTo(173.205081); });
+test('findRectPeriod reports cells and never throws past 64 cells', () => {
+  expect(findRectPeriod(sq(300,300),[1,1])).toEqual({ wMm: 300, hMm: 300, cells: 1 });
+  const big = findRectPeriod({ ...sq(300,300), drop:[1,2] },[4,3]); // running bond 4×3: 96 cells
+  expect(big).toEqual({ wMm: 1200, hMm: 7200, cells: expect.closeTo(96, 9) }); // B = (450, 900): 8B − 3A is vertical
+  expect(() => rectPeriod({ ...sq(300,300), drop:[1,2] },[4,3])).toThrow(/period-too-large/);
+  // An irrational aspect at 45° (validation rejects it) has no rectangular period at all.
+  expect(findRectPeriod({ ...sq(300,217), rotationDeg:45 },[1,1])).toBeNull();
+  expect(() => rectPeriod({ ...sq(300,217), rotationDeg:45 },[1,1])).toThrow(/period-too-large/);
+});
 test('rejects irrational rotated aspect', () => expect(() => validateSkeleton({ ...sq(300,217), rotationDeg:45 },[1,1])).toThrow(/aspect/));
 test('rejects drop on triangle', () => expect(() => validateSkeleton({ ...tri(100), drop:[1,2] },[1,1])).toThrow(GeometryError));
 test('rejects repeat 5', () => expect(() => validateSkeleton(sq(300,300),[5,1])).toThrow(/repeat/));

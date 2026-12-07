@@ -115,8 +115,13 @@ export function toLattice(s: Skeleton, p: Vec2): Vec2 {
   return [(p[0] * b[1] - p[1] * b[0]) / det, (a[0] * p[1] - a[1] * p[0]) / det];
 }
 
-/** Smallest axis-aligned rectangle that tiles the period lattice (the rectangular texture period). */
-export function rectPeriod(s: Skeleton, repeat: [number, number]): { wMm: number; hMm: number } {
+/**
+ * Smallest axis-aligned rectangle that tiles the period lattice (the rectangular texture period),
+ * with its size in lattice cells; null when no such rectangle exists within the search range
+ * (±SEARCH periods per axis). Never throws: a large period is the caller's warning to give
+ * (spec §5.1: past 8 × 8 cells, warn and offer the nearest rational aspect).
+ */
+export function findRectPeriod(s: Skeleton, repeat: [number, number]): { wMm: number; hMm: number; cells: number } | null {
   const { A, B } = periodVectors(s, repeat);
   const tol = 1e-6 * Math.hypot(A[0], A[1]);
   let wMm = Infinity;
@@ -129,9 +134,18 @@ export function rectPeriod(s: Skeleton, repeat: [number, number]): { wMm: number
       if (Math.abs(x) < tol && y > 0 && y < hMm) hMm = y;
     }
   }
-  if (!Number.isFinite(wMm) || !Number.isFinite(hMm)) throw new GeometryError('period-too-large', 'no rectangular period within search range');
+  if (!Number.isFinite(wMm) || !Number.isFinite(hMm)) return null;
   const { a, b } = latticeBasis(s);
-  const cells = (wMm * hMm) / Math.abs(a[0] * b[1] - a[1] * b[0]);
-  if (cells > MAX_PERIOD_CELLS + 1e-9) throw new GeometryError('period-too-large', `${Math.round(cells)} cells exceeds ${MAX_PERIOD_CELLS}`);
-  return { wMm, hMm };
+  return { wMm, hMm, cells: (wMm * hMm) / Math.abs(a[0] * b[1] - a[1] * b[0]) };
+}
+
+/** True when a texture period of `cells` lattice cells exceeds the 8 × 8 budget (spec §5.1). */
+export const periodTooLarge = (cells: number): boolean => cells > MAX_PERIOD_CELLS + 1e-9;
+
+/** findRectPeriod, throwing GeometryError 'period-too-large' when there is none or it exceeds 64 cells. */
+export function rectPeriod(s: Skeleton, repeat: [number, number]): { wMm: number; hMm: number } {
+  const r = findRectPeriod(s, repeat);
+  if (r === null) throw new GeometryError('period-too-large', 'no rectangular period within search range');
+  if (periodTooLarge(r.cells)) throw new GeometryError('period-too-large', `${Math.round(r.cells)} cells exceeds ${MAX_PERIOD_CELLS}`);
+  return { wMm: r.wMm, hMm: r.hMm };
 }

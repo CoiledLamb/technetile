@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { buildArrangement, GeometryError, intersectionSnapCandidates, rectPeriod, toLattice } from '../../src/kernel/index';
-import type { Geometry, Vec2 } from '../../src/kernel/index';
+import { buildArrangement, findRectPeriod, GeometryError, intersectionSnapCandidates, toLattice } from '../../src/kernel/index';
+import type { Geometry, Rat, Skeleton, Vec2 } from '../../src/kernel/index';
 import { resolveStrokes } from '../../src/kernel/instantiate';
 import { validateSkeleton } from '../../src/kernel/lattice';
 import { arc, centreTriangle, circleInTile, cleanDeep, finiteDeep, g, greyCube, line, planks, poured, runningBond, seg, sq, withStrokes, xs } from './helpers';
@@ -30,7 +30,8 @@ describe('Arrangement shape', () => {
     const a = buildArrangement(runningBond());
     expect(a.period.A).toEqual([600, 0]);
     expect(a.period.B).toEqual([300, 300]);
-    expect(a.rect).toEqual(rectPeriod(runningBond().skeleton, [1, 1]));
+    expect(a.rect).toEqual(findRectPeriod(runningBond().skeleton, [1, 1]));
+    expect(a.rect).toEqual({ wMm: 600, hMm: 600, cells: 2 });
     expect(a.torus.faces).toHaveLength(1);
     expect(a.classified.faceClass).toHaveLength(1);
     expect(a.hash).toMatch(/^[0-9a-f]+$/);
@@ -47,6 +48,56 @@ describe('Arrangement shape', () => {
     expect(a.guides).toHaveLength(2);
     expect(a.guides[0]).toMatchObject({ kind: 'arc', r: expect.closeTo(150 * Math.SQRT2, 9) });
     expect(a.guides[1]).toEqual({ kind: 'seg', a: [0, 0], b: [600, 600] }); // longer than the period: not clipped
+  });
+});
+
+describe('texture period (C1 fix): every validated skeleton × repeat builds', () => {
+  // The reviewer's sweep: square at every allowed aspect (plus 5:3, which 45° rejects) × drop × rotation,
+  // triangle and hexagon at 0°/30°, each at repeat 1..4 × 1..4. 1024 combinations, about a quarter of the
+  // valid ones used to throw period-too-large; a big period is now a notice, never a failure.
+  const aspects: [number, number][] = [[1, 1], [2, 1], [1, 2], [3, 2], [2, 3], [4, 3], [3, 4], [3, 1], [1, 3], [5, 3]];
+  const skeletons: Skeleton[] = [];
+  for (const [w, h] of aspects) for (const drop of [[0, 1], [1, 2], [1, 3]] as Rat[]) for (const rotationDeg of [0, 45] as const) {
+    skeletons.push({ lattice: 'square', cellMm: [100 * w, 100 * h], rotationDeg, drop });
+  }
+  for (const lattice of ['triangle', 'hexagon'] as const) for (const rotationDeg of [0, 30] as const) skeletons.push({ lattice, cellMm: [200, 200], rotationDeg, drop: [0, 1] });
+  const all: [string, Geometry][] = [];
+  for (const sk of skeletons) for (let n = 1; n <= 4; n++) for (let m = 1; m <= 4; m++) {
+    all.push([`${sk.lattice} ${sk.cellMm.join('x')} ${sk.rotationDeg}° drop ${sk.drop.join('/')} ${n}x${m}`, { skeleton: sk, repeat: [n, m], strokes: [], erasures: [], roles: [] }]);
+  }
+  const rejects = (geom: Geometry): boolean => { try { validateSkeleton(geom.skeleton, geom.repeat); return false; } catch { return true; } };
+  test("the sweep is the reviewer's 1024 combinations; only 45° at 5:3 is rejected", () => {
+    expect(all).toHaveLength(1024);
+    expect(all.filter(([, geom]) => rejects(geom)).every(([, geom]) => geom.skeleton.rotationDeg === 45 && geom.skeleton.cellMm[0] === 500)).toBe(true);
+  });
+  test('none of the accepted ones throws, and a period over 64 cells (or none) is a notice', () => {
+    let big = 0;
+    for (const [name, geom] of all) {
+      if (rejects(geom)) continue;
+      let a;
+      try { a = buildArrangement(geom); } catch (e) { throw new Error(`${name}: ${(e as Error).message}`); }
+      const want = findRectPeriod(geom.skeleton, geom.repeat);
+      expect(a.rect, name).toEqual(want);
+      const notice = a.notices.find(n => n.startsWith('texture period') || n.startsWith('no rectangular texture period'));
+      if (want === null) expect(notice, name).toBe('no rectangular texture period within search range');
+      else if (want.cells > 64 + 1e-9) { big++; expect(notice, name).toBe(`texture period covers ${Math.round(want.cells)} cells (> 64)`); }
+      else expect(notice, name).toBeUndefined();
+    }
+    expect(big).toBeGreaterThan(200); // the reviewer counted ~268 valid recipes past 64 cells
+  });
+  test.each([
+    ['running bond drop ½ at 4×3', { ...sq(300, 300), drop: [1, 2] as Rat }, [4, 3]],
+    ['drop ⅓ at 3×4', { ...sq(300, 300), drop: [1, 3] as Rat }, [3, 4]],
+    ['plain square at 45° 2×3', { ...sq(300, 300), rotationDeg: 45 as const }, [2, 3]],
+    ['triangle 0° 4×3', { lattice: 'triangle', cellMm: [200, 200], rotationDeg: 0, drop: [0, 1] } as Skeleton, [4, 3]],
+    ['triangle 30° 3×4', { lattice: 'triangle', cellMm: [200, 200], rotationDeg: 30, drop: [0, 1] } as Skeleton, [3, 4]],
+    ['hexagon 0° 4×3', { lattice: 'hexagon', cellMm: [200, 200], rotationDeg: 0, drop: [0, 1] } as Skeleton, [4, 3]],
+    ['hexagon 30° 3×4', { lattice: 'hexagon', cellMm: [200, 200], rotationDeg: 30, drop: [0, 1] } as Skeleton, [3, 4]],
+  ] as [string, Skeleton, [number, number]][])('reviewer example: %s builds with a texture-period notice', (_, skeleton, repeat) => {
+    const a = buildArrangement({ skeleton, repeat, strokes: [], erasures: [], roles: [] });
+    expect(a.rect).not.toBeNull();
+    expect(a.rect!.cells).toBeGreaterThan(64);
+    expect(a.notices).toContain(`texture period covers ${Math.round(a.rect!.cells)} cells (> 64)`);
   });
 });
 

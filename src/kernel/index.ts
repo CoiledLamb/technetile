@@ -10,7 +10,7 @@ import type { Curve } from './curves';
 import { GeometryError } from './errors';
 import { varietyHash } from './hash';
 import { instantiate, resolveStrokes, strokeMeets, translatesNear } from './instantiate';
-import { latticeBasis, periodVectors, rectPeriod, toLattice } from './lattice';
+import { findRectPeriod, latticeBasis, periodTooLarge, periodVectors, toLattice } from './lattice';
 import { buildPlanar, type Planar } from './planar';
 import { glue, type Torus } from './torus';
 import type { Geometry, SnapRef, Vec2 } from './types';
@@ -24,13 +24,16 @@ export type { Classified, PhysicalPiece, Symmetry } from './classes';
 export { locateFace } from './torus';
 export { gridSnapCandidates, resolveGridSnap } from './snaps';
 export { skeletonStrokes } from './skeleton';
-export { latticeBasis, periodVectors, lift, fromLattice, toLattice, rectPeriod } from './lattice';
+export { latticeBasis, periodVectors, lift, fromLattice, toLattice, rectPeriod, findRectPeriod } from './lattice';
 export { isSliver, SLIVER_MIN_ANGLE_DEG, SLIVER_MIN_WIDTH_MM } from './guards';
 export { GeometryError } from './errors';
 
 export interface SnapPoint { ref: SnapRef; p: Vec2 } // p in mm
 export interface Arrangement {
-  period: { A: Vec2; B: Vec2; O: Vec2 }; rect: { wMm: number; hMm: number };
+  period: { A: Vec2; B: Vec2; O: Vec2 };
+  // The rectangular texture period (findRectPeriod); null when none exists within the search range.
+  // Over 64 cells, or null, comes with a notice: the baker (plan 3) decides what to do with it.
+  rect: { wMm: number; hMm: number; cells: number } | null;
   planar: Planar; torus: Torus; classified: Classified;
   guides: Curve[]; // resolved guide curves (one period, unclipped), for dashed drawing
   hash: string; notices: string[];
@@ -64,11 +67,14 @@ export function buildArrangement(g: Geometry): Arrangement {
   const classified = classify(g, domain, planar, torus);
   const hash = varietyHash(torus, classified);
   const guides = inst.resolved.filter(r => r.guide).flatMap(r => r.curves);
+  const rect = findRectPeriod(g.skeleton, g.repeat);
+  const rectNotice = rect === null ? ['no rectangular texture period within search range']
+    : periodTooLarge(rect.cells) ? [`texture period covers ${Math.round(rect.cells)} cells (> 64)`] : [];
   const arrangement: Arrangement = {
     period: { A: [domain.A[0], domain.A[1]], B: [domain.B[0], domain.B[1]], O: [domain.O[0], domain.O[1]] },
-    rect: rectPeriod(g.skeleton, g.repeat),
+    rect,
     planar, torus, classified, guides, hash,
-    notices: [...new Set([...inst.notices, ...classified.notices])],
+    notices: [...new Set([...inst.notices, ...classified.notices, ...rectNotice])],
   };
   stripNegZero(arrangement);
   return arrangement;
