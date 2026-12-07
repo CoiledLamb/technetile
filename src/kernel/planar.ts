@@ -105,9 +105,9 @@ function inRing(ring: Vec2[], p: Vec2): boolean {
  * or an arc with p outside its circle subtends the principal angle between its end points (arg
  * stays within an interval narrower than π); with p strictly inside the circle arg increases
  * monotonically along the CCW arc, so it subtends the CCW angle from start to end (2π for a full
- * circle). p must not lie on c.
+ * circle). p must not lie on c. Exported for Task 6's exact point location.
  */
-function subtended(c: Curve, reversed: boolean, p: Vec2): number {
+export function subtended(c: Curve, reversed: boolean, p: Vec2): number {
   const a = pointAt(c, startOf(c)), b = pointAt(c, endOf(c));
   const u: Vec2 = [a[0] - p[0], a[1] - p[1]], w: Vec2 = [b[0] - p[0], b[1] - p[1]];
   let d = Math.atan2(cross(u, w), dot(u, w));

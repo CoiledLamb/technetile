@@ -1,6 +1,7 @@
 import { intersect, tangentAt, type Curve } from '../../src/kernel/curves';
-import { resolveStrokes } from '../../src/kernel/instantiate';
-import type { Planar } from '../../src/kernel/planar';
+import { instantiate, resolveStrokes, type Domain } from '../../src/kernel/instantiate';
+import { buildPlanar, type Planar } from '../../src/kernel/planar';
+import { glue, type Torus } from '../../src/kernel/torus';
 import type { Geometry, Rat, Skeleton, SnapRef, Stroke, Vec2 } from '../../src/kernel/types';
 
 export const sq = (w: number, h: number): Skeleton => ({ lattice: 'square', cellMm: [w, h], rotationDeg: 0, drop: [0, 1] });
@@ -85,3 +86,23 @@ export function circleTangentToDiagonal(): Geometry {
   if (hits.length !== 1 || Math.hypot(hits[0].pt[0] - 112.5, hits[0].pt[1] - 112.5) > 1e-9) throw new Error('circleTangentToDiagonal: expected one tangency at (112.5,112.5)');
   return geom;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Task 6: torus helpers
+
+/** instantiate → buildPlanar → glue, keeping the intermediate domain and planar arrangement. */
+export function full(geom: Geometry): { domain: Domain; P: Planar; t: Torus } {
+  const r = instantiate(geom);
+  const P = buildPlanar(r.domain, r.pieces);
+  return { domain: r.domain, P, t: glue(r.domain, P) };
+}
+export const T = (geom: Geometry): Torus => full(geom).t;
+/** Oblong 600×300 bricks with drop ½. */
+export const runningBond = (): Geometry => ({ ...greyCube(), skeleton: { ...sq(600, 300), drop: [1, 2] } });
+/** Grey cube plus a full circle of radius r (integer mm) centred in the cell, at (150,150). */
+export const circleInTile = (r: number): Geometry => withStrokes(greyCube(), [arc('circle', g(0, 0, [1, 2], [1, 2]), g(0, 0, [150 + r, 300], [1, 2]))]);
+/** Oblong 600×300 with segments from top-mid (½,1) to (0,0) and to (1,0). */
+export const centreTriangle = (): Geometry => withStrokes({ ...greyCube(), skeleton: sq(600, 300) }, [
+  seg('tl', g(0, 0, [1, 2], [1, 1]), g(0, 0, [0, 1], [0, 1])),
+  seg('tr', g(0, 0, [1, 2], [1, 1]), g(0, 0, [1, 1], [0, 1])),
+]);
