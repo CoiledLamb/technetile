@@ -123,7 +123,7 @@ describe('thumbnailSvg', () => {
         return Math.abs(u - Math.round(u)) < 1e-6 && Math.abs(v - Math.round(v)) < 1e-6;
       });
     };
-    test.each(cases)('%s: fixed by the maximum stabiliser order, and a %s of the right kind', (_n, g, kind) => {
+    test.each(cases.map(([name, g, kind]) => ({ name, g, kind })))('$name: fixed by the maximum stabiliser order, and a $kind centre', ({ g, kind }) => {
       const arr = buildArrangement(g);
       const c = thumbnailCentre(arr);
       const faces = arr.torus.faces.map(f => f.centroid), verts = arr.torus.realVertices;

@@ -28,7 +28,7 @@ export function curveD(c: Curve, dx: number, dy: number): string {
   return `M${at(c.t0)}A${r} ${r} 0 ${c.t1 - c.t0 > Math.PI ? 1 : 0} 0 ${at(c.t1)}`;
 }
 
-const FIX_TOL = 1e-5; // × the period's longer side: a symmetry fixes a point up to a lattice vector within this
+const FIX_TOL = 1e-5; // x the period's longer side: a symmetry fixes a point up to a lattice vector within this
 
 /** The period lattice coordinates (in A, B) of a mm vector. */
 function inPeriod(arr: Arrangement, v: Vec2): [number, number] {
