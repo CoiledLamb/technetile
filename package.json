@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:gpu": "vitest run -c vitest.browser.config.ts",
+    "palette:sheet": "vitest run -c dev/vitest.sheet.config.ts --silent=false",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.kernel.json --noEmit && tsc -p tsconfig.editor.json --noEmit && tsc -p tsconfig.palette.json --noEmit"
   },
   "dependencies": {
