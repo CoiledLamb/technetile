@@ -1,5 +1,6 @@
 // The material of a recipe: one veined marble for every piece (plan 4a). Pure, no DOM.
 
+import type { Recipe } from './recipe';
 import { srgbToLinear } from './srgb';
 
 export type Finish = 'polished' | 'honed';
@@ -76,4 +77,16 @@ export function linearColour(hex: string): [number, number, number] {
     return srgbToLinear(v / 255);
   };
   return [ch(0), ch(1), ch(2)];
+}
+
+/** The patch a material control commits; `null` removes the material (type none). Errors are terse, for under the row. */
+export function setMaterial(r: Recipe, patch: Partial<Omit<Marble, 'type' | 'colours'>> & { colours?: Partial<Marble['colours']> } | null): { recipe: Recipe } | { error: string } {
+  if (patch === null) { const { material: _m, ...rest } = r; return { recipe: rest }; }
+  const cur = r.material ?? MARBLE_DEFAULT;
+  const next: Marble = { ...cur, ...patch, type: 'marble', colours: { ...cur.colours, ...patch.colours } };
+  if (patch.widthMm !== undefined && !(isNum(patch.widthMm) && patch.widthMm >= WIDTH_MM[0] && patch.widthMm <= WIDTH_MM[1])) return { error: `${WIDTH_MM[0]}–${WIDTH_MM[1]} mm` };
+  if (patch.flowDeg !== undefined && !(isNum(patch.flowDeg) && patch.flowDeg >= 0 && patch.flowDeg < 180)) return { error: '0–180°' };
+  const parsed = parseMaterial(next);
+  if ('error' in parsed || parsed.material === null) return { error: 'bad material' };
+  return { recipe: { ...r, material: parsed.material } };
 }

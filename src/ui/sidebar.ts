@@ -1,24 +1,27 @@
 /// <reference types="vite/client" />
-// The sidebar: the presets panel (its host), then the skeleton (lattice, rotation, cell, drop and intervals, repeat, snap density). The
+// The sidebar: the presets panel (its host), then the skeleton (lattice, rotation, cell, drop and intervals, repeat, snap density),
+// the surface, and the material (ui/materialPanel.ts). The
 // edits are editor/skeletonEdits.ts; this file only draws, listens and commits (one commit per
 // control change). An error shows under its control and changes nothing.
 
 import { periodNotice } from '../editor/bakePack';
 import type { Built, Failed } from '../editor/kernelClient';
+import type { Look } from '../editor/look';
 import type { Recipe } from '../editor/recipe';
-import { BEVELS, DEFAULT_SURFACE, extentOf, setSurface, texelDensity, type Bevel, type Surface } from '../editor/surface';
+import { BEVELS, DEFAULT_SURFACE, extentOf, setSurface, texelDensity, type Bevel } from '../editor/surface';
 import {
   failedRepeat, presentRepeat, requestRepeat, retryRepeat, setSkeleton, setSnapDensity, type PendingRepeat,
 } from '../editor/skeletonEdits';
 import type { LatticeType, Rat, Skeleton } from '../kernel/index';
 import { icon } from './icons';
+import { createMaterialPanel } from './materialPanel';
 
 export interface SidebarDeps {
   host: HTMLElement;
   recipe(): Recipe;
   built(): Built | null;
   commit(r: Recipe): void;
-  preview(s: Surface): void;       // a live surface value that is not committed
+  preview(l: Look): void;          // a live surface or material value that is not committed
   rect(): { wMm: number; hMm: number } | null; // the built texture period, null when there is none
   focusCanvas(): void; // focus returns here after a button click
 }
@@ -187,9 +190,10 @@ export function createSidebar(d: SidebarDeps): Sidebar {
     const patch: Parameters<typeof setSurface>[1] = field === 'extent' ? { extent: [parse(tx), parse(ty)] }
       : { [field]: parse(field === 'groutMm' ? gw : field === 'groutDepthMm' ? gd : bs) };
     const out = setSurface(d.recipe(), patch);
-    if (!commit) { if ('recipe' in out) d.preview(out.recipe.surface); return; }
+    const look = (r: Recipe): Look => ({ surface: r.surface, material: r.material ?? null });
+    if (!commit) { if ('recipe' in out) d.preview(look(out.recipe)); return; }
     apply(out, surfErr);
-    if ('error' in out) d.preview(d.recipe().surface); // refused: back from any preview to what is stored
+    if ('error' in out) d.preview(look(d.recipe())); // refused: back from any preview to what is stored
   };
   for (const [el, f] of [[gw, 'groutMm'], [gd, 'groutDepthMm'], [bs, 'bevelMm'], [tx, 'extent'], [ty, 'extent']] as const) {
     el.addEventListener('input', () => surfaceEdit(f, false));
@@ -212,6 +216,8 @@ export function createSidebar(d: SidebarDeps): Sidebar {
   const cellRow = row('cell', [pre('w', cw, 'cell w', 'mm'), chPre]);
   const dropRow = row('drop', [drop.el]);
   const splitRow = row('split', [pre('x', ix, 'split x'), pre('y', iy, 'split y')]);
+  const materialHost = mk('div', '');
+  const material = createMaterialPanel(materialHost, { recipe: d.recipe, commit: d.commit, preview: d.preview, focusCanvas: d.focusCanvas });
   d.host.replaceChildren(
     presetsHost,
     section('skeleton',
@@ -228,6 +234,7 @@ export function createSidebar(d: SidebarDeps): Sidebar {
       row('texture', [pre('x', tx, 'texture x'), pre('y', ty, 'texture y', 'reps')]), surfErr,
       row('', [autoSeg, density]),
     ),
+    section('material', materialHost),
   );
 
   const fillSplit = (s: HTMLSelectElement, cur: Rat | undefined): void => {
@@ -253,6 +260,7 @@ export function createSidebar(d: SidebarDeps): Sidebar {
 
   function sync(r: Recipe): void {
     fillSurface(r);
+    material.sync(r);
     pending = presentRepeat(pending, r);
     const sk = r.geometry.skeleton, square = sk.lattice === 'square';
     for (const [v, b] of lat.btns) b.setAttribute('aria-pressed', String(v === sk.lattice));
