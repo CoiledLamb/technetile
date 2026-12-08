@@ -54,7 +54,7 @@ button, input, select { font: inherit; color: inherit; }
 .grp h2 { font-size: 13px; font-weight: 600; margin: 0 0 8px; }
 .row { display: grid; grid-template-columns: 62px minmax(0, 1fr); align-items: center; gap: 8px; margin: 6px 0; }
 .row.two { grid-template-columns: 62px minmax(0, 1fr) minmax(0, 1fr); }
-.row > span { color: var(--label); }
+.row > span:not(.pre) { color: var(--label); }
 .pre { position: relative; display: block; }
 .pre > b, .pre > i {
   position: absolute; top: 50%; transform: translateY(-50%); pointer-events: none;

@@ -48,8 +48,8 @@ export function createSidebar(d: SidebarDeps): Sidebar {
     return e;
   };
   /** A `label | control(s)` row; `.two` when it holds two controls. Units sit inside the fields (`pre`). */
-  const row = (label: string, kids: HTMLElement[]): HTMLElement => {
-    const r = mk('div', kids.length === 2 ? 'row two' : 'row');
+  const row = (label: string, kids: HTMLElement[], two = kids.length === 2): HTMLElement => {
+    const r = mk('div', two ? 'row two' : 'row');
     r.append(mk('span', '', label), ...kids);
     return r;
   };
@@ -152,16 +152,17 @@ export function createSidebar(d: SidebarDeps): Sidebar {
   // One button shows the current glyph and opens the menu of all of them; a pick, Esc or focus leaving closes it.
   const bevBtn = mk('button', 'bevpick'), bevCur = mk('span', 'cur');
   bevBtn.append(bevCur, mk('i', '', '▾'));
-  bevBtn.setAttribute('aria-haspopup', 'true');
   const bev = group(BEVELS.map((b): [Bevel, string] => [b, '']), v => { openBev(false); apply(setSurface(d.recipe(), { bevel: v }), surfErr); }, 'bevels');
   bev.el.setAttribute('role', 'group');
   bev.el.setAttribute('aria-label', 'bevel profile');
+  bev.el.id = 'bevel-menu';
+  bevBtn.setAttribute('aria-controls', 'bevel-menu');
   for (const [v, b] of bev.btns) { b.append(icon(`bev-${v}`)); b.setAttribute('aria-label', v); b.title = v; }
   const bevParts = [bevBtn, ...bev.btns.map(([, b]) => b)];
   let bevOpen = false;
   const openBev = (open: boolean): void => { bevOpen = open; bev.el.hidden = !open; bevBtn.setAttribute('aria-expanded', String(open)); };
   openBev(false);
-  bevBtn.addEventListener('click', () => openBev(!bevOpen));
+  bevBtn.addEventListener('click', () => { openBev(!bevOpen); bevBtn.focus(); }); // Safari and Mac Firefox don't focus a clicked button: closing needs focus here
   bev.el.addEventListener('pointerdown', e => e.preventDefault()); // a click on the menu keeps focus where it is
   for (const el of bevParts) {
     el.addEventListener('keydown', e => { if ((e as KeyboardEvent).key === 'Escape' && bevOpen) { openBev(false); bevBtn.focus(); } });
@@ -194,9 +195,9 @@ export function createSidebar(d: SidebarDeps): Sidebar {
   });
 
   const presetsHost = mk('section', 'grp presets');
-  const bevRow = row('bevel', [bevBtn, pre('', bs, 'bevel size', 'mm')]);
+  // The menu follows its button in the tab order; it is positioned, so it takes no grid cell.
+  const bevRow = row('bevel', [bevBtn, bev.el, pre('', bs, 'bevel size', 'mm')], true);
   bevRow.className += ' bevrow';
-  bevRow.append(bev.el);
 
   const chPre = pre('h', ch, 'cell h', 'mm');
   const cellRow = row('cell', [pre('w', cw, 'cell w', 'mm'), chPre]);

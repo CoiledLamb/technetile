@@ -17,7 +17,8 @@ class FakeEl {
   addEventListener(t: string, f: L) { (this.listeners[t] ??= []).push(f); }
   append(...c: FakeEl[]) { this.children.push(...c); }
   replaceChildren(...c: FakeEl[]) { this.children = c; }
-  fire(t: string) { for (const f of this.listeners[t] ?? []) f({}); }
+  focus() {}
+  fire(t: string, e: object = {}) { for (const f of this.listeners[t] ?? []) f(e); }
 }
 beforeEach(() => { vi.stubGlobal('document', { createElement: (t: string) => new FakeEl(t) }); });
 afterEach(() => vi.unstubAllGlobals());
@@ -117,8 +118,9 @@ test('the bevel menu: the row shows the current glyph and the size; the glyph op
   const pick = () => host.all().find(e => e.className === 'bevpick')!;
   const row = host.all().find(e => e.children.includes(pick()))!;
   expect(row.className).toBe('row two bevrow');
-  expect(row.children[2].children.map(c => c.tag)).toEqual(['input', 'i']); // size field, no prefix, unit inside
-  expect(row.children[2].children[1].textContent).toBe('mm');
+  expect(row.children[2]).toBe(menu); // the menu follows its button in the tab order
+  expect(row.children[3].children.map(c => c.tag)).toEqual(['input', 'i']); // size field, no prefix, unit inside
+  expect(row.children[3].children[1].textContent).toBe('mm');
   expect(pick().attrs['aria-label']).toBe(`bevel: ${DEFAULT_SURFACE.bevel}`);
   expect(menu.hidden).toBe(true);
   pick().fire('click');
@@ -131,7 +133,21 @@ test('the bevel menu: the row shows the current glyph and the size; the glyph op
   expect(menu.hidden).toBe(true);
 });
 
-test('units sit inside the fields: one per row, on its last field', () => {
+test('the bevel menu closes on Esc and when focus leaves it, not when focus moves inside it', () => {
+  const { byLabel, host } = setup();
+  const menu = byLabel('bevel profile');
+  const pick = host.all().find(e => e.className === 'bevpick')!;
+  pick.fire('click');
+  pick.fire('focusout', { relatedTarget: menu.children[3] });
+  expect(menu.hidden).toBe(false);
+  menu.children[3].fire('keydown', { key: 'Escape' });
+  expect(menu.hidden).toBe(true);
+  pick.fire('click');
+  menu.children[3].fire('focusout', { relatedTarget: byLabel('bevel size') });
+  expect(menu.hidden).toBe(true);
+});
+
+test('units sit inside the fields, on the last field of a row (the cell row carries one on each: CSS shows only the last)', () => {
   const { host } = setup();
   const units = host.all().filter(e => e.tag === 'i' && e.textContent !== '▾').map(e => e.textContent);
   expect(units).toEqual(['mm', 'mm', 'cells', 'mm', 'mm', 'reps']); // cell w and h (the first hides in a two-field row)
