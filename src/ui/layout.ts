@@ -45,7 +45,7 @@ export function buildLayout(host: HTMLElement): Layout {
   const note = el('div', 'note3d');
   note.hidden = true;
   pane3d.append(view3d, note);
-  const tabs = el('div', 'tabs');
+  const tabs = el('div', 'stage-tabs');
   const tabBtns = new Map<'2d' | '3d', HTMLButtonElement>();
   const showStage = (which: '2d' | '3d'): void => {
     stages.dataset.show = which;
