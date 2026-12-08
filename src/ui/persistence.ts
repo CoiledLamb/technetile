@@ -26,18 +26,19 @@ function recall(reload: Storage | null): { hash: string; id: SlotId } | null {
 }
 
 /** Picks the slot to open: a shared link's slot (a new "Shared k" when none matches), else the last open one. */
-export async function loadInitial(store: SlotStore, session: Session, builtins: BuiltinSlot[], reload: Storage | null = null): Promise<{ notices: string[] }> {
+export async function loadInitial(store: SlotStore, session: Session, builtins: BuiltinSlot[], reload: Storage | null = null): Promise<{ notices: string[]; linkFailed: boolean }> {
   const notices: string[] = [];
   // A reload of this tab under the hash it last remembered reopens that slot, whatever the hash says now.
   const last = recall(reload);
   if (last && last.hash === location.hash && (store.index().own.some(o => o.id === last.id) || builtins.some(b => b.id === last.id))) {
     session.open(last.id);
-    return { notices };
+    return { notices, linkFailed: false };
   }
   let link: Recipe | null = null;
+  let linkFailed = false;
   if (location.hash.length > 1) {
     const r = await decodeRecipe(location.hash);
-    if ('recipe' in r) link = r.recipe; else notices.push(`#r: ${r.error}`);
+    if ('recipe' in r) link = r.recipe; else { notices.push(`#r: ${r.error}`); linkFailed = true; }
   }
   const at = resolveStartup(store.index(), link, store.recipe, builtins);
   if ('open' in at) {
@@ -47,7 +48,7 @@ export async function loadInitial(store: SlotStore, session: Session, builtins: 
     const auto = autoName('Shared', [...builtins.map(slotName), ...idx.own.map(slotName)], 'link');
     session.open(store.createOwn(at.create.recipe, at.create.recipe.geometry.skeleton.lattice, auto));
   }
-  return { notices };
+  return { notices, linkFailed };
 }
 
 export interface Persistence {
@@ -59,19 +60,23 @@ export interface Persistence {
   flush(): void;
 }
 
-export function createPersistence(store: SlotStore, session: Session, _onNotice: (line: string) => void, reload: Storage | null = null): Persistence {
+export function createPersistence(store: SlotStore, session: Session, reload: Storage | null = null): Persistence {
   let pending: { id: SlotId; recipe: Recipe } | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let urlSeq = 0;
+  /** The hash this tab itself put in the URL (or found at startup). Pasting a link into the address bar changes
+   *  location.hash without a reload, so a reload must not take that hash for the one the open slot wrote. */
+  let shownHash = location.hash;
 
   function showInUrl(r: Recipe): void {
     const seq = ++urlSeq;
     const id = session.openId();
-    remember(reload, location.hash, id); // until the new hash lands, the old one means this slot
+    remember(reload, shownHash, id); // until the new hash lands, the old one means this slot
     void encodeRecipe(r).then(h => {
       if (seq !== urlSeq) return;
       window.history.replaceState(null, '', '#' + h);
-      remember(reload, '#' + h, id);
+      shownHash = '#' + h;
+      remember(reload, shownHash, id);
     });
   }
 
@@ -92,7 +97,7 @@ export function createPersistence(store: SlotStore, session: Session, _onNotice:
     },
     opened() { showInUrl(session.history().present()); },
     flush() {
-      remember(reload, location.hash, session.openId());
+      remember(reload, shownHash, session.openId());
       if (timer === undefined) return;
       clearTimeout(timer);
       save();

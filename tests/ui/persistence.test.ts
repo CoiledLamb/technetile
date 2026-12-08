@@ -39,8 +39,8 @@ async function boot(storage: FakeStorage, hash = '', tab = new FakeStorage()) {
   const session = createSession(store, builtins);
   const loaded = await loadInitial(store, session, builtins, tab as unknown as Storage);
   notices.push(...loaded.notices);
-  const persistence = createPersistence(store, session, n => notices.push(n), tab as unknown as Storage);
-  return { store, session, persistence, notices };
+  const persistence = createPersistence(store, session, tab as unknown as Storage);
+  return { store, session, persistence, notices, loaded };
 }
 
 describe('persistence', () => {
@@ -71,13 +71,15 @@ describe('persistence', () => {
   test('autosave writes the open slot after 400 ms', async () => {
     const storage = new FakeStorage();
     const a = await boot(storage);
+    a.session.forkForEdit();
+    const id = a.session.openId();
     const next = withDensity(plainRecipe('square'), 3);
     a.session.history().commit(next);
     a.persistence.changed();
     vi.advanceTimersByTime(SAVE_DEBOUNCE_MS - 1);
-    expect(storage.getItem(SLOT_PREFIX + 'plain-square')).toBeNull();
+    expect(JSON.parse(storage.getItem(SLOT_PREFIX + id)!)).toEqual(plainRecipe('square')); // still the copy as made
     vi.advanceTimersByTime(1);
-    expect(JSON.parse(storage.getItem(SLOT_PREFIX + 'plain-square')!)).toEqual(next);
+    expect(JSON.parse(storage.getItem(SLOT_PREFIX + id)!)).toEqual(next);
     await settle();
     expect(replaceState).toHaveBeenLastCalledWith(null, '', '#' + await encodeRecipe(next));
   });
@@ -95,11 +97,13 @@ describe('persistence', () => {
   test('flush writes the old slot before switching', async () => {
     const storage = new FakeStorage();
     const a = await boot(storage);
+    a.session.forkForEdit();
+    const id = a.session.openId();
     const next = withDensity(plainRecipe('square'), 4);
     a.session.history().commit(next);
     a.persistence.changed();
     a.persistence.flush();
-    expect(JSON.parse(storage.getItem(SLOT_PREFIX + 'plain-square')!)).toEqual(next);
+    expect(JSON.parse(storage.getItem(SLOT_PREFIX + id)!)).toEqual(next);
     a.session.open('plain-hexagon');
     vi.advanceTimersByTime(SAVE_DEBOUNCE_MS * 2);
     expect(storage.getItem(SLOT_PREFIX + 'plain-hexagon')).toBeNull(); // opening never writes
@@ -186,15 +190,38 @@ describe('persistence', () => {
     expect(b.store.index().own).toHaveLength(1); // matched the slot it created, no second copy
   });
 
+  test('a link pasted into an open tab opens on reload', async () => {
+    const storage = new FakeStorage(), tab = new FakeStorage();
+    const a = await boot(storage, '', tab);
+    a.persistence.opened();
+    await settle();
+    const pasted = '#' + await encodeRecipe(withDensity(GREY_CUBE, 3)); // a fragment-only navigation: no reload, no listener
+    vi.stubGlobal('location', { hash: pasted });
+    a.persistence.flush(); // pagehide on F5
+    const b = await boot(storage, pasted, tab);
+    expect(b.store.index().own.map(o => o.auto)).toEqual(['Shared 1']);
+    expect(b.session.openId()).toBe(b.store.index().own[0].id);
+    expect(b.session.history().present().snapDensity).toBe(3);
+  });
+
+  test('a link that fails to decode is reported and left in the URL', async () => {
+    const b = await boot(new FakeStorage(), '#r=!!!');
+    expect(b.loaded.linkFailed).toBe(true);
+    expect(b.notices[0]).toMatch(/^#r:/);
+    expect((await boot(new FakeStorage(), '')).loaded.linkFailed).toBe(false);
+  });
+
   test('a change in one slot is written to that slot even if another opened before the timer', async () => {
     const storage = new FakeStorage();
     const a = await boot(storage);
+    a.session.forkForEdit();
+    const id = a.session.openId();
     const next = withDensity(plainRecipe('square'), 4);
     a.session.history().commit(next);
     a.persistence.changed();
     a.session.open('plain-triangle');
     vi.advanceTimersByTime(SAVE_DEBOUNCE_MS);
-    expect(JSON.parse(storage.getItem(SLOT_PREFIX + 'plain-square')!)).toEqual(next);
+    expect(JSON.parse(storage.getItem(SLOT_PREFIX + id)!)).toEqual(next);
     expect(storage.getItem(SLOT_PREFIX + 'plain-triangle')).toBeNull();
   });
 });

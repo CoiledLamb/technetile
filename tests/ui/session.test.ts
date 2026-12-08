@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { GREY_CUBE, type Recipe } from '../../src/editor/recipe';
 import { builtinSlots, plainRecipe, type BuiltinSlot } from '../../src/editor/slots';
-import { createSlotStore } from '../../src/ui/slotStore';
+import { createSlotStore, SLOT_PREFIX } from '../../src/ui/slotStore';
 import { createSession } from '../../src/ui/session';
 
 class FakeStorage {
@@ -128,6 +128,43 @@ describe('session', () => {
     session.history().redo();
     session.open('plain-square');
     expect(store.index().own.map(o => o.id)).toEqual([b]);
+  });
+
+  test("leaving an unchanged copy keeps another tab's edits to it", () => {
+    const storage = new FakeStorage();
+    const bus = () => {
+      const cbs: ((e: { key: string | null }) => void)[] = [];
+      return { addEventListener: (_t: 'storage', cb: (e: { key: string | null }) => void) => { cbs.push(cb); }, fire: (key: string | null) => cbs.forEach(c => c({ key })) };
+    };
+    const ea = bus(), eb = bus();
+    const A = createSlotStore(storage as unknown as Storage, builtins, () => {}, ea);
+    const sa = createSession(A, builtins);
+    sa.forkForEdit();
+    const c = sa.openId();
+    sa.history().commit(withDensity(plainRecipe('square'), 4));
+    A.write(c, sa.history().present());
+    sa.history().undo();
+    A.write(c, sa.history().present()); // tab A: back at the source
+    const B = createSlotStore(storage as unknown as Storage, builtins, () => {}, eb);
+    const sb = createSession(B, builtins);
+    sb.open(c);
+    const bEdit = withDensity(plainRecipe('square'), 3);
+    sb.history().commit(bEdit);
+    B.write(c, bEdit); // tab B edits and autosaves
+    ea.fire(SLOT_PREFIX + c);
+    sa.open('plain-triangle');
+    expect(storage.getItem(SLOT_PREFIX + c)).toBe(JSON.stringify(bEdit));
+    expect(A.index().own.map(o => o.id)).toEqual([c]);
+  });
+
+  test('a renamed edit copy is kept when left unchanged', () => {
+    const { session, store } = setup();
+    session.forkForEdit();
+    const id = session.openId();
+    session.rename('Kept');
+    expect(session.discardIfUnchanged()).toBe(false);
+    session.open('plain-triangle');
+    expect(store.index().own.map(o => o.id)).toEqual([id]);
   });
 
   test('a save-as-new copy stays even when unchanged', () => {

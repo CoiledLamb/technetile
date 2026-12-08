@@ -122,7 +122,7 @@ async function start(): Promise<void> {
   for (const n of loaded.notices) notice(n);
 
   const hist = (): History => sess.history();
-  const persistence = createPersistence(store, sess, notice, reloadStorage());
+  const persistence = createPersistence(store, sess, reloadStorage());
 
   /** Undo and redo dim when there is nothing to step (a pending undo-remove counts as something). */
   const refreshHistory = (): void => statusbar.setHistory(sess.canUndoRemove() || hist().canUndo(), hist().canRedo());
@@ -150,6 +150,7 @@ async function start(): Promise<void> {
   const shown = (): void => {
     const r = hist().present();
     persistence.opened();
+    sidebar?.clearErrors();
     symNote = null;
     showNotes();
     statusbar.setFailure(null);
@@ -184,7 +185,7 @@ async function start(): Promise<void> {
     if (hist().undo()) changed();
   };
 
-  // Skeleton, repeat, snap density and starters: one commit per control change.
+  // Skeleton, repeat and snap density: one commit per control change.
   sidebar = createSidebar({
     host: layout.sidebar,
     recipe: () => hist().present(),
@@ -224,7 +225,7 @@ async function start(): Promise<void> {
   });
 
   kernel.request(hist().present().geometry);
-  persistence.opened();
+  if (!loaded.linkFailed) persistence.opened(); // a link that failed to decode stays in the URL until the user edits
   refreshHistory();
 
   // Tools, snap markers and the single keydown listener.

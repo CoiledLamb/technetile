@@ -53,6 +53,9 @@ export function createSession(store: SlotStore, builtins: BuiltinSlot[]): Sessio
   function discard(): boolean {
     const source = copies.get(current);
     if (!source || !isOwn(current) || !sameRecipe(historyOf(current).present(), source)) return false;
+    // Another tab may have edited this copy since: only a stored recipe that is still the source's goes.
+    const stored = store.recipe(current);
+    if (stored !== null && !sameRecipe(stored, source)) return false;
     const id = current;
     copies.delete(id);
     histories.delete(id);
@@ -90,6 +93,7 @@ export function createSession(store: SlotStore, builtins: BuiltinSlot[]): Sessio
     rename(name) {
       if (!isOwn(current)) return;
       removed = null;
+      copies.delete(current); // a named copy is kept, like a save-as-new
       store.rename(current, name);
     },
     forkForEdit() {

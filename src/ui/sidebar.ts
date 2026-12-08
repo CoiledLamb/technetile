@@ -23,6 +23,7 @@ export interface Sidebar {
   sync(r: Recipe): void;           // the present changed (edit, undo, redo)
   setBuilt(b: Built): void;        // a build landed
   setFailed(f: Failed): void;      // a build failed
+  clearErrors(): void;             // a different slot is showing: the old error lines go
 }
 
 const LATTICES: LatticeType[] = ['square', 'triangle', 'hexagon'];
@@ -198,5 +199,5 @@ export function createSidebar(d: SidebarDeps): Sidebar {
   }
 
   sync(d.recipe());
-  return { presetsHost, sync, setBuilt, setFailed };
+  return { presetsHost, sync, setBuilt, setFailed, clearErrors };
 }
