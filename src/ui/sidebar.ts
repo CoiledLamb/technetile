@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-// The sidebar: starters, then the skeleton (lattice, rotation, cell, drop and intervals, repeat, snap density). The
+// The sidebar: the presets panel (its host), then the skeleton (lattice, rotation, cell, drop and intervals, repeat, snap density). The
 // edits are editor/skeletonEdits.ts; this file only draws, listens and commits (one commit per
 // control change). An error shows under its control and changes nothing.
 
@@ -10,17 +10,16 @@ import {
 } from '../editor/skeletonEdits';
 import type { LatticeType, Rat, Skeleton } from '../kernel/index';
 import { icon } from './icons';
-import { loadLibrary, menuSections } from './library';
 
 export interface SidebarDeps {
   host: HTMLElement;
   recipe(): Recipe;
   built(): Built | null;
   commit(r: Recipe): void;
-  commitStarter(r: Recipe): void; // a starter: one commit, and the view fits its build
   focusCanvas(): void; // focus returns here after a button click
 }
 export interface Sidebar {
+  presetsHost: HTMLElement;        // the presets panel draws here (ui/presets.ts)
   sync(r: Recipe): void;           // the present changed (edit, undo, redo)
   setBuilt(b: Built): void;        // a build landed
   setFailed(f: Failed): void;      // a build failed
@@ -138,31 +137,14 @@ export function createSidebar(d: SidebarDeps): Sidebar {
 
   const snap = group(SNAPS, v => d.commit(setSnapDensity(d.recipe(), v)), 'frac');
 
-  // The library (starters/library): "plain" first, then one labelled grid per group. Each starter
-  // is a whole recipe, its own snap density included; loading it is one commit.
-  const starters = loadLibrary();
-  const startEls: HTMLElement[] = [];
-  for (const sec of menuSections(starters)) {
-    if (sec.label !== null) startEls.push(mk('div', 'sub', sec.label));
-    const grid = mk('div', 'starters');
-    for (const { at, name } of sec.items) {
-      const b = mk('button', '', name);
-      b.addEventListener('click', () => {
-        clearErrors();
-        d.commitStarter(starters[at].recipe);
-        d.focusCanvas();
-      });
-      grid.append(b);
-    }
-    startEls.push(grid);
-  }
+  const presetsHost = mk('section', 'grp presets');
 
   const chPre = pre('h', ch, 'cell h');
   const cellRow = row('cell', [pre('w', cw, 'cell w'), chPre], 'mm');
   const dropRow = row('drop', [drop.el]);
   const splitRow = row('split', [pre('x', ix, 'split x'), pre('y', iy, 'split y')]);
   d.host.replaceChildren(
-    section('Starters', ...startEls),
+    presetsHost,
     section('Skeleton',
       row('lattice', [lat.el]), latErr,
       row('rotate', [rotEl]),
@@ -216,5 +198,5 @@ export function createSidebar(d: SidebarDeps): Sidebar {
   }
 
   sync(d.recipe());
-  return { sync, setBuilt, setFailed };
+  return { presetsHost, sync, setBuilt, setFailed };
 }

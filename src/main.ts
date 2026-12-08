@@ -9,8 +9,10 @@ import { buildLayout } from './ui/layout';
 import { createCanvas } from './ui/canvas';
 import { createInput, type Input } from './ui/input';
 import { createSidebar, type Sidebar } from './ui/sidebar';
+import { createPresets, type Presets } from './ui/presets';
+import { createThumbs } from './ui/thumbs';
 import { createStatusbar } from './ui/statusbar';
-import { createPersistence, loadInitial } from './ui/persistence';
+import { createPersistence, loadInitial, SAVE_DEBOUNCE_MS } from './ui/persistence';
 import { loadEntries } from './ui/library';
 import { createSlotStore } from './ui/slotStore';
 import { createSession, type Session } from './ui/session';
@@ -95,6 +97,21 @@ function reloadStorage(): Storage | null {
   try { return sessionStorage; } catch { return null; }
 }
 
+function spawnThumb(): WorkerLike {
+  const w = new Worker(new URL('./workers/thumb.worker.ts', import.meta.url), { type: 'module' });
+  const like: WorkerLike = {
+    postMessage: m => w.postMessage(m),
+    terminate: () => w.terminate(),
+    onmessage: null,
+  };
+  w.onmessage = e => like.onmessage?.({ data: e.data });
+  w.onerror = e => like.onerror?.({ message: e.message });
+  w.onmessageerror = () => like.onerror?.({ message: 'messageerror' });
+  return like;
+}
+
+let presetsPanel: Presets | null = null;
+
 async function start(): Promise<void> {
   const builtins = builtinSlots(loadEntries());
   const notice = (line: string): void => { startupNotices = [...startupNotices, line]; showNotes(); };
@@ -135,6 +152,7 @@ async function start(): Promise<void> {
     statusbar.setFailure(null);
     kernel.request(r.geometry);
     sidebar?.sync(r);
+    presetsPanel?.sync();
     const fit = fitAfterStarter(r, latestBuilt);
     if (fit === 'now') view2d.fit(); else fitNext = fit;
     refreshHistory();
@@ -158,14 +176,38 @@ async function start(): Promise<void> {
     recipe: () => hist().present(),
     built: () => latestBuilt,
     commit,
-    commitStarter: r => {
-      if (!hist().commit(r)) return;
-      sess.noteCommit();
-      changed();
-      const fit = fitAfterStarter(hist().present(), latestBuilt);
-      if (fit === 'now') view2d.fit(); else fitNext = fit;
+    focusCanvas,
+  });
+
+  // Presets: thumbnails come from a worker of their own; the open slot's picture is the editor's own build.
+  const thumbs = createThumbs(spawnThumb, {
+    setTimeout: (fn, ms) => window.setTimeout(fn, ms),
+    clearTimeout: h => window.clearTimeout(h as number),
+  });
+  const presets = createPresets({
+    host: sidebar.presetsHost,
+    store,
+    session: sess,
+    thumbs,
+    builtins,
+    onOpen: openSlot,
+    onAction: a => {
+      if (a === 'save') switchSlot(() => { sess.saveAsNew(); return true; });
+      else if (a === 'remove') switchSlot(() => { sess.remove(); return true; });
+      else if (a === 'reset') { if (sess.reset()) changed(); }
+      else { sess.rename(a.rename); presets.sync(); }
     },
     focusCanvas,
+  });
+  presetsPanel = presets;
+  // The open slot's picture is the editor's own latest build, 400 ms after it lands (the autosave's beat).
+  let thumbTimer: number | undefined;
+  kernel.onBuilt(b => {
+    window.clearTimeout(thumbTimer);
+    thumbTimer = window.setTimeout(() => {
+      thumbs.put({ ...hist().present(), geometry: b.geometry }, b.arrangement);
+      presets.sync();
+    }, SAVE_DEBOUNCE_MS);
   });
 
   kernel.request(hist().present().geometry);

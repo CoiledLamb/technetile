@@ -16,7 +16,7 @@ const items: { name: string; recipe: Recipe }[] = [
   { name: 'square', recipe: GREY_CUBE },
   { name: 'triangle', recipe: plain('triangle') },
   { name: 'hexagon', recipe: plain('hexagon') },
-  ...loadLibrary().slice(1), // "plain" is the square above
+  ...loadLibrary(), // the three plains are above
 ];
 
 const sheet = document.getElementById('sheet')!;
