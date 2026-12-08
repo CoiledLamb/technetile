@@ -619,24 +619,30 @@ float gashAt(vec2 q, vec2 slab, float a) {
 }
 // A faint hairline web: contour lines of a warped noise, K of them per unit, drawn at a constant width in
 // mm (the contour distance over the gradient) and box-filtered over aa, gated into short wandering strokes.
-float hairWeb(vec2 q, vec2 slab, float a, vec2 aspect, uint s) {
-  float cell = mix(80.0, 30.0, a);
-  vec2 st = cell * aspect;
-  vec2 qw = q + 0.5 * cell * warp(q, slab, vec2(1.5 * cell), s);
-  float n = fbm(qw, slab, st, s + 2u, 3, 0.55);
-  float hx = fbm(qw + vec2(0.4, 0.0), slab, st, s + 2u, 3, 0.55), hy = fbm(qw + vec2(0.0, 0.4), slab, st, s + 2u, 3, 0.55);
-  float K = 6.0 + 20.0 * a;
-  float g = max(1e-5, K * length(vec2(hx - n, hy - n)) / 0.4);
-  float d = abs(fract(n * K + 0.5) - 0.5) / g;
-  float aa = max(0.35, 1.0 * uFieldMm), hw = 0.18;
-  float cov = max(0.0, min(d + 0.5 * aa, hw) - max(d - 0.5 * aa, -hw)) / aa;
-  float gate = smoothstep(0.3, 0.45, pnoise(qw, slab, 0.15 * cell, s + 5u)) * smoothstep(0.1, 0.35, pnoise(q, slab, 0.7 * cell, s + 6u));
-  return cov * gate * (0.4 + 0.6 * pnoise(q, slab, 0.1 * cell, s + 7u));
+float hairWeb(vec2 q, vec2 slab, float a) {
+  // Three sets (stretched along x, along y, round), as one loop so the noise is compiled once (FXC unrolls
+  // and inlines everything: written out, these sets tripled the field pass's link time).
+  float cell = mix(80.0, 30.0, a), K = 6.0 + 20.0 * a;
+  float aa = max(0.35, 1.0 * uFieldMm), hw = 0.18, best = 0.0;
+  for (int k = 0; k < 3 * uOne; k++) {
+    vec2 aspect = k == 0 ? vec2(2.0 + 1.5 * uStreak, 0.8) : (k == 1 ? vec2(0.8, 1.8) : vec2(0.45));
+    uint s = uSeed + 60u + 10u * uint(k);
+    vec2 st = cell * aspect;
+    vec2 qw = q + 0.5 * cell * warp(q, slab, vec2(1.5 * cell), s);
+    float n[3];
+    for (int j = 0; j < 3 * uOne; j++) n[j] = fbm(qw + (j == 1 ? vec2(0.4, 0.0) : (j == 2 ? vec2(0.0, 0.4) : vec2(0.0))), slab, st, s + 2u, 3, 0.55);
+    float g = max(1e-5, K * length(vec2(n[1] - n[0], n[2] - n[0])) / 0.4);
+    float d = abs(fract(n[0] * K + 0.5) - 0.5) / g;
+    float cov = max(0.0, min(d + 0.5 * aa, hw) - max(d - 0.5 * aa, -hw)) / aa;
+    float gate = smoothstep(0.3, 0.45, pnoise(qw, slab, 0.15 * cell, s + 5u)) * smoothstep(0.1, 0.35, pnoise(q, slab, 0.7 * cell, s + 6u));
+    best = max(best, (k == 2 ? 0.7 : 1.0) * cov * gate * (0.4 + 0.6 * pnoise(q, slab, 0.1 * cell, s + 7u)));
+  }
+  return best;
 }
 float cracksAt(vec2 q, vec2 slab, float a) {
   float cell = mix(150.0, 20.0, sqrt(a));
   float big = crackNet(q, slab, cell, 0.3 + 3.0 * a * a * a, 0.7 - 0.3 * a, uSeed + 12u);
-  float hw = max(max(hairWeb(q, slab, a, vec2(2.0 + 1.5 * uStreak, 0.8), uSeed + 60u), hairWeb(q, slab, a, vec2(0.8, 1.8), uSeed + 70u)), 0.7 * hairWeb(q, slab, a, vec2(0.45), uSeed + 80u));
+  float hw = hairWeb(q, slab, a);
   float web = max(0.5 * big, 0.26 * hw);
   return max(web, gashAt(q, slab, a));
 }
@@ -681,13 +687,16 @@ void main() {
     vec2 qc = qw + 0.3 * C * warp(qw, slab, vec2(1.5 * C), uSeed + 36u);
     float m = smoothstep(0.4, 0.6, pnoise(q, slab, 2.5 * C, uSeed + 54u));
     float vary = 0.3 + 1.4 * pnoise(qc, slab, 1.2 * C, uSeed + 40u);
-    float g1 = cellGap(qc / sq, slab / sq, C, uSeed + 38u), g2 = cellGap(qc / sq, slab / sq, 0.45 * C, uSeed + 39u);
+    // The two nets and the chips' finer one, as a loop so cellGap is compiled once.
+    float gg[3];
+    for (int j = 0; j < 3 * uOne; j++) gg[j] = cellGap(qc / sq, slab / sq, (j == 0 ? 1.0 : (j == 1 ? 0.45 : 0.25)) * C, uSeed + (j == 0 ? 38u : (j == 1 ? 39u : 50u)));
+    float g1 = gg[0], g2 = gg[1];
     float bw1 = C * 0.5 * zone * zone * uWash * vary, bw2 = 0.45 * bw1;
     float band = mix(1.0 - smoothstep(bw1 - aa, bw1 + aa, g1), 1.0 - smoothstep(bw2 - aa, bw2 + aa, g2), m);
     float eg = mix(abs(g1 - bw1), abs(g2 - bw2), m);
     float edge = (1.0 - smoothstep(0.6 * aa, 2.0 * aa + 0.3, eg)) * smoothstep(0.25, 0.4, pnoise(qc, slab, 0.5 * C, uSeed + 42u));
     // Small chips inside the bands: a finer cell net, pale.
-    float chip = 1.0 - smoothstep(0.08 * C - aa, 0.08 * C + aa, cellGap(qc / sq, slab / sq, 0.25 * C, uSeed + 50u));
+    float chip = 1.0 - smoothstep(0.08 * C - aa, 0.08 * C + aa, gg[2]);
     float pc = band * max(0.0, 1.0 - 0.8 * (1.0 - chip) * zone * smoothstep(0.55, 0.7, pnoise(qc, slab, 0.4 * C, uSeed + 52u)));
     p = mix(blot, max(pc, 0.6 * blot * zone), k) * shade;
     float e = abs(f - thr) / (0.006 + 0.004 * soft / 0.12);

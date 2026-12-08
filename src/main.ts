@@ -136,6 +136,8 @@ function load3d(): void {
     let baker: Baker;
     try { baker = createBaker(floor.renderer); } catch (e) { floor.dispose(); throw e; } // no dead pane left behind
     floor3d = { floor, baker, queue: createBakeQueue(bakeNow, fn => void requestAnimationFrame(() => fn())) };
+    // Marble's programs take seconds to link on some drivers; start that now, off the main thread where it can be.
+    baker.warm().catch((e: unknown) => console.warn('marble warm-up failed', e));
     floor.setChannel(channel);
     floor.onRestored(() => { if (bakedLook) requestBake(bakedLook); });
     new ResizeObserver(() => floor.resize()).observe(layout.view3d);

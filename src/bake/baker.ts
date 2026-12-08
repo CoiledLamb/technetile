@@ -57,7 +57,12 @@ export interface BakedMaps {
   read(map: MapName, level: number): { w: number; h: number; data: Float32Array }; // RGBA floats, row 0 = mm y 0
   dispose(): void;
 }
-export interface Baker { bake(req: BakeRequest): BakedMaps | null; dispose(): void } // null: no rectangular period
+export interface Baker {
+  bake(req: BakeRequest): BakedMaps | null; // null: no rectangular period
+  /** Compiles the marble programs in the background (where the driver can), so the first marble bake doesn't stall. */
+  warm(): Promise<void>;
+  dispose(): void;
+}
 
 /**
  * Sub-samples per texel side: S, or more on coarse levels so that a sub-sample spans no more than
@@ -448,6 +453,15 @@ export function createBaker(renderer: WebGLRenderer): Baker {
 
   return {
     bake,
+    async warm() {
+      const s = new Scene();
+      for (const m of [fieldMat, marbleMat, marbleDownMat, albedoMarbleMat, surfaceMarbleMat]) {
+        const me = new Mesh(quad.geometry, m);
+        me.frustumCulled = false;
+        s.add(me);
+      }
+      await renderer.compileAsync(s, cam);
+    },
     dispose() {
       for (const m of mats) m.dispose();
       for (const f of fieldCache) { f.g.dispose(); f.v.dispose(); }
