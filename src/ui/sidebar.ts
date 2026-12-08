@@ -10,7 +10,7 @@ import { BEVELS, DEFAULT_SURFACE, extentOf, setSurface, texelDensity, type Bevel
 import {
   failedRepeat, presentRepeat, requestRepeat, retryRepeat, setSkeleton, setSnapDensity, type PendingRepeat,
 } from '../editor/skeletonEdits';
-import type { LatticeType, Rat, Skeleton } from '../kernel/index';
+import { MAX_REPEAT, type LatticeType, type Rat, type Skeleton, type SnapDensity } from '../kernel/index';
 import { icon } from './icons';
 
 export interface SidebarDeps {
@@ -31,8 +31,8 @@ export interface Sidebar {
 }
 
 const LATTICES: LatticeType[] = ['square', 'triangle', 'hexagon'];
-const DROPS: [Rat, string][] = [[[0, 1], '0'], [[1, 2], '½'], [[1, 3], '⅓']];
-const SNAPS: [2 | 3 | 4, string][] = [[2, '½'], [3, '⅓'], [4, '¼']];
+const DROPS: [Rat, string][] = [[[0, 1], '0'], [[1, 2], '½'], [[1, 3], '⅓'], [[1, 4], '¼']];
+const SNAPS: [SnapDensity, string][] = [[2, '½'], [3, '⅓'], [4, '¼'], [5, '⅕'], [6, '⅙']];
 const SPLITS: [Rat | null, string][] = [[null, '–'], [[1, 4], '¼'], [[1, 3], '⅓'], [[1, 2], '½'], [[2, 3], '⅔'], [[3, 4], '¾']];
 
 const ratKey = (r: Rat | undefined | null): string => (r ? `${r[0]}/${r[1]}` : '');
@@ -142,7 +142,7 @@ export function createSidebar(d: SidebarDeps): Sidebar {
   // show what was asked; once it is dropped they show the present's counts again.
   let pending: PendingRepeat | null = null;
   let failed: Failed['geometry'] | null = null; // the last failed build, until a build lands
-  const rn = num(1, 4, '1'), rm = num(1, 4, '1');
+  const rn = num(1, MAX_REPEAT, '1'), rm = num(1, MAX_REPEAT, '1');
   const onRepeat = (): void => {
     const req = requestRepeat(d.recipe(), Number(rn.value), Number(rm.value), d.built(), failed);
     pending = req.pending;

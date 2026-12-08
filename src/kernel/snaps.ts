@@ -1,6 +1,6 @@
 import { lift } from './lattice';
 import { rat, ratAdd, ratMul, ratSub } from './rational';
-import type { Rat, Skeleton, SnapRef, Vec2 } from './types';
+import type { Rat, Skeleton, SnapDensity, SnapRef, Vec2 } from './types';
 
 type GSnap = Extract<SnapRef, { k: 'g' }>;
 type P = [Rat, Rat];
@@ -44,7 +44,7 @@ function ring(c: P[]): [P, P][] {
   return c.map((p, k) => [p, c[(k + 1) % c.length]] as [P, P]);
 }
 
-export function gridSnapCandidates(s: Skeleton, density: 2 | 3 | 4, cell: [number, number]): GSnap[] {
+export function gridSnapCandidates(s: Skeleton, density: SnapDensity, cell: [number, number]): GSnap[] {
   const { corners, centres, edges, spokes } = cellShape(s);
   const pts: P[] = [...corners, ...centres];
   for (const [p, q] of [...edges, ...spokes]) {

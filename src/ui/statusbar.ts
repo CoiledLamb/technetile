@@ -38,7 +38,7 @@ export interface Statusbar {
 
 const DRAW: [Tool, string][] = [['segment', 'S'], ['line', 'L'], ['circle', 'C'], ['arc', 'A']];
 const EDIT: [Tool, string][] = [['erase', 'E'], ['select', 'V']];
-const MODE: Record<SymMode, string> = { none: 'off', mirror: 'mirror', full: 'full' };
+const MODE: Record<SymMode, string> = { none: 'off', mirror: 'mirror', rotate: 'rotate', full: 'full' };
 
 export function createStatusbar(d: StatusbarDeps): Statusbar {
   let built: Built | null = null;

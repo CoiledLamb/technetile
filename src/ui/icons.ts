@@ -2,7 +2,7 @@
 // pressed button's colour reaches its icon. Constant markup only; nothing from a recipe goes in here.
 
 export type IconName = 'segment' | 'line' | 'circle' | 'arc' | 'erase' | 'select' | 'guide' | 'undo' | 'redo' | 'fit'
-  | 'sym-none' | 'sym-mirror' | 'sym-full' | 'lat-square' | 'lat-triangle' | 'lat-hexagon'
+  | 'sym-none' | 'sym-mirror' | 'sym-rotate' | 'sym-full' | 'lat-square' | 'lat-triangle' | 'lat-hexagon'
   | 'save-new' | 'rename' | 'delete' | 'yours' | 'backup' | 'load' | 'all' | 'search'
   | 'bev-square' | 'bev-chamfer' | 'bev-round' | 'bev-pillow' | 'bev-cove' | 'bev-ogee' | 'bev-step';
 
@@ -25,6 +25,7 @@ const BODY: Record<IconName, string> = {
   // Symmetry modes: the filled dot is the drawn point, hollow ones its copies, dashed lines the axes.
   'sym-none': '<line x1="8" y1="1.3" x2="8" y2="14.7" stroke-width="1.15" stroke-dasharray="1.4 1.6" stroke-linecap="butt" opacity="0.35"/><circle cx="4" cy="8" r="2" fill="currentColor" stroke="none" opacity="0.5"/><circle cx="12" cy="8" r="1.85" stroke-width="1.25" opacity="0.35"/>',
   'sym-mirror': '<line x1="8" y1="1.3" x2="8" y2="14.7" stroke-width="1.2" stroke-dasharray="1.4 1.6" stroke-linecap="butt"/><circle cx="4" cy="8" r="2.05" fill="currentColor" stroke="none"/><circle cx="12" cy="8" r="1.85" stroke-width="1.25"/>',
+  'sym-rotate': '<path d="M8 3.2 A4.8 4.8 0 1 1 3.4 6.6" stroke-width="1.05" stroke-dasharray="1.4 1.6" stroke-linecap="butt" opacity="0.72"/><path d="M8 3.2 L6.4 1.9 M8 3.2 L6.4 4.6" stroke-width="1.05" opacity="0.72"/><circle cx="8" cy="3.2" r="1.65" fill="currentColor" stroke="none"/><circle cx="12.8" cy="8" r="1.35" stroke-width="1.15"/><circle cx="8" cy="12.8" r="1.35" stroke-width="1.15"/><circle cx="3.2" cy="8" r="1.35" stroke-width="1.15"/>',
   'sym-full': '<g stroke-width="1.05" stroke-dasharray="1.4 1.6" stroke-linecap="butt" opacity="0.72"><line x1="8" y1="1.3" x2="8" y2="14.7"/><line x1="2.2" y1="4.65" x2="13.8" y2="11.35"/><line x1="2.2" y1="11.35" x2="13.8" y2="4.65"/></g><circle cx="5.28" cy="3.28" r="1.65" fill="currentColor" stroke="none"/><circle cx="10.72" cy="3.28" r="1.35" stroke-width="1.15"/><circle cx="13.45" cy="8" r="1.35" stroke-width="1.15"/><circle cx="10.72" cy="12.72" r="1.35" stroke-width="1.15"/><circle cx="5.28" cy="12.72" r="1.35" stroke-width="1.15"/><circle cx="2.55" cy="8" r="1.35" stroke-width="1.15"/>',
   // Lattices, each its own cell shape; the hexagon is pointy-top, as the kernel lays it out.
   'lat-square': '<rect x="3" y="3" width="10" height="10"/>',

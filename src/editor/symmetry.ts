@@ -13,7 +13,7 @@ import type { Built } from './kernelClient';
 import { nextSeq, type Recipe } from './recipe';
 import { nearestSnap, normalizeStroke, snapsNear } from './snaps';
 
-export type CopyMode = 'mirror' | 'full';
+export type CopyMode = 'mirror' | 'rotate' | 'full';
 
 const TAU = 2 * Math.PI;
 const LAT_EPS = 1e-6;    // lattice units: a symmetry fixes the centre up to a lattice vector within this
@@ -191,9 +191,14 @@ function sameShape(P: Period, a: Shape, b: Shape): boolean {
 
 interface Copy { refs: SnapRef[]; dir?: [number, number]; shape: Shape }
 
-/** The ops a mode applies: mirror is the identity and the near-vertical reflection; full is the whole stabiliser. */
+/**
+ * The ops a mode applies: mirror is the identity and the near-vertical reflection; rotate is the
+ * stabiliser's rotations only (det +1), for chiral patterns such as pinwheels and frets; full is the
+ * whole stabiliser.
+ */
 function opsFor(stab: Symmetry[], mode: CopyMode): Symmetry[] {
   if (mode === 'full') return stab;
+  if (mode === 'rotate') return stab.filter(s => det(s) > 0);
   const m = mirrorOf(stab);
   return m ? [stab[0], m] : [stab[0]];
 }

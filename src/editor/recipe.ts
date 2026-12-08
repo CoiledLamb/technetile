@@ -1,9 +1,9 @@
 // The recipe: what the editor saves, shares and undoes. Pure data, no DOM.
 
-import { normalizeSeq, validateGeometry, type Geometry } from '../kernel/index';
+import { normalizeSeq, validateGeometry, type Geometry, type SnapDensity } from '../kernel/index';
 import { DEFAULT_SURFACE, parseSurface, type Surface } from './surface';
 
-export interface Recipe { version: 1; geometry: Geometry; snapDensity: 2 | 3 | 4; surface: Surface }
+export interface Recipe { version: 1; geometry: Geometry; snapDensity: SnapDensity; surface: Surface }
 
 export const GREY_CUBE: Recipe = {
   version: 1,
@@ -40,7 +40,7 @@ export function parseRecipe(json: unknown): { recipe: Recipe } | { error: string
     }
     if (!isObject(cur.geometry)) return { error: 'bad shape' };
     const sd = cur.snapDensity ?? 2;
-    if (sd !== 2 && sd !== 3 && sd !== 4) return { error: 'bad snapDensity' };
+    if (sd !== 2 && sd !== 3 && sd !== 4 && sd !== 5 && sd !== 6) return { error: 'bad snapDensity' };
     const sf = parseSurface(cur.surface);
     if ('error' in sf) return sf;
     let geometry = JSON.parse(JSON.stringify(cur.geometry)) as Geometry;
