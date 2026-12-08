@@ -38,7 +38,7 @@ touch = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180">'
 
 # Banner: the mark tiled (tumbling blocks is the rhombille tiling) in faint shades of GitHub's own page background.
 # Three cubes of the field are lit in the real palette, in the app icon's arrangement (two over one), with the app's
-# glazed wordmark beside them. One file per GitHub theme; the README swaps them with <picture>.
+# glazed wordmark under them. One file per GitHub theme; the README swaps them with <picture>.
 # Page colours are Primer's bgColor-default / bgColor-muted (@primer/primitives 11.10.1); the third shade is ours.
 THEMES = {   # (shaded face = page, top face, left face), wordmark ink
     'dark': (('#0D1117', '#1A212B', '#151B23'), TEXT),
@@ -50,13 +50,13 @@ hw = s * math.sqrt(3) / 2
 wm = (repo / 'src/ui/wordmark.ts').read_text().split('const CUBE')[0]
 paths = re.findall(r' d="([^"]+)"', wm)
 assert len(paths) == 2, len(paths)
-wm_h, gap = 84, 44
+wm_h, gap = 64, 28
 k = wm_h / 822
 wm_w = 4907 * k
-x_left = (W - (4 * hw + gap + wm_w)) / 2
-X, Y = x_left + hw, H / 2 - 0.75 * s            # the top-left lit cube; the lattice is pinned to it
+top = (H - (3.5 * s + gap + wm_h)) / 2          # the cubes stand 3.5 s tall, the wordmark sits under them
+X, Y = W / 2 - hw, top + s                       # the top-left lit cube; the lattice is pinned to it
 lit = {(0, 0), (1, 0), (0, 1)}                   # (column, row): two cubes on row 0, one centred under them
-wx, wy = x_left + 4 * hw + gap, (H - wm_h) / 2
+wx, wy = (W - wm_w) / 2, top + 3.5 * s + gap
 
 def banner(faces, ink):
     field, glow = [], []
