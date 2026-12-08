@@ -36,11 +36,11 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 function setup() {
-  const host = new FakeEl('footer');
+  const host = new FakeEl('footer'), mapsHost = new FakeEl('div');
   const focusCanvas = vi.fn();
   const calls: string[] = [];
   const bar = createStatusbar({
-    host: host as unknown as HTMLElement,
+    host: host as unknown as HTMLElement, mapsHost: mapsHost as unknown as HTMLElement,
     onTool: t => calls.push(`tool ${t}`), onGuide: () => calls.push('guide'), onSym: () => calls.push('sym'),
     onUndo: () => calls.push('undo'), onRedo: () => calls.push('redo'), onFit: () => calls.push('fit'), onChannel: c => calls.push(`channel ${c}`),
     onWarning: () => undefined, focusCanvas,
@@ -50,21 +50,30 @@ function setup() {
   bar.setNotes(['a note']);
   const noteBtn = host.all().find(c => c.className.includes('sb-notes'))!;
   const panel = host.all().find(c => c.className.includes('sb-panel'))!;
-  const button = (label: string) => host.all().find(c => c.tag === 'button' && c.label() === label)!;
-  return { host, bar, noteBtn, panel, focusCanvas, calls, button };
+  const button = (label: string) => [...host.all(), ...mapsHost.all()].find(c => c.tag === 'button' && c.label() === label)!;
+  return { host, mapsHost, bar, noteBtn, panel, focusCanvas, calls, button };
 }
 
-test('the readout sits at the bar right, after the button groups', () => {
+test('the bar groups its buttons by kind: draw, edit, guide, mode, history, view; the readout sits at the right', () => {
   const { host } = setup();
-  expect(host.children.map(c => c.className)).toEqual(['grpb ed', 'grpb ed', 'grpb', 'grpb', 'read', 'sb-panel']);
-  const read = host.children[4];
+  expect(host.children.map(c => c.className)).toEqual(['grpb ed', 'grpb ed', 'grpb ed', 'grpb ed', 'grpb ed', 'grpb', 'read', 'sb-panel']);
+  const groups = host.children.slice(0, 6).map(g => g.children.map(b => b.label()));
+  expect(groups).toEqual([['segmentS', 'lineL', 'circleC', 'arcA'], ['eraseE', 'selectV'], ['guideG'], ['offM'], ['undo', 'redo'], ['fitF']]);
+  const read = host.children[6];
   expect(read.children.map(c => c.className)).toEqual(['sb-sym', 'sb-warn', 'sb-notes', 'sb-ms']);
   expect(read.children[3].textContent).toBe('3 ms');
 });
 
+test('channel buttons sit in their own host (the 3D stage head), not the bar', () => {
+  const { host, mapsHost } = setup();
+  expect(mapsHost.children.map(c => c.className)).toEqual(['grpb maps']);
+  expect(mapsHost.children[0].children.map(b => b.text())).toEqual(['lit', 'ALB', 'NRM', 'HGT', 'RGH', 'AO']);
+  expect(host.all().some(c => /^(lit|ALB)$/.test(c.text()))).toBe(false);
+});
+
 test('channel buttons fire onChannel and follow setChannel', () => {
-  const { host, bar, button, calls, focusCanvas } = setup();
-  const pressed = () => host.all().filter(c => c.attrs['aria-pressed'] === 'true' && /^(lit|albedo|normal|height|roughness|ambient occlusion)/.test(c.label())).map(c => c.attrs['aria-label']);
+  const { mapsHost, bar, button, calls, focusCanvas } = setup();
+  const pressed = () => mapsHost.all().filter(c => c.attrs['aria-pressed'] === 'true' && /^(lit|albedo|normal|height|roughness|ambient occlusion)/.test(c.label())).map(c => c.attrs['aria-label']);
   expect(pressed()).toEqual(['lit']);
   const b = button('albedoALB');
   expect(b.title).toBe('albedo (2)');
@@ -116,7 +125,7 @@ test('the symmetry button shows the mode; the pressed tool and toggles are marke
   expect(button('fullM').attrs['aria-pressed']).toBe('true');
   bar.setTool('arc', true);
   const pressed = host.all().filter(c => c.attrs['aria-pressed'] === 'true').map(c => c.label());
-  expect(pressed).toEqual(['arcA', 'guideG', 'fullM', 'litlit']);
+  expect(pressed).toEqual(['arcA', 'guideG', 'fullM']); // the bar only: the channels sit over the 3D view
 });
 
 test('notices button returns focus to the canvas, opening and closing', () => {

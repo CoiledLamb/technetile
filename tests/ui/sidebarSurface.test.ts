@@ -33,7 +33,7 @@ function setup(rect: { wMm: number; hMm: number } | null = { wMm: 300, hMm: 300 
     preview: s => previews.push(s), rect: () => rect, focusCanvas: () => undefined,
   });
   const byLabel = (l: string) => host.all().find(e => e.attrs['aria-label'] === l)!;
-  const section = host.all().find(e => e.tag === 'section' && e.children[0]?.textContent === 'Surface')!;
+  const section = host.all().find(e => e.tag === 'section' && e.children[0]?.textContent === 'surface')!;
   const err = section.children.find(c => c.className === 'sd-err')!;
   const auto = host.all().find(e => e.tag === 'button' && e.textContent === 'auto')!;
   const readout = host.all().find(e => e.tag === 'span' && /px\/m|^–$/.test(e.textContent))!;
@@ -109,6 +109,33 @@ test('the bevel picker: one glyph per profile, named only in title and aria-labe
   group.children[BEVELS.indexOf('cove')].fire('click');
   expect(commits.map(r => r.surface.bevel)).toEqual(['cove']);
   expect(pressed()).toEqual(['cove']);
+});
+
+test('the bevel menu: the row shows the current glyph and the size; the glyph opens the menu, a pick closes it', () => {
+  const { byLabel, host } = setup();
+  const menu = byLabel('bevel profile');
+  const pick = () => host.all().find(e => e.className === 'bevpick')!;
+  const row = host.all().find(e => e.children.includes(pick()))!;
+  expect(row.className).toBe('row two bevrow');
+  expect(row.children[2].children.map(c => c.tag)).toEqual(['input', 'i']); // size field, no prefix, unit inside
+  expect(row.children[2].children[1].textContent).toBe('mm');
+  expect(pick().attrs['aria-label']).toBe(`bevel: ${DEFAULT_SURFACE.bevel}`);
+  expect(menu.hidden).toBe(true);
+  pick().fire('click');
+  expect([menu.hidden, pick().attrs['aria-expanded']]).toEqual([false, 'true']);
+  menu.children[BEVELS.indexOf('ogee')].fire('click');
+  expect([menu.hidden, pick().attrs['aria-expanded']]).toEqual([true, 'false']);
+  expect(pick().attrs['aria-label']).toBe('bevel: ogee');
+  pick().fire('click');
+  pick().fire('click');
+  expect(menu.hidden).toBe(true);
+});
+
+test('units sit inside the fields: one per row, on its last field', () => {
+  const { host } = setup();
+  const units = host.all().filter(e => e.tag === 'i' && e.textContent !== '▾').map(e => e.textContent);
+  expect(units).toEqual(['mm', 'mm', 'cells', 'mm', 'mm', 'reps']); // cell w and h (the first hides in a two-field row)
+  expect(host.all().some(e => e.tag === 'section' && e.children[0]?.textContent === 'skeleton')).toBe(true);
 });
 
 test('auto toggles: clicked while on, it keeps the auto counts as fixed ones', () => {

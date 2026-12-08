@@ -1,5 +1,6 @@
-// The tool bar under the canvas: tool buttons, guide and symmetry-mode toggles, undo, redo and fit,
-// then the status readout on the right (symmetry label, ⚠N, notice count and panel, build time).
+// The tool bar under the canvas, its buttons grouped by kind (draw, edit, guide, symmetry mode, undo
+// and redo, fit), then the status readout on the right (symmetry label, ⚠N, notice count and panel,
+// build time). The 3D channel buttons go to their own host, the stage head over the 3D view.
 // The text comes from editor/status.ts; this file only draws and listens. Every button hands focus
 // back to the canvas, so its keys keep working.
 
@@ -12,6 +13,7 @@ import { isMac } from './platform';
 
 export interface StatusbarDeps {
   host: HTMLElement;
+  mapsHost: HTMLElement;           // the channel buttons' place, over the 3D view
   onTool(t: Tool): void;           // same path as the keys
   onGuide(): void;
   onSym(): void;                   // cycle the mode, as M does
@@ -34,7 +36,8 @@ export interface Statusbar {
   dispose(): void;
 }
 
-const TOOLS: [Tool, string][] = [['segment', 'S'], ['line', 'L'], ['circle', 'C'], ['arc', 'A'], ['erase', 'E'], ['select', 'V']];
+const DRAW: [Tool, string][] = [['segment', 'S'], ['line', 'L'], ['circle', 'C'], ['arc', 'A']];
+const EDIT: [Tool, string][] = [['erase', 'E'], ['select', 'V']];
 const MODE: Record<SymMode, string> = { none: 'off', mirror: 'mirror', full: 'full' };
 
 export function createStatusbar(d: StatusbarDeps): Statusbar {
@@ -74,27 +77,26 @@ export function createStatusbar(d: StatusbarDeps): Statusbar {
   };
   const press = (b: HTMLElement, on: boolean): void => b.setAttribute('aria-pressed', String(on));
 
-  const tools = mk('div', 'grpb ed');
+  /** A group of buttons; `ed` groups edit the recipe and hide while the canvas is view-only. */
+  const grp = (cls: string, ...kids: HTMLElement[]): HTMLElement => { const g = mk('div', cls); g.append(...kids); return g; };
   const toolBtns = new Map<Tool, HTMLButtonElement>();
-  for (const [t, key] of TOOLS) {
+  const toolGroup = (list: [Tool, string][]): HTMLElement => grp('grpb ed', ...list.map(([t, key]) => {
     const b = iconBtn('', t as IconName, key, () => d.onTool(t));
     toolBtns.set(t, b);
-    tools.append(b);
-  }
+    return b;
+  }));
 
   const guideBtn = iconBtn('', 'guide', 'G', () => d.onGuide());
   const symBtn = btn('', '', null, () => d.onSym());
   let shownMode: SymMode | null = null;
-  const toggles = mk('div', 'grpb ed');
-  toggles.append(guideBtn, symBtn);
 
-  const hist = mk('div', 'grpb');
-  const undoBtn = iconBtn('ed', 'undo', null, () => d.onUndo(), isMac ? '⌘Z' : 'Ctrl+Z');
-  const redoBtn = iconBtn('ed', 'redo', null, () => d.onRedo(), isMac ? '⇧⌘Z' : 'Ctrl+Y');
-  hist.append(undoBtn, redoBtn, iconBtn('', 'fit', 'F', () => d.onFit()));
+  const undoBtn = iconBtn('', 'undo', null, () => d.onUndo(), isMac ? '⌘Z' : 'Ctrl+Z');
+  const redoBtn = iconBtn('', 'redo', null, () => d.onRedo(), isMac ? '⇧⌘Z' : 'Ctrl+Y');
+  const groups = [toolGroup(DRAW), toolGroup(EDIT), grp('grpb ed', guideBtn), grp('grpb ed', symBtn),
+    grp('grpb ed', undoBtn, redoBtn), grp('grpb', iconBtn('', 'fit', 'F', () => d.onFit()))];
   const dim = (b: HTMLElement, can: boolean): void => { b.setAttribute('aria-disabled', String(!can)); b.classList.toggle('off', !can); };
 
-  const maps = mk('div', 'grpb');
+  const maps = mk('div', 'grpb maps');
   const chanBtns = new Map<Channel, HTMLButtonElement>();
   for (const { ch, label, key, name } of CHANNELS) {
     const b = mk('button', '', label);
@@ -122,7 +124,8 @@ export function createStatusbar(d: StatusbarDeps): Statusbar {
   read.append(sym, warnBtn, noteBtn, ms);
   const panel = mk('div', 'sb-panel');
   panel.hidden = true;
-  d.host.replaceChildren(tools, toggles, hist, maps, read, panel);
+  d.host.replaceChildren(...groups, read, panel);
+  d.mapsHost.replaceChildren(maps);
 
   const closePanel = (): void => { open = false; panel.hidden = true; };
   noteBtn.addEventListener('click', () => {

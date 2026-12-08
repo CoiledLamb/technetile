@@ -1,5 +1,6 @@
-// The page frame: sidebar | 2D canvas, the tool bar under the canvas. Below 900 px the sidebar and
-// the bar's edit buttons are hidden by CSS and the canvas is view-only. Later tasks write into the handles.
+// The page frame: sidebar | stages, the 2D tool bar under them. The stages' head carries the 2D/3D tabs
+// and the 3D channel buttons, over the 3D stage. Below 900 px the sidebar and the bar's edit buttons
+// are hidden by CSS and the canvas is view-only. Later tasks write into the handles.
 
 export const NARROW_QUERY = '(max-width: 899px)';
 /** From this width the 2D and 3D stages sit side by side; below it one shows at a time, chosen by the tabs. */
@@ -11,6 +12,7 @@ export interface Layout {
   stage: HTMLElement;   // the 2D pane: the canvas's positioned parent
   view3d: HTMLElement;  // the 3D floor's host
   tabs: HTMLElement;    // the 2D and 3D buttons, shown below WIDE_QUERY
+  head3d: HTMLElement;  // the 3D stage's buttons in the head: over the 3D stage when wide, beside the tabs while 3D shows
   showStage(which: '2d' | '3d'): void;
   only3d(): boolean;    // the 3D stage is the only one showing (the 2D one is hidden)
   setNote3d(text: string | null): void; // a short note in the 3D pane; null hides it
@@ -46,7 +48,10 @@ export function buildLayout(host: HTMLElement): Layout {
   const note = el('div', 'note3d');
   note.hidden = true;
   pane3d.append(view3d, note);
+  const head = el('div', 'stage-head');
   const tabs = el('div', 'stage-tabs');
+  const head3d = el('div', 'head3d');
+  head.append(tabs, head3d);
   const tabBtns = new Map<'2d' | '3d', HTMLButtonElement>();
   const wide = (): boolean => window.matchMedia(WIDE_QUERY).matches;
   const only3d = (): boolean => !wide() && stages.dataset.show === '3d';
@@ -65,11 +70,11 @@ export function buildLayout(host: HTMLElement): Layout {
     tabs.append(b);
   }
   showStage('2d');
-  stages.append(tabs, stage, pane3d);
+  stages.append(head, stage, pane3d);
   root.append(side, stages, bar);
   host.replaceChildren(root);
   const setNote3d = (text: string | null): void => { note.textContent = text ?? ''; note.hidden = text === null; };
-  return { root, sidebar, stage, view3d, tabs, showStage, only3d, setNote3d, canvas, bar };
+  return { root, sidebar, stage, view3d, tabs, head3d, showStage, only3d, setNote3d, canvas, bar };
 }
 
 /** True while the sidebar is hidden and the canvas must not edit. */

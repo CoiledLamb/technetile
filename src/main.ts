@@ -56,6 +56,7 @@ let symMode: string | null = null;
 const showNotes = (): void => statusbar.setNotes(symNote ? [...startupNotices, symNote.text] : startupNotices);
 const statusbar = createStatusbar({
   host: layout.bar,
+  mapsHost: layout.head3d,
   onTool: t => input?.setTool(t),
   onGuide: () => input?.toggleGuide(),
   onSym: () => input?.cycleSym(),

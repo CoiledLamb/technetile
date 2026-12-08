@@ -47,14 +47,12 @@ export function createSidebar(d: SidebarDeps): Sidebar {
     if (tag === 'button') (e as HTMLButtonElement).type = 'button';
     return e;
   };
-  /** A `label | control(s) | unit` row; `.two` when it holds two controls. */
-  const row = (label: string, kids: HTMLElement[], unit = ''): HTMLElement => {
+  /** A `label | control(s)` row; `.two` when it holds two controls. Units sit inside the fields (`pre`). */
+  const row = (label: string, kids: HTMLElement[]): HTMLElement => {
     const r = mk('div', kids.length === 2 ? 'row two' : 'row');
-    r.append(mk('span', '', label), ...kids, mk('i', '', unit));
+    r.append(mk('span', '', label), ...kids);
     return r;
   };
-  /** A row whose control also takes the unit's column. */
-  const wide = (r: HTMLElement): HTMLElement => { r.className += ' wide'; return r; };
   const section = (title: string, ...kids: HTMLElement[]): HTMLElement => {
     const s = mk('section', 'grp');
     s.append(mk('h2', '', title), ...kids);
@@ -75,11 +73,14 @@ export function createSidebar(d: SidebarDeps): Sidebar {
     i.type = 'number'; i.min = String(min); i.max = String(max); i.step = step;
     return i;
   };
-  /** A field with a dim one-letter prefix (w/h, x/y); the prefix shows only in a two-field row. */
-  const pre = (p: string, field: HTMLInputElement | HTMLSelectElement, name: string): HTMLElement => {
-    const w = mk('span', 'pre');
+  /** A field with a dim one-letter prefix (w/h, x/y), shown only in a two-field row, and a dim unit
+   *  suffix; the suffix of a two-field row's first field hides, so one unit closes the row. */
+  const pre = (p: string, field: HTMLInputElement | HTMLSelectElement, name: string, unit = ''): HTMLElement => {
+    const w = mk('span', unit ? 'pre u' : 'pre');
     field.setAttribute('aria-label', name);
-    w.append(mk('b', '', p), field);
+    if (p) w.append(mk('b', '', p));
+    w.append(field);
+    if (unit) { w.append(mk('i', '', unit)); w.setAttribute('style', `--u: ${unit.length}`); }
     return w;
   };
   const errLine = (): HTMLElement => { const e = mk('div', 'sd-err'); e.hidden = true; return e; };
@@ -148,11 +149,24 @@ export function createSidebar(d: SidebarDeps): Sidebar {
   const gw = num(0, 20, '0.5'), gd = num(0, 10, '0.5'), bs = num(0, 20, '0.5');
   const tx = num(1, 16, '1'), ty = num(1, 16, '1');
   // The bevel profiles as glyphs: the piece's top on the left, the drop into the joint on the right.
-  const bev = group(BEVELS.map((b): [Bevel, string] => [b, '']), v => apply(setSurface(d.recipe(), { bevel: v }), surfErr), 'bevels');
+  // One button shows the current glyph and opens the menu of all of them; a pick, Esc or focus leaving closes it.
+  const bevBtn = mk('button', 'bevpick'), bevCur = mk('span', 'cur');
+  bevBtn.append(bevCur, mk('i', '', '▾'));
+  bevBtn.setAttribute('aria-haspopup', 'true');
+  const bev = group(BEVELS.map((b): [Bevel, string] => [b, '']), v => { openBev(false); apply(setSurface(d.recipe(), { bevel: v }), surfErr); }, 'bevels');
   bev.el.setAttribute('role', 'group');
   bev.el.setAttribute('aria-label', 'bevel profile');
   for (const [v, b] of bev.btns) { b.append(icon(`bev-${v}`)); b.setAttribute('aria-label', v); b.title = v; }
-  bs.setAttribute('aria-label', 'bevel size');
+  const bevParts = [bevBtn, ...bev.btns.map(([, b]) => b)];
+  let bevOpen = false;
+  const openBev = (open: boolean): void => { bevOpen = open; bev.el.hidden = !open; bevBtn.setAttribute('aria-expanded', String(open)); };
+  openBev(false);
+  bevBtn.addEventListener('click', () => openBev(!bevOpen));
+  bev.el.addEventListener('pointerdown', e => e.preventDefault()); // a click on the menu keeps focus where it is
+  for (const el of bevParts) {
+    el.addEventListener('keydown', e => { if ((e as KeyboardEvent).key === 'Escape' && bevOpen) { openBev(false); bevBtn.focus(); } });
+    el.addEventListener('focusout', e => { if (!bevParts.includes((e as FocusEvent).relatedTarget as HTMLButtonElement)) openBev(false); });
+  }
   const autoBtn = mk('button', '', 'auto');
   autoBtn.title = 'automatic texture size';
   const autoSeg = mk('div', 'seg');
@@ -180,26 +194,28 @@ export function createSidebar(d: SidebarDeps): Sidebar {
   });
 
   const presetsHost = mk('section', 'grp presets');
+  const bevRow = row('bevel', [bevBtn, pre('', bs, 'bevel size', 'mm')]);
+  bevRow.className += ' bevrow';
+  bevRow.append(bev.el);
 
-  const chPre = pre('h', ch, 'cell h');
-  const cellRow = row('cell', [pre('w', cw, 'cell w'), chPre], 'mm');
+  const chPre = pre('h', ch, 'cell h', 'mm');
+  const cellRow = row('cell', [pre('w', cw, 'cell w', 'mm'), chPre]);
   const dropRow = row('drop', [drop.el]);
   const splitRow = row('split', [pre('x', ix, 'split x'), pre('y', iy, 'split y')]);
   d.host.replaceChildren(
     presetsHost,
-    section('Skeleton',
+    section('skeleton',
       row('lattice', [lat.el]), latErr,
       row('rotate', [rotEl]),
       cellRow, cellErr,
       dropRow, splitRow, dropErr,
-      row('repeat', [pre('x', rn, 'repeat x'), pre('y', rm, 'repeat y')], 'cells'), repErr, repNote,
+      row('repeat', [pre('x', rn, 'repeat x'), pre('y', rm, 'repeat y', 'cells')]), repErr, repNote,
       row('snap', [snap.el]),
     ),
-    section('Surface',
-      row('grout', [pre('w', gw, 'grout width'), pre('d', gd, 'grout depth')], 'mm'),
-      wide(row('bevel', [bev.el])),
-      row('', [bs], 'mm'),
-      row('texture', [pre('x', tx, 'texture x'), pre('y', ty, 'texture y')], 'reps'), surfErr,
+    section('surface',
+      row('grout', [pre('w', gw, 'grout width'), pre('d', gd, 'grout depth', 'mm')]),
+      bevRow,
+      row('texture', [pre('x', tx, 'texture x'), pre('y', ty, 'texture y', 'reps')]), surfErr,
       row('', [autoSeg, density]),
     ),
   );
@@ -217,6 +233,8 @@ export function createSidebar(d: SidebarDeps): Sidebar {
     const sf = r.surface ?? DEFAULT_SURFACE, rect = d.rect();
     gw.value = fmt(sf.groutMm); gd.value = fmt(sf.groutDepthMm); bs.value = fmt(sf.bevelMm);
     for (const [v, b] of bev.btns) b.setAttribute('aria-pressed', String(v === sf.bevel));
+    bevCur.replaceChildren(icon(`bev-${sf.bevel}`));
+    bevBtn.setAttribute('aria-label', `bevel: ${sf.bevel}`); bevBtn.title = sf.bevel;
     const ext = rect ? extentOf(sf, rect) : sf.extent;
     tx.value = ext ? String(ext[0]) : ''; ty.value = ext ? String(ext[1]) : '';
     autoBtn.setAttribute('aria-pressed', String(!sf.extent));
