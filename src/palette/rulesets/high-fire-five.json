@@ -1,10 +1,10 @@
 {
-  "version": 2,
+  "version": 3,
   "id": "high-fire-five",
   "name": "high-fire five",
   "about": "light ground, up to five hue families over four bands, a warm accent kept smallest",
   "evidence": [
-    "research \u00a71.1"
+    "research §1.1"
   ],
   "ground": {
     "band": "light",
@@ -90,7 +90,8 @@
       "strict": 10,
       "loose": 24
     },
-    "wells": 0.8
+    "wells": 0.8,
+    "farSecond": 0.5
   },
   "chroma": {
     "body": {

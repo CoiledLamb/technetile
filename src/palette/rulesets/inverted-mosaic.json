@@ -1,10 +1,10 @@
 {
-  "version": 2,
+  "version": 3,
   "id": "inverted-mosaic",
   "name": "inverted mosaic",
   "about": "dark ground with light pieces laid over it, two or three hue families",
   "evidence": [
-    "research \u00a71.3"
+    "research §1.3"
   ],
   "ground": {
     "band": "dark",
@@ -67,7 +67,8 @@
       "strict": 12,
       "loose": 30
     },
-    "wells": 0.8
+    "wells": 0.8,
+    "farSecond": 0.5
   },
   "chroma": {
     "body": {
@@ -100,8 +101,8 @@
   },
   "neighbours": {
     "minDL": {
-      "strict": 0.25,
-      "loose": 0.15
+      "strict": 0.18,
+      "loose": 0.1
     }
   },
   "separator": "dark"

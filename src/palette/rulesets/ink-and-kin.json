@@ -1,10 +1,10 @@
 {
-  "version": 2,
+  "version": 3,
   "id": "ink-and-kin",
   "name": "ink and kin",
   "about": "light ground, two neighbouring hue families across three bands",
   "evidence": [
-    "research \u00a71.2"
+    "research §1.2"
   ],
   "ground": {
     "band": "light",
@@ -93,7 +93,7 @@
   },
   "neighbours": {
     "minDL": {
-      "strict": 0.16,
+      "strict": 0.14,
       "loose": 0.1
     }
   },

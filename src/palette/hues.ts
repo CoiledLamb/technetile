@@ -42,6 +42,14 @@ export function familyCentres(k: number, r: Resolved, growth: boolean, existing:
   if (growth) {
     // offsets relative to the anchor, unwrapped
     const rel = out.map(h => { let d = mod360(h - anchor); if (d > 180) d -= 360; return d; });
+    // Reference pilot (spec §14): second families often sit far from the first. Drawn only when
+    // farSecond > 0, so rule-sets without it roll exactly as before. The far cap still applies.
+    if (r.farSecond > 0 && out.length === 1 && nearTarget >= 2 && rng() < r.farSecond) {
+      const lo = 100, hi = farCount() < farCap ? 180 : 145;
+      let h = NaN;
+      for (let t = 0; t < 64; t++) { const c = mod360(anchor + (rng() < 0.5 ? -1 : 1) * uni(rng, lo, hi)); if (inRange(c, range) && circDist(c, anchor) >= lo) { h = c; break; } }
+      if (Number.isFinite(h)) { rel.push(((mod360(h - anchor) + 180) % 360) - 180); out.push(h); }
+    }
     while (out.length < nearTarget) {
       const lo = Math.min(...rel), hi = Math.max(...rel), span = hi - lo;
       const room = GROWTH_SPAN - span;

@@ -29,7 +29,7 @@ export interface RuleSet {
   bands: Partial<Record<Band, Loosen<Range>>>;
   mids?: Loosen<Range>;
   caps?: Partial<Record<CapKey, number>>;
-  hues: { families: Loosen<Range>; spacing: Spacing; familyWidth: Loosen<number>; range?: Range; wells?: number };
+  hues: { families: Loosen<Range>; spacing: Spacing; familyWidth: Loosen<number>; range?: Range; wells?: number; farSecond?: number };
   chroma: { body: Loosen<Range> };
   accent?: { count: Loosen<Range>; band: Band; chroma: Range; hueRange?: Range };
   neighbours: { minDL: Loosen<number>; smallPiece?: { belowMm: number; factor: number } };
@@ -42,7 +42,7 @@ export interface RuleSet {
 export interface Resolved {
   groundBand: Band; groundChroma: Range;
   bands: Partial<Record<Band, Range>>; midsMax: number; caps: Partial<Record<CapKey, number>>;
-  families: Range; familiesLoose: Range; spacing: Spacing; familyWidth: number; hueRange?: Range; wells: number;
+  families: Range; familiesLoose: Range; spacing: Spacing; familyWidth: number; hueRange?: Range; wells: number; farSecond: number;
   body: Range; accentCount: Range; accentBand?: Band; accentChroma: Range; accentHueRange?: Range;
   minDL: number; smallPiece: { belowMm: number; factor: number }; minDE: number;
   separator: SeparatorMode;

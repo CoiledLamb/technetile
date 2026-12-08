@@ -17,7 +17,7 @@ const vector = (r: RuleSet) => JSON.stringify([r.ground.band, Object.keys(r.band
   r.accent?.count.strict ?? null, r.separator ?? 'ground-like', !!r.hues.range, r.minDE ?? 0.04]);
 
 describe('authored rule-sets', () => {
-  test('there are seven', () => expect(RULESETS).toHaveLength(7));
+  test('there are eight', () => expect(RULESETS).toHaveLength(8));
   test('every rule-set validates and ids are unique', () => {
     for (const f of readdirSync(DIR).filter(f => f.endsWith('.json'))) expect(() => validateRuleSet(JSON.parse(readFileSync(new URL(f, DIR), 'utf8')))).not.toThrow();
     expect(new Set(RULESETS.map(r => r.id)).size).toBe(RULESETS.length);

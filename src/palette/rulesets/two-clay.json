@@ -1,10 +1,10 @@
 {
-  "version": 2,
+  "version": 3,
   "id": "two-clay",
   "name": "two clay",
-  "about": "a warm clay body and one paler inlay across a single lightness gap",
+  "about": "a warm clay body, a paler inlay and sometimes a darker clay, across modest lightness gaps",
   "evidence": [
-    "research \u00a71.4"
+    "research §1.4"
   ],
   "ground": {
     "band": "mid-dark",
@@ -20,14 +20,14 @@
     }
   },
   "bands": {
-    "light": {
+    "mid-light": {
       "strict": [
-        0.84,
-        0.9
+        0.7,
+        0.78
       ],
       "loose": [
-        0.8,
-        0.92
+        0.66,
+        0.8
       ]
     },
     "mid-dark": {
@@ -39,12 +39,22 @@
         0.42,
         0.58
       ]
+    },
+    "dark": {
+      "strict": [
+        0.34,
+        0.42
+      ],
+      "loose": [
+        0.3,
+        0.46
+      ]
     }
   },
   "mids": {
     "strict": [
       1,
-      1
+      2
     ],
     "loose": [
       1,
@@ -86,8 +96,8 @@
   },
   "neighbours": {
     "minDL": {
-      "strict": 0.3,
-      "loose": 0.2
+      "strict": 0.18,
+      "loose": 0.12
     }
   },
   "separator": "none"

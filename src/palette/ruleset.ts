@@ -64,6 +64,7 @@ export function validateRuleSet(json: unknown): RuleSet {
   if (out.neighbours.minDL.loose > out.neighbours.minDL.strict) throw new RuleSetError('neighbours.minDL', 'loose must not exceed strict');
   if (j.hues.range !== undefined) out.hues.range = range(j.hues.range, 'hues.range', 0, 360);
   if (j.hues.wells !== undefined) { if (!isNum(j.hues.wells) || j.hues.wells < 0 || j.hues.wells > 1) throw new RuleSetError('hues.wells', 'expected a strength 0–1'); out.hues.wells = j.hues.wells; }
+  if (j.hues.farSecond !== undefined) { if (!isNum(j.hues.farSecond) || j.hues.farSecond < 0 || j.hues.farSecond > 1) throw new RuleSetError('hues.farSecond', 'expected a chance 0–1'); out.hues.farSecond = j.hues.farSecond; }
   if (j.mids !== undefined) out.mids = loosenRange(j.mids, 'mids', 0, 64);
   if (j.caps !== undefined) {
     out.caps = {};
@@ -114,6 +115,7 @@ export function resolveRuleSet(rule: RuleSet, wildness: Wildness): Resolved {
     families: roundR(lr(rule.hues.families, w.hue)), familiesLoose: [...rule.hues.families.loose] as Range, spacing: rule.hues.spacing,
     familyWidth: lerp(rule.hues.familyWidth.strict, rule.hues.familyWidth.loose, w.hue),
     wells: (rule.hues.wells ?? 0) * (1 - 0.5 * w.hue),
+    farSecond: rule.hues.farSecond ?? 0,
     body: lr(rule.chroma.body, w.chroma),
     accentCount: rule.accent ? roundR(lr(rule.accent.count, w.chroma)) : [0, 0],
     accentChroma: rule.accent ? [...rule.accent.chroma] as Range : [0, 0],
