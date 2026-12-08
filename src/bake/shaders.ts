@@ -189,6 +189,66 @@ export const BASE_FRAG = `${EDGE_LIB}void main() {
 `;
 
 /**
+ * Periodic noise for the marble: value noise, its octaves, a warp and Worley cell borders, every one
+ * periodic on the slab it is given. uOne is always 1: loop bounds read from a uniform stay loops, where
+ * D3D's compiler would unroll constant bounds and take seconds over it.
+ */
+const NOISE_LIB = /* glsl */ `
+uniform uint uSeed;
+uniform int uOne;
+// --- Noise, periodic on the slab ----------------------------------------------------------------
+
+uint hash3(uint x, uint y, uint z) {
+  uint h = x * 0x8da6b343u ^ y * 0xd8163841u ^ z * 0xcb1ab31fu;
+  h ^= h >> 16; h *= 0x7feb352du; h ^= h >> 15; h *= 0x846ca68bu; h ^= h >> 16;
+  return h;
+}
+float lattice(vec2 i, uint s) { return float(hash3(uint(i.x), uint(i.y), s) >> 8) / 16777216.0; }
+
+// Value noise in 0–1 with cells of about cellMm, a whole number of them across the slab.
+float pnoise(vec2 q, vec2 slab, float cellMm, uint s) {
+  vec2 n = max(vec2(1.0), floor(slab / cellMm + 0.5));
+  vec2 x = q / slab * n, i = floor(x), f = x - i;
+  f = f * f * (3.0 - 2.0 * f);
+  vec2 a = mod(i, n), b = mod(i + 1.0, n);
+  return mix(mix(lattice(a, s), lattice(vec2(b.x, a.y), s), f.x), mix(lattice(vec2(a.x, b.y), s), lattice(b, s), f.x), f.y);
+}
+
+// The same with cells of their own size per axis (cellMm.x along the flow).
+float pnoise(vec2 q, vec2 slab, vec2 cellMm, uint s) {
+  vec2 n = max(vec2(1.0), floor(slab / cellMm + 0.5));
+  vec2 x = q / slab * n, i = floor(x), f = x - i;
+  f = f * f * (3.0 - 2.0 * f);
+  vec2 a = mod(i, n), b = mod(i + 1.0, n);
+  return mix(mix(lattice(a, s), lattice(vec2(b.x, a.y), s), f.x), mix(lattice(vec2(a.x, b.y), s), lattice(b, s), f.x), f.y);
+}
+// Octaves of it, each half the cell of the last, in 0–1.
+float fbm(vec2 q, vec2 slab, vec2 cell, uint s, int oct, float gain) {
+  float a = 1.0, sum = 0.0, norm = 0.0;
+  for (int o = 0; o < oct * uOne; o++) { sum += a * pnoise(q, slab, cell, s + uint(o) * 31u); norm += a; a *= gain; cell *= 0.5; }
+  return sum / norm;
+}
+// A smooth offset in −0.5–0.5 per axis, to warp a field with.
+vec2 warp(vec2 q, vec2 slab, vec2 cell, uint s) { return vec2(fbm(q, slab, cell, s, 2, 0.5), fbm(q, slab, cell, s + 101u, 2, 0.5)) - 0.5; }
+
+// Worley F2 − F1 in mm, periodic on the slab: small along the borders between cells.
+float cellGap(vec2 q, vec2 slab, float cellMm, uint sd) {
+  vec2 n = max(vec2(1.0), floor(slab / cellMm + 0.5));
+  vec2 x = q / slab * n, i = floor(x), f = x - i, mm = slab / n;
+  float f1 = 1e9, f2 = 1e9;
+  for (int dy = -uOne; dy <= uOne; dy++) for (int dx = -uOne; dx <= uOne; dx++) {
+    vec2 c = mod(i + vec2(dx, dy), n);
+    uint h = hash3(uint(c.x), uint(c.y), sd);
+    vec2 jit = 0.1 + 0.8 * vec2(float(h & 0xffffu), float(h >> 16)) / 65535.0;
+    float dist = length((vec2(dx, dy) + jit - f) * mm);
+    if (dist < f1) { f2 = f1; f1 = dist; } else if (dist < f2) f2 = dist;
+  }
+  return f2 - f1;
+}
+
+`;
+
+/**
  * The marble pass (plan 4a §5.4). Per sub-sample, the base pass's grout and inlay weights give the
  * piece weight w; the piece instance is found by the nearest-edge rule over the extent (pieces.ts
  * holds its CPU twin); the point is turned into that instance's window on the slab and shaded there:
@@ -201,7 +261,7 @@ export const BASE_FRAG = `${EDGE_LIB}void main() {
  * once; only grout weights (near a joint) and vein cores run per sub-sample. Texels that straddle an
  * edge do everything per sub-sample.
  */
-export const MARBLE_FRAG = `${EDGE_LIB}
+export const MARBLE_FRAG = `${EDGE_LIB}${NOISE_LIB}
 uniform vec2 uExtentMm;
 uniform sampler2D uPEdges, uPSides, uPInst; // uPInst: two texels per instance
 uniform isampler2D uPStarts, uPItems;
@@ -218,12 +278,11 @@ uniform int uVSegsW, uVStartsW, uVItemsW, uVSegsW1, uVStartsW1, uVItemsW1;
 uniform ivec2 uVGrid, uVGrid1;
 
 uniform vec3 uBaseCol, uVeinCol, uFineCol;
-// Always 1: loop bounds read from a uniform stay loops, where D3D's compiler would unroll constant
-// bounds and take seconds over it.
-uniform int uOne;
-uniform float uCloud, uGrain, uContrast, uFracture, uWash, uStreak, uWidthMm, uRough;
-uniform uint uSeed;
+uniform float uCloud, uGrain, uContrast, uRough;
 uniform int uDebug;
+// The ground and wash fields of each network's slab (fieldFrag below), and the size of their texels in mm.
+uniform sampler2D uFieldG, uFieldV, uFieldG1, uFieldV1;
+uniform float uFieldMm;
 
 const float FOOT_CAP = ${f(VEIN_FOOT_CAP_MM)};  // a vein's box filter is at most this wide; coarse texels average many sub-samples
 const float H_FAST = ${f(VEIN_FAST_MM)};        // texels with a half-diagonal up to this gather their veins once
@@ -306,72 +365,16 @@ vec4 instanceAt(vec2 p) {
   return vec4(texelFetch(uPSides, at(2 * be + (s >= 0.0 ? 0 : 1), uPSidesW), 0).xyz, bd);
 }
 
-// --- Noise, periodic on the slab ----------------------------------------------------------------
-
-uint hash3(uint x, uint y, uint z) {
-  uint h = x * 0x8da6b343u ^ y * 0xd8163841u ^ z * 0xcb1ab31fu;
-  h ^= h >> 16; h *= 0x7feb352du; h ^= h >> 15; h *= 0x846ca68bu; h ^= h >> 16;
-  return h;
-}
-float lattice(vec2 i, uint s) { return float(hash3(uint(i.x), uint(i.y), s) >> 8) / 16777216.0; }
-
-// Value noise in 0–1 with cells of about cellMm, a whole number of them across the slab.
-float pnoise(vec2 q, vec2 slab, float cellMm, uint s) {
-  vec2 n = max(vec2(1.0), floor(slab / cellMm + 0.5));
-  vec2 x = q / slab * n, i = floor(x), f = x - i;
-  f = f * f * (3.0 - 2.0 * f);
-  vec2 a = mod(i, n), b = mod(i + 1.0, n);
-  return mix(mix(lattice(a, s), lattice(vec2(b.x, a.y), s), f.x), mix(lattice(vec2(a.x, b.y), s), lattice(b, s), f.x), f.y);
-}
-
-// The same with cells of their own size per axis (cellMm.x along the flow).
-float pnoise(vec2 q, vec2 slab, vec2 cellMm, uint s) {
-  vec2 n = max(vec2(1.0), floor(slab / cellMm + 0.5));
-  vec2 x = q / slab * n, i = floor(x), f = x - i;
-  f = f * f * (3.0 - 2.0 * f);
-  vec2 a = mod(i, n), b = mod(i + 1.0, n);
-  return mix(mix(lattice(a, s), lattice(vec2(b.x, a.y), s), f.x), mix(lattice(vec2(a.x, b.y), s), lattice(b, s), f.x), f.y);
-}
-// Octaves of it, each half the cell of the last, in 0–1.
-float fbm(vec2 q, vec2 slab, vec2 cell, uint s, int oct, float gain) {
-  float a = 1.0, sum = 0.0, norm = 0.0;
-  for (int o = 0; o < oct * uOne; o++) { sum += a * pnoise(q, slab, cell, s + uint(o) * 31u); norm += a; a *= gain; cell *= 0.5; }
-  return sum / norm;
-}
-// A smooth offset in −0.5–0.5 per axis, to warp a field with.
-vec2 warp(vec2 q, vec2 slab, vec2 cell, uint s) { return vec2(fbm(q, slab, cell, s, 2, 0.5), fbm(q, slab, cell, s + 101u, 2, 0.5)) - 0.5; }
-
-// Worley F2 − F1 in mm, periodic on the slab: small along the borders between cells.
-float cellGap(vec2 q, vec2 slab, float cellMm, uint sd) {
-  vec2 n = max(vec2(1.0), floor(slab / cellMm + 0.5));
-  vec2 x = q / slab * n, i = floor(x), f = x - i, mm = slab / n;
-  float f1 = 1e9, f2 = 1e9;
-  for (int dy = -uOne; dy <= uOne; dy++) for (int dx = -uOne; dx <= uOne; dx++) {
-    vec2 c = mod(i + vec2(dx, dy), n);
-    uint h = hash3(uint(c.x), uint(c.y), sd);
-    vec2 jit = 0.1 + 0.8 * vec2(float(h & 0xffffu), float(h >> 16)) / 65535.0;
-    float dist = length((vec2(dx, dy) + jit - f) * mm);
-    if (dist < f1) { f2 = f1; f1 = dist; } else if (dist < f2) f2 = dist;
-  }
-  return f2 - f1;
-}
-
 // --- Shading -------------------------------------------------------------------------------------
 
 // How far a vein of width w reaches: its halo to 1.85 × (w + 0.8), the edge noise, half a capped footprint
 // (the baker's veinNear, which packs the bins).
 float veinNear(float w) { return 1.85 * (w + 0.8) + 0.75 * (0.6 * w + 0.3) + 0.5 * FOOT_CAP; }
-// A main vein's wash: a wide soft shadow, out to 1.85 × (2w + 3). Its fracture zone: where the fracture
-// network thickens, out to 1.3 × zoneHalf(w) (the baker's veinReach, which packs the bins).
+// A main vein's wash: a wide soft shadow, out to 1.85 × (2w + 3) (the baker's veinReach, which packs the bins).
 float washR(float w) { return 2.0 * w + 3.0; }
-float zoneHalf(float w) { return uFracture * (12.0 + 3.0 * w); }
-float segReach(float w, float tier) {
-  if (tier > 0.5) return veinNear(w);
-  return max(max(veinNear(w), 1.85 * washR(w)), 1.3 * zoneHalf(w));
-}
-// What the vein loop found near the main veins, read and cleared by finishVeins: how deep q is in a
-// fracture zone (0 outside, 1 on the vein), and the strongest wash.
-float gZone = 0.0, gWash = 0.0;
+float segReach(float w, float tier) { return tier > 0.5 ? veinNear(w) : max(veinNear(w), 1.85 * washR(w)); }
+// The strongest main-vein wash the vein loop found at q, read and cleared by finishVeins.
+float gWash = 0.0;
 
 int vStart(int b, bool w) { return w ? texelFetch(uVStarts1, at(b, uVStartsW1), 0).r : texelFetch(uVStarts, at(b, uVStartsW), 0).r; }
 int vItem(int k, bool w) { return w ? texelFetch(uVItems1, at(k, uVItemsW1), 0).r : texelFetch(uVItems, at(k, uVItemsW), 0).r; }
@@ -383,48 +386,20 @@ int vBin(vec2 q, bool w) {
   return bin.y * grid.x + bin.x;
 }
 
-// Ground: value mottles at three scales; saturation follows the base's own hue, never the vein's.
-vec3 groundAt(vec2 q, bool w) {
-  vec2 slab = w ? uSlab1 : uSlab;
-  vec2 st = vec2(1.0 + 2.0 * uStreak, 1.0);
-  float cloud = 0.35 * (pnoise(q, slab, 420.0 * st, uSeed) - 0.5) + 0.3 * (pnoise(q, slab, 160.0 * st, uSeed + 1u) - 0.5) + 0.2 * (pnoise(q, slab, 55.0 * st, uSeed + 2u) - 0.5) + 0.15 * (pnoise(q, slab, 20.0 * st, uSeed + 18u) - 0.5);
-  float tint = pnoise(q, slab, 300.0, uSeed + 3u) - 0.5;
-  // Grain: speckle about 2 mm across (and a softer 6 mm octave), sharpened so it reads as specks, not haze.
-  // Dark specks are warmer than light ones: blue moves most, red least.
-  float g1 = pnoise(q, slab, 2.0, uSeed + 6u) - 0.5;
-  float g2 = pnoise(q, slab, 6.0, uSeed + 7u) - 0.5;
-  float grain = 0.7 * sign(g1) * pow(2.0 * abs(g1), 0.6) * 0.5 + 0.3 * g2;
+// Ground at q from the fields: value mottles, tint and grain over the base colour, then the wash patches in
+// the fine colour and their seams in the vein colour; .b of fv is the crack network, for finishVeins.
+vec3 groundAt(vec2 q, bool w, out vec3 fv) {
+  vec2 uv = q / (w ? uSlab1 : uSlab);
+  float lod = log2(max(1.0, uFoot / uFieldMm));
+  vec4 fg = w ? textureLod(uFieldG1, uv, lod) : textureLod(uFieldG, uv, lod);
+  fv = (w ? textureLod(uFieldV1, uv, lod) : textureLod(uFieldV, uv, lod)).rgb;
+  float cloud = fg.r - 0.5, tint = fg.g - 0.5, grain = fg.b - 0.5;
   float luma = dot(uBaseCol, vec3(0.2126, 0.7152, 0.0722));
   vec3 col = (uBaseCol + (uBaseCol - luma) * tint * 0.6 * uCloud) * (1.0 + (0.9 * uCloud + 1.1 * uCloud * uCloud * uCloud) * cloud);
+  // Dark specks are warmer than light ones: blue moves most, red least.
   col *= 1.0 + (0.12 * uGrain + 0.35 * uGrain * uGrain * uGrain) * grain * vec3(0.8, 1.0, 1.35);
-  // Wash: large warped patches of vein colour, stretched along the flow, their size following the vein
-  // width; soft and partial at low contrast, crisp and solid at high.
-  if (uWash > 0.0) {
-    vec2 cp = vec2(1.0 + 5.0 * uStreak, 1.0) * (14.0 + 7.0 * uWidthMm);
-    vec2 qw = q + 0.9 * cp.y * warp(q, slab, cp, uSeed + 20u);
-    float f = fbm(qw, slab, cp, uSeed + 22u, 5, 0.62);
-    float thr = mix(0.66, 0.4, uWash);
-    float soft = mix(0.12, 0.015, uContrast);
-    float p = smoothstep(thr, thr + soft, f);
-    p *= (0.45 + 0.55 * fbm(qw, slab, vec2(0.5, 0.12) * cp, uSeed + 24u, 3, 0.6)) * (0.6 + 0.4 * smoothstep(thr, thr + 0.18, f));
-    // Streak lines inside the patches, along the flow.
-    float sl = fbm(qw, slab, vec2(0.6, 0.08) * cp, uSeed + 32u, 2, 0.5);
-    float streakLine = p * (1.0 - smoothstep(0.006, 0.02, abs(sl - 0.5))) * smoothstep(0.4, 0.7, pnoise(qw, slab, 0.4 * cp, uSeed + 34u));
-    // Clasts: pale islands of every size inside the patches, a finer warped field above a threshold, some
-    // outlined in vein colour.
-    vec2 cc = vec2(1.0 + 1.5 * uStreak, 1.0) * (6.0 + 3.0 * uWidthMm);
-    vec2 qh = qw + 0.6 * cc.y * warp(qw, slab, cc, uSeed + 28u);
-    float h = fbm(qh, slab, cc, uSeed + 30u, 3, 0.55);
-    float holes = smoothstep(0.56, 0.6, h);
-    float rim = p * (1.0 - smoothstep(0.004, 0.012, abs(h - 0.58)));
-    p *= 1.0 - 0.85 * holes;
-    col = mix(col, uFineCol, p * mix(0.35, 1.0, uContrast));
-    // A seam of vein colour along the patch edges, strongest at high contrast and on part of the edges.
-    float e = abs(f - thr) / (0.006 + 0.004 * soft / 0.12);
-    float seam = (1.0 - smoothstep(0.6, 1.4, e)) * smoothstep(0.25, 0.55, pnoise(qw, slab, 0.6 * cp, uSeed + 26u));
-    col = mix(col, uVeinCol, max(max(seam, 0.7 * rim), 0.6 * streakLine) * uContrast * 0.85);
-  }
-  return col;
+  col = mix(col, uFineCol, fv.r * mix(0.35, 1.0, uContrast));
+  return mix(col, uVeinCol, fv.g * uContrast * 0.85);
 }
 
 // One vein segment's (bold, fine) at q: a crisp core box-filtered over the footprint, a soft halo, the
@@ -443,10 +418,6 @@ void veinSeg(vec2 q, int s, bool w, inout float bold, inout float fine, inout fl
     float it0 = mix(s1.z, s1.w, t);
     float wr = washR(vw);
     gWash = max(gWash, it0 * smoothstep(1.0, 10.0, vw) * exp(-(d * d) / (wr * wr)));
-    if (uFracture > 0.0) {
-      float zh = zoneHalf(vw) * (0.75 + 0.5 * pnoise(q, slab, 60.0, uSeed + 9u));
-      gZone = max(gZone, smoothstep(zh, 0.3 * zh, d));
-    }
   }
   if (d > veinNear(max(s1.x, s1.y))) return;
   if (disp > 9.0) disp = (pnoise(q, slab, 2.4, uSeed + 4u) - 0.5) + 0.5 * (pnoise(q, slab, 0.9, uSeed + 5u) - 0.5);
@@ -462,32 +433,11 @@ void veinSeg(vec2 q, int s, bool w, inout float bold, inout float fine, inout fl
   if (tier < 1.5) bold = max(bold, v); else fine = max(fine, v);
 }
 
-// Cracks at q, 0–1: lightly warped cell borders, mostly straight runs meeting at angles. Density a runs from
-// a few thin cracks between plates a hand across (a ≈ 0.2) to small clasts in a thick fill (a ≈ 1); some
-// borders are left out, more so at low a, and the strength wanders along each. A finer net of cells a
-// third the size fills in between, fainter.
-float crackNet(vec2 q, vec2 slab, float cell, float th, float vis, uint s) {
-  vec2 qw = q + 0.3 * cell * warp(q, slab, vec2(cell), s);
-  float aa = max(0.35, 0.5 * uFoot);
-  float line = 1.0 - smoothstep(th - aa, th + aa, cellGap(qw, slab, cell, s + 3u));
-  return line * smoothstep(vis, vis + 0.15, pnoise(qw, slab, 0.8 * cell, s + 5u)) * (0.4 + 0.6 * pnoise(q, slab, 0.25 * cell, s + 7u));
-}
-float cracksAt(vec2 q, vec2 slab, float a) {
-  float cell = mix(260.0, 18.0, sqrt(a));
-  float big = crackNet(q, slab, cell, 0.2 + 8.0 * a * a * a, 0.62 - 0.7 * a, uSeed + 12u);
-  float small = crackNet(q, slab, 0.35 * cell, 0.15 + 2.0 * a * a, 0.62 - 0.5 * a, uSeed + 40u);
-  return max(big, (0.25 + 0.45 * a) * small);
-}
-
-vec4 finishVeins(vec3 ground, float bold, float fine, vec2 q, bool w) {
+vec4 finishVeins(vec3 ground, float bold, float fine, float crack) {
   float gain = 2.0 * uContrast;
-  vec2 slab = w ? uSlab1 : uSlab;
   if (gWash > 0.0) bold = max(bold, min(1.0, 0.3 * gain * gWash));
-  if (uFracture > 0.0) {
-    float a = clamp(uFracture * (0.55 + 0.45 * pnoise(q, slab, 400.0, uSeed + 17u)) + 0.6 * uFracture * gZone, 0.0, 1.0);
-    bold = max(bold, min(1.0, gain * cracksAt(q, slab, a)));
-  }
-  gZone = 0.0; gWash = 0.0;
+  bold = max(bold, min(1.0, gain * crack));
+  gWash = 0.0;
   vec3 col = mix(ground, uVeinCol, bold);
   col = mix(col, uFineCol, fine * (1.0 - bold));
   return vec4(col, uRough);
@@ -524,77 +474,148 @@ const int NEAR = 16;
 
 void main() {
   ivec2 texel = ivec2(gl_FragCoord.xy);
-  float n = float(uS * uS);
-  vec2 pc = mod((vec2(texel) + 0.5) * uTexel, uExtentMm);
-  // Fast: no piece edge within half a texel diagonal, so every sub-sample lies in the centre's instance. With
-  // no joint or inlay within reach either, every sub-sample is whole piece and the grout loop is skipped.
+  int n = uS * uS;
   float hd = 0.5 * length(uTexel);
-  vec4 ii = instanceAt(pc);
-  if (uDebug == 1) { // the instance at the texel centre, −1 within half a grout width of an edge
-    pc_fragColor = vec4(ii.w < uGroutHalf ? -1.0 : ii.x, 0.0, 0.0, 1.0);
+  // The ground is smooth at this scale on a fine texel, where the veins near the texel are gathered once.
+  bool fineT = hd <= H_FAST;
+  // Step −1 looks at the texel centre. Fast: no piece edge within half a texel diagonal, so every sub-sample
+  // lies in the centre's instance; whole: no joint or inlay within reach either, so the grout loop is
+  // skipped. Steps 0 … n−1 are the sub-samples, all in one loop so that each heavy function is inlined
+  // once and the shader stays quick to compile.
+  vec4 ii = vec4(-1.0, 0.0, 0.0, 0.0);
+  bool fast = false, whole = false, useNear = false;
+  int near[NEAR];
+  int nn = 0;
+  vec2 qc = vec2(0.0), qm = vec2(0.0);
+  vec4 sum = vec4(0.0);
+  for (int si = -1; si < n; si++) {
+    vec2 p = si < 0 ? (vec2(texel) + 0.5) * uTexel : (vec2(texel) + (vec2(si % uS, si / uS) + 0.5) / float(uS)) * uTexel;
+    float wt = 1.0;
+    if (si >= 0 && !whole) { vec2 gi = groutInlay(p); wt = 1.0 - gi.x - gi.y * (1.0 - gi.x); if (wt <= 0.0) continue; }
+    vec2 pe = mod(p, uExtentMm);
+    vec4 jj = si >= 0 && fast ? ii : instanceAt(pe);
+    if (si < 0) {
+      ii = jj;
+      if (uDebug == 1) { // the instance at the texel centre, −1 within half a grout width of an edge
+        pc_fragColor = vec4(ii.w < uGroutHalf ? -1.0 : ii.x, 0.0, 0.0, 1.0);
+        return;
+      }
+      fast = ii.w > hd && ii.x >= 0.0;
+      whole = fast && ii.w > hd + max(uGroutHalf, uHasInlay == 1 ? INLAY_HALF : 0.0) + uFoot;
+    }
+    if (jj.x < 0.0) continue;
+    int ix = int(jj.x + 0.5);
+    vec4 inst = texelFetch(uPInst, at(2 * ix, uPInstW), 0);
+    bool wr = texelFetch(uPInst, at(2 * ix + 1, uPInstW), 0).x > 0.5;
+    vec2 slab = wr ? uSlab1 : uSlab;
+    vec2 qu = windowAt(inst, pe, jj.yz);
+    if (si < 0) {
+      if (fast && fineT) { // gather the veins near the texel, in the frame of the centre's bin
+        qc = qu; qm = mod(qu, slab);
+        int b = vBin(qm, wr);
+        int k1 = vStart(b + 1, wr);
+        for (int k = vStart(b, wr); k < k1 && nn <= NEAR; k++) {
+          int sg = vItem(k, wr);
+          vec4 s0 = vSeg(2 * sg, wr), s1 = vSeg(2 * sg + 1, wr);
+          vec2 a = s0.xy, ab = s0.zw - a;
+          float l2 = dot(ab, ab);
+          float t = l2 > 0.0 ? clamp(dot(qm - a, ab) / l2, 0.0, 1.0) : 0.0;
+          if (length(qm - a - t * ab) > segReach(max(s1.x, s1.y), floor(s1.z * 0.5)) + hd) continue;
+          if (nn < NEAR) near[nn] = sg;
+          nn++;
+        }
+        useNear = nn <= NEAR;
+      }
+      continue;
+    }
+    // In the centre's bin frame when reading the gathered veins, else reduced onto the slab.
+    vec2 q = useNear ? qm + (qu - qc) : mod(qu, slab);
+    vec3 fv;
+    vec3 g = groundAt(q, wr, fv);
+    float bold = 0.0, fine = 0.0, disp = 10.0;
+    int b = useNear ? 0 : vBin(q, wr);
+    int k0 = useNear ? 0 : vStart(b, wr), k1 = useNear ? nn : vStart(b + 1, wr);
+    for (int k = k0; k < k1; k++) veinSeg(q, useNear ? near[k] : vItem(k, wr), wr, bold, fine, disp);
+    vec4 m = finishVeins(g, bold, fine, fv.b);
+    m.rgb *= 1.0 + 0.06 * inst.w;
+    m.a = clamp(m.a + 0.03 * inst.w, 0.0, 1.0);
+    sum += wt * m;
+  }
+  pc_fragColor = sum / float(n);
+}
+`;
+
+/**
+ * A marble network's fields, drawn once per slab and kept while their controls hold still: per texel of a
+ * grid over the slab, .r cloud, .g tint and .b grain, each 0.5 + its value, for uWhich 0; .r the wash
+ * patches' strength, .g their seams and streak lines, .b the crack network, for uWhich 1. The marble pass
+ * reads them filtered, so the heavy noise runs once per field texel instead of per sub-sample.
+ */
+export const FIELD_FRAG = `${NOISE_LIB}
+precision highp float;
+uniform vec2 uSlab, uFieldN;
+uniform int uWhich;
+uniform float uFracture, uWash, uStreak, uWidthMm, uContrast, uFieldMm;
+
+// Cracks at q, 0–1: lightly warped cell borders, mostly straight runs meeting at angles. Density a runs from
+// a few thin cracks between plates a hand across (a ≈ 0.2) to small clasts in a thick fill (a ≈ 1); some
+// borders are left out, more so at low a, and the strength wanders along each. A finer net of cells a
+// third the size fills in between, fainter.
+float crackNet(vec2 q, vec2 slab, float cell, float th, float vis, uint s) {
+  vec2 qw = q + 0.3 * cell * warp(q, slab, vec2(cell), s);
+  float aa = max(0.35, 0.5 * uFieldMm);
+  float line = 1.0 - smoothstep(th - aa, th + aa, cellGap(qw, slab, cell, s + 3u));
+  return line * smoothstep(vis, vis + 0.15, pnoise(qw, slab, 0.8 * cell, s + 5u)) * (0.4 + 0.6 * pnoise(q, slab, 0.25 * cell, s + 7u));
+}
+float cracksAt(vec2 q, vec2 slab, float a) {
+  float cell = mix(260.0, 18.0, sqrt(a));
+  float big = crackNet(q, slab, cell, 0.2 + 8.0 * a * a * a, 0.62 - 0.7 * a, uSeed + 12u);
+  float small = crackNet(q, slab, 0.35 * cell, 0.15 + 2.0 * a * a, 0.62 - 0.5 * a, uSeed + 40u);
+  return max(big, (0.25 + 0.45 * a) * small);
+}
+
+
+void main() {
+  vec2 q = gl_FragCoord.xy / uFieldN * uSlab;
+  vec2 slab = uSlab;
+  if (uWhich == 0) {
+    vec2 st = vec2(1.0 + 2.0 * uStreak, 1.0);
+    float cloud = 0.35 * (pnoise(q, slab, 420.0 * st, uSeed) - 0.5) + 0.3 * (pnoise(q, slab, 160.0 * st, uSeed + 1u) - 0.5) + 0.2 * (pnoise(q, slab, 55.0 * st, uSeed + 2u) - 0.5) + 0.15 * (pnoise(q, slab, 20.0 * st, uSeed + 18u) - 0.5);
+    float tint = pnoise(q, slab, 300.0, uSeed + 3u) - 0.5;
+    // Grain: speckle about 2 mm across (and a softer 6 mm octave), sharpened so it reads as specks, not haze.
+    float g1 = pnoise(q, slab, 2.0, uSeed + 6u) - 0.5;
+    float g2 = pnoise(q, slab, 6.0, uSeed + 7u) - 0.5;
+    float grain = 0.7 * sign(g1) * pow(2.0 * abs(g1), 0.6) * 0.5 + 0.3 * g2;
+    pc_fragColor = vec4(cloud + 0.5, tint + 0.5, grain + 0.5, 1.0);
     return;
   }
-  bool fast = ii.w > hd && ii.x >= 0.0;
-  bool whole = fast && ii.w > hd + max(uGroutHalf, uHasInlay == 1 ? INLAY_HALF : 0.0) + uFoot;
-  // The ground is smooth next to its smallest cloud: on a fine texel it is read once per instance met.
-  bool fineT = hd <= H_FAST;
-  // On a fast fine texel the veins near it are gathered once, in the frame of the centre's bin.
-  int near[NEAR];
-  int nn = NEAR + 1;
-  vec2 qc = vec2(0.0), qm = vec2(0.0);
-  if (fast && fineT) {
-    int ix = int(ii.x + 0.5);
-    vec4 inst = texelFetch(uPInst, at(2 * ix, uPInstW), 0);
-    bool w = texelFetch(uPInst, at(2 * ix + 1, uPInstW), 0).x > 0.5;
-    qc = windowAt(inst, pc, ii.yz);
-    qm = mod(qc, w ? uSlab1 : uSlab);
-    nn = 0;
-    int b = vBin(qm, w);
-    int k1 = vStart(b + 1, w);
-    for (int k = vStart(b, w); k < k1 && nn <= NEAR; k++) {
-      int sg = vItem(k, w);
-      vec4 s0 = vSeg(2 * sg, w), s1 = vSeg(2 * sg + 1, w);
-      vec2 a = s0.xy, ab = s0.zw - a;
-      float l2 = dot(ab, ab);
-      float t = l2 > 0.0 ? clamp(dot(qm - a, ab) / l2, 0.0, 1.0) : 0.0;
-      if (length(qm - a - t * ab) > segReach(max(s1.x, s1.y), floor(s1.z * 0.5)) + hd) continue;
-      if (nn < NEAR) near[nn] = sg;
-      nn++;
-    }
+  float p = 0.0, seamAll = 0.0, crack = 0.0;
+  // Wash: large warped patches, stretched along the flow, their size following the vein width; soft at low
+  // contrast, crisp at high.
+  if (uWash > 0.0) {
+    vec2 cp = vec2(1.0 + 5.0 * uStreak, 1.0) * (14.0 + 7.0 * uWidthMm);
+    vec2 qw = q + 0.9 * cp.y * warp(q, slab, cp, uSeed + 20u);
+    float f = fbm(qw, slab, cp, uSeed + 22u, 5, 0.62);
+    float thr = mix(0.66, 0.4, uWash);
+    float soft = mix(0.12, 0.015, uContrast);
+    p = smoothstep(thr, thr + soft, f);
+    p *= (0.45 + 0.55 * fbm(qw, slab, vec2(0.5, 0.12) * cp, uSeed + 24u, 3, 0.6)) * (0.6 + 0.4 * smoothstep(thr, thr + 0.18, f));
+    // Streak lines inside the patches, along the flow.
+    float sl = fbm(qw, slab, vec2(0.6, 0.08) * cp, uSeed + 32u, 2, 0.5);
+    float streakLine = p * (1.0 - smoothstep(0.006, 0.02, abs(sl - 0.5))) * smoothstep(0.4, 0.7, pnoise(qw, slab, 0.4 * cp, uSeed + 34u));
+    // Clasts: pale islands of every size inside the patches, some outlined.
+    vec2 cc = vec2(1.0 + 1.5 * uStreak, 1.0) * (6.0 + 3.0 * uWidthMm);
+    vec2 qh = qw + 0.6 * cc.y * warp(qw, slab, cc, uSeed + 28u);
+    float h = fbm(qh, slab, cc, uSeed + 30u, 3, 0.55);
+    float rim = p * (1.0 - smoothstep(0.004, 0.012, abs(h - 0.58)));
+    p *= 1.0 - 0.85 * smoothstep(0.56, 0.6, h);
+    // A seam along part of the patch edges.
+    float e = abs(f - thr) / (0.006 + 0.004 * soft / 0.12);
+    float seam = (1.0 - smoothstep(0.6, 1.4, e)) * smoothstep(0.25, 0.55, pnoise(qw, slab, 0.6 * cp, uSeed + 26u));
+    seamAll = max(max(seam, 0.7 * rim), 0.6 * streakLine);
   }
-  bool useNear = nn <= NEAR;
-  // One loop for every texel, each heavy function called from one place only: the shader stays small enough
-  // for every driver to compile quickly.
-  int lastIx = -1;
-  vec3 g = vec3(0.0);
-  vec4 sum = vec4(0.0);
-  for (int sy = 0; sy < uS; sy++) {
-    for (int sx = 0; sx < uS; sx++) {
-      vec2 p = (vec2(texel) + (vec2(sx, sy) + 0.5) / float(uS)) * uTexel;
-      float wt = 1.0;
-      if (!whole) { vec2 gi = groutInlay(p); wt = 1.0 - gi.x - gi.y * (1.0 - gi.x); if (wt <= 0.0) continue; }
-      vec2 pe = mod(p, uExtentMm);
-      vec4 jj = fast ? ii : instanceAt(pe);
-      if (jj.x < 0.0) continue;
-      int ix = int(jj.x + 0.5);
-      vec4 inst = texelFetch(uPInst, at(2 * ix, uPInstW), 0);
-      bool wr = texelFetch(uPInst, at(2 * ix + 1, uPInstW), 0).x > 0.5;
-      vec2 slab = wr ? uSlab1 : uSlab;
-      vec2 qu = windowAt(inst, pe, jj.yz);
-      // In the centre's bin frame when reading the gathered veins, else reduced onto the slab.
-      vec2 q = useNear ? qm + (qu - qc) : mod(qu, slab);
-      if (!fineT || ix != lastIx) { lastIx = ix; g = groundAt(q, wr); }
-      float bold = 0.0, fine = 0.0, disp = 10.0;
-      int b = useNear ? 0 : vBin(q, wr);
-      int k0 = useNear ? 0 : vStart(b, wr), k1 = useNear ? nn : vStart(b + 1, wr);
-      for (int k = k0; k < k1; k++) veinSeg(q, useNear ? near[k] : vItem(k, wr), wr, bold, fine, disp);
-      vec4 m = finishVeins(g, bold, fine, q, wr);
-      m.rgb *= 1.0 + 0.06 * inst.w;
-      m.a = clamp(m.a + 0.03 * inst.w, 0.0, 1.0);
-      sum += wt * m;
-    }
-  }
-  pc_fragColor = sum / n;
+  if (uFracture > 0.0) crack = cracksAt(q, slab, clamp(uFracture * (0.55 + 0.45 * pnoise(q, slab, 400.0, uSeed + 17u)), 0.0, 1.0));
+  pc_fragColor = vec4(p, seamAll, crack, 1.0);
 }
 `;
 
