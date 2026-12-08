@@ -55,9 +55,15 @@ export function packEdges(scene: Scene, period: { A: Vec2; B: Vec2 }, rect: { wM
   return { rect: { wMm: w, hMm: h }, edges: Float32Array.from(flat), count, grid: { nx, ny, starts, items } };
 }
 
-/** The built arrangement's edges packed over its texture period; null when it has none (or a too large one). */
-export function packFor(built: Built, reachMm: number): PackedEdges | null {
+/** The texture period a bake covers; null when the arrangement has none (or a too large one). */
+export function bakeRect(built: Built): { wMm: number; hMm: number } | null {
   const arr = built.arrangement;
   if (arr.rect === null || arr.notices.some(n => /texture period/.test(n))) return null;
-  return packEdges(sceneOf(arr), arr.period, { wMm: arr.rect.wMm, hMm: arr.rect.hMm }, reachMm);
+  return { wMm: arr.rect.wMm, hMm: arr.rect.hMm };
+}
+
+/** The built arrangement's edges packed over its texture period; null when it has none (or a too large one). */
+export function packFor(built: Built, reachMm: number): PackedEdges | null {
+  const rect = bakeRect(built);
+  return rect && packEdges(sceneOf(built.arrangement), built.arrangement.period, rect, reachMm);
 }

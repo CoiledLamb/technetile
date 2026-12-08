@@ -80,3 +80,14 @@ export function texelDensity(rect: Rect, extent: [number, number]): number {
 
 /** How far a piece edge's influence reaches into the neighbour: half grout, the bevel, half the inlay. */
 export function reachMm(s: Surface): number { return s.groutMm / 2 + s.bevelMm + INLAY_W_MM / 2; }
+
+export function sameSurface(a: Surface, b: Surface): boolean {
+  return a.groutMm === b.groutMm && a.groutDepthMm === b.groutDepthMm && a.bevel === b.bevel && a.bevelMm === b.bevelMm
+    && a.extent?.[0] === b.extent?.[0] && a.extent?.[1] === b.extent?.[1];
+}
+
+/** The height channel's display range in mm: down to the deepest cut, the grout floor or the groove. */
+export function heightRange(s: Surface): [number, number] {
+  const d = Math.max(s.groutDepthMm, GROOVE_DEPTH_MM);
+  return d > 0 ? [-d, 0] : [-1, 0];
+}

@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { periodCopies, curveOverflow } from '../../src/editor/copies';
-import { packFor } from '../../src/editor/bakePack';
+import { bakeRect, packFor } from '../../src/editor/bakePack';
 import { GREY_CUBE, type Recipe } from '../../src/editor/recipe';
 import { sceneOf } from '../../src/editor/scene';
 import { closestParam, translate } from '../../src/kernel/curves';
@@ -109,5 +109,13 @@ describe('packEdges', () => {
     const real = builtOf(GREY_CUBE);
     expect(packFor({ ...real, arrangement: { ...real.arrangement, rect: null } }, 5.5)).toBeNull();
     expect(packFor({ ...real, arrangement: { ...real.arrangement, notices: ['texture period covers 100 cells (> 64)'] } }, 5.5)).toBeNull();
+  });
+
+  test('bakeRect is the rect packFor packs over, null in the same cases', () => {
+    const real = builtOf(GREY_CUBE);
+    expect(bakeRect(real)).toEqual({ wMm: real.arrangement.rect!.wMm, hMm: real.arrangement.rect!.hMm });
+    expect(packFor(real, 5.5)!.rect).toEqual(bakeRect(real));
+    expect(bakeRect({ ...real, arrangement: { ...real.arrangement, rect: null } })).toBeNull();
+    expect(bakeRect({ ...real, arrangement: { ...real.arrangement, notices: ['texture period covers 100 cells (> 64)'] } })).toBeNull();
   });
 });

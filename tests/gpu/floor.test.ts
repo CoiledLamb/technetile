@@ -4,7 +4,7 @@ import { createBaker, type BakedMaps } from '../../src/bake/baker';
 import { DEFAULT_SURFACE, type Surface } from '../../src/editor/surface';
 import type { Vec2 } from '../../src/kernel';
 import { createFloor, type Floor } from '../../src/ui/floor3d';
-import { builtOf, GREY_CUBE } from './fixtures';
+import { builtOf, GREY_CUBE, MAP_NAMES, meanAbsDiff, withMaps } from './fixtures';
 
 const T = 60_000;
 const surf = (patch: Partial<Surface> = {}): Surface => ({ ...DEFAULT_SURFACE, extent: [1, 1], ...patch });
@@ -162,5 +162,31 @@ describe('3D floor', () => {
     expect(leftHalfOff(frame(floor), clear), 'hidden until re-baked').toBeLessThanOrEqual(1);
     floor.setMaps(bake(floor), [-2, 0]);
     expect(leftHalfOff(frame(floor), clear), 're-baked floor shows').toBeGreaterThan(10);
+  }, T);
+
+  test('a baker made before a lost context bakes the same maps after the restore', async () => {
+    // three rebuilds all of its GL state on restore; the baker keeps only JS-side materials and geometry.
+    const floor = make();
+    const baker = createBaker(floor.renderer);
+    try {
+      const req = { built: builtOf(GREY_CUBE), surface: surf({ bevelMm: 4 }), sizePx: [64, 64] as [number, number] };
+      const readAll = (): ReturnType<BakedMaps['read']>[] => withMaps(baker.bake(req), m => MAP_NAMES.map(n => m.read(n, 1)));
+      const before = readAll();
+
+      const ext = floor.renderer.getContext().getExtension('WEBGL_lose_context');
+      const lost = event(floor.canvas, 'webglcontextlost');
+      ext!.loseContext();
+      await lost;
+      await new Promise(res => setTimeout(res, 0));
+      const back = event(floor.canvas, 'webglcontextrestored');
+      ext!.restoreContext();
+      await back;
+
+      const after = readAll();
+      MAP_NAMES.forEach((n, i) => {
+        for (let c = 0; c < 4; c++) expect(meanAbsDiff(after[i], before[i], c), `${n} channel ${c}`).toBe(0);
+      });
+      expect(before[0].data.some(v => v !== 0), 'height is not flat').toBe(true);
+    } finally { baker.dispose(); }
   }, T);
 });

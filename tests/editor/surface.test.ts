@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { GREY_CUBE } from '../../src/editor/recipe';
-import { DEFAULT_SURFACE, autoExtent, previewSize, reachMm, setSurface, texelDensity } from '../../src/editor/surface';
+import { DEFAULT_SURFACE, autoExtent, heightRange, previewSize, reachMm, sameSurface, setSurface, texelDensity } from '../../src/editor/surface';
 
 describe('texture extent', () => {
   test('autoExtent', () => {
@@ -37,3 +37,27 @@ describe('setSurface', () => {
 });
 
 test('reachMm', () => expect(reachMm(DEFAULT_SURFACE)).toBe(5.5));
+
+describe('heightRange', () => {
+  test('down to the grout floor or the groove, whichever is deeper', () => {
+    expect(heightRange({ ...DEFAULT_SURFACE, groutDepthMm: 2 })).toEqual([-2, 0]);
+    expect(heightRange({ ...DEFAULT_SURFACE, groutDepthMm: 0.5 })).toEqual([-1.5, 0]);
+    expect(heightRange({ ...DEFAULT_SURFACE, groutDepthMm: 0 })).toEqual([-1.5, 0]);
+  });
+});
+
+describe('sameSurface', () => {
+  test('equal values, whatever the key order', () => {
+    const { groutMm, groutDepthMm, bevel, bevelMm } = DEFAULT_SURFACE;
+    expect(sameSurface(DEFAULT_SURFACE, { bevelMm, bevel, groutDepthMm, groutMm })).toBe(true);
+    expect(sameSurface({ ...DEFAULT_SURFACE, extent: [2, 3] }, { ...DEFAULT_SURFACE, extent: [2, 3] })).toBe(true);
+  });
+  test('any field differing', () => {
+    expect(sameSurface(DEFAULT_SURFACE, { ...DEFAULT_SURFACE, groutMm: 4 })).toBe(false);
+    expect(sameSurface(DEFAULT_SURFACE, { ...DEFAULT_SURFACE, groutDepthMm: 1 })).toBe(false);
+    expect(sameSurface(DEFAULT_SURFACE, { ...DEFAULT_SURFACE, bevel: 'round' })).toBe(false);
+    expect(sameSurface(DEFAULT_SURFACE, { ...DEFAULT_SURFACE, bevelMm: 2 })).toBe(false);
+    expect(sameSurface(DEFAULT_SURFACE, { ...DEFAULT_SURFACE, extent: [2, 3] })).toBe(false);
+    expect(sameSurface({ ...DEFAULT_SURFACE, extent: [2, 3] }, { ...DEFAULT_SURFACE, extent: [3, 2] })).toBe(false);
+  });
+});

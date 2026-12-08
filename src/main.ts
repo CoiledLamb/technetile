@@ -5,6 +5,12 @@ import { createKernelClient, type Built, type WorkerLike } from './editor/kernel
 import type { History } from './editor/history';
 import { builtinSlots, type SlotId } from './editor/slots';
 import { sameRecipe, type Recipe } from './editor/recipe';
+import { bakeRect } from './editor/bakePack';
+import { createBakeQueue, type BakeQueue } from './editor/bakeQueue';
+import type { Channel } from './editor/channels';
+import { heightRange, sameSurface, type Surface } from './editor/surface';
+import type { Baker } from './bake/baker';
+import type { Floor } from './ui/floor3d';
 import { buildLayout } from './ui/layout';
 import { createCanvas } from './ui/canvas';
 import { createInput, type Input } from './ui/input';
@@ -56,15 +62,75 @@ const statusbar = createStatusbar({
   onUndo: () => input?.undo(),
   onRedo: () => input?.redo(),
   onFit: () => view2d.fit(),
-  onChannel: () => undefined, // wired with the floor
+  onChannel: c => setChannel(c),
   onWarning: (w, b) => { // the class selects through Task 10's selection (one mechanism), then the view centres on it
     input?.clearPick();
     const faces = b.arrangement.torus.faces.filter(f => b.arrangement.classified.faceClass[f.id] === w.cls).map(f => f.id);
     view2d.setDrawState({ selection: { faces, edges: [] } });
     view2d.centreOn(b.arrangement.torus.faces[w.face].centroid);
   },
-  focusCanvas: () => layout.canvas.focus({ preventScroll: true }),
+  focusCanvas: () => focusStage(),
 });
+
+/** Focus back to the stage that has the keys: the 2D canvas, or the 3D floor while it is the only stage showing. */
+function focusStage(): void {
+  const only3d = layout.stage.getClientRects().length === 0; // the 2D stage is display: none
+  (only3d ? layout.view3d : layout.canvas).focus({ preventScroll: true });
+}
+
+// The 3D floor and its baker: three.js loads after the first 2D draw, and the editor never waits for it.
+// Until then (or when the floor can't run) the channel and bake calls below change nothing on screen.
+let floor3d: { floor: Floor; baker: Baker; queue: BakeQueue<Surface> } | null = null;
+let loading3d = false;
+let channel: Channel = 'lit';
+/** The surface of the last bake asked for: a commit or preview equal to it bakes nothing new. */
+let bakedSurface: Surface | null = null;
+let lastBakeMs = NaN; // dev: the last bake's wall time after gl.finish()
+
+function setChannel(c: Channel): void {
+  channel = c;
+  statusbar.setChannel(c);
+  floor3d?.floor.setChannel(c);
+}
+
+/** Bakes `s` on the latest build in the next frame; requests in one frame run one bake. */
+function requestBake(s: Surface): void {
+  if (!floor3d) return;
+  bakedSurface = s;
+  floor3d.queue.request(s);
+}
+/** A surface edit, preview or slot switch: a bake only when the surface differs from the last one asked for. */
+function surfaceShown(s: Surface): void {
+  if (bakedSurface === null || !sameSurface(s, bakedSurface)) requestBake(s);
+}
+
+function bakeNow(s: Surface): void {
+  const f = floor3d, b = latestBuilt;
+  if (!f || !b) return;
+  const gl = f.floor.renderer.getContext();
+  if (gl.isContextLost()) return; // the restore bakes again
+  const t0 = performance.now();
+  const maps = f.baker.bake({ built: b, surface: s }); // null: no rectangular period, the floor shows nothing
+  if (import.meta.env.DEV) { gl.finish(); lastBakeMs = performance.now() - t0; }
+  f.floor.setMaps(maps, heightRange(s));
+}
+
+function load3d(): void {
+  if (loading3d) return;
+  loading3d = true;
+  void Promise.all([import('./ui/floor3d'), import('./bake/baker')]).then(([{ createFloor }, { createBaker }]) => {
+    const floor = createFloor(layout.view3d);
+    if ('error' in floor) { layout.setNote3d('3D needs WebGL2 float render targets'); return; }
+    // The baker keeps no GL objects of its own between bakes (its materials and quad are rebuilt by three
+    // after a restore), so it survives a lost context; only the maps need baking again.
+    floor3d = { floor, baker: createBaker(floor.renderer), queue: createBakeQueue(bakeNow, fn => void requestAnimationFrame(() => fn())) };
+    floor.setChannel(channel);
+    floor.onRestored(() => { if (bakedSurface) requestBake(bakedSurface); });
+    new ResizeObserver(() => floor.resize()).observe(layout.view3d);
+    const s = session?.history().present().surface;
+    if (s) requestBake(s);
+  });
+}
 
 const view2d = createCanvas(layout.canvas);
 /** Every finished build repaints the 2D view; a failed build leaves the last drawing alone. */
@@ -84,7 +150,12 @@ function redraw(b: Built): void {
   input?.rebuilt();
 }
 
-kernel.onBuilt(b => { statusbar.setFailure(null); statusbar.setBuilt(b); redraw(b); sidebar?.setBuilt(b); });
+kernel.onBuilt(b => {
+  statusbar.setFailure(null); statusbar.setBuilt(b); redraw(b); sidebar?.setBuilt(b);
+  // A new build bakes with the present surface; the first one, once drawn, loads the floor.
+  const s = session?.history().present().surface;
+  if (floor3d && s) requestBake(s); else load3d();
+});
 kernel.onFailed(f => {
   statusbar.setFailure({ code: f.code, message: f.message });
   if (session && onBuild(fitNext, session.history().present(), f.geometry, false) !== 'wait') fitNext = null;
@@ -149,6 +220,7 @@ async function start(): Promise<void> {
     if (symNote && !onPresent(symNote, r)) { symNote = null; showNotes(); }
     if (builtIsPresent(latestBuilt, r)) statusbar.setFailure(null); // back to the last good build: no build comes
     kernel.request(r.geometry);
+    surfaceShown(r.surface); // on the last build; a build on its way bakes again
     persistence.changed();
     sidebar?.sync(r);
     refreshHistory();
@@ -159,7 +231,7 @@ async function start(): Promise<void> {
     if (!sameRecipe(r, hist().present()) && sess.forkForEdit()) forked();
     if (hist().commit(r)) { sess.noteCommit(); changed(); }
   };
-  const focusCanvas = (): void => layout.canvas.focus({ preventScroll: true });
+  const focusCanvas = focusStage;
 
   /** A different slot is showing: the hash follows, its recipe builds and the view fits to that build. */
   const shown = (): void => {
@@ -170,6 +242,7 @@ async function start(): Promise<void> {
     showNotes();
     statusbar.setFailure(null);
     kernel.request(r.geometry);
+    if (builtIsPresent(latestBuilt, r)) surfaceShown(r.surface); // no build comes, so the surface bakes here
     sidebar?.sync(r);
     syncPresets(); // the tab follows a slot switch (never an in-place edit)
     const fit = fitAfterStarter(r, latestBuilt);
@@ -206,8 +279,8 @@ async function start(): Promise<void> {
     recipe: () => hist().present(),
     built: () => latestBuilt,
     commit,
-    preview: () => undefined, // Task 10 wires the live surface preview
-    rect: () => latestBuilt?.arrangement.rect ?? null,
+    preview: s => surfaceShown(s),
+    rect: () => (latestBuilt ? bakeRect(latestBuilt) : null), // null whenever the baker can't bake
     focusCanvas,
   });
 
@@ -263,7 +336,7 @@ async function start(): Promise<void> {
     view: view2d,
     stage: layout.stage,
     view3d: layout.view3d,
-    onChannel: () => undefined, // wired with the floor
+    onChannel: c => setChannel(c),
     recipe: () => hist().present(),
     built: () => latestBuilt,
     commit,
@@ -286,7 +359,7 @@ async function start(): Promise<void> {
   layout.canvas.focus({ preventScroll: true });
   window.addEventListener('pagehide', e => onPageHide(e, persistence, sess));
 
-  if (import.meta.env.DEV) (window as unknown as { __tt: unknown }).__tt = { history: () => hist(), openSlot, commit, redrawMs: () => view2d.redrawMs() };
+  if (import.meta.env.DEV) (window as unknown as { __tt: unknown }).__tt = { history: () => hist(), openSlot, commit, redrawMs: () => view2d.redrawMs(), bakeMs: () => lastBakeMs };
 }
 
 void start();

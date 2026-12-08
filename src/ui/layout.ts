@@ -47,9 +47,11 @@ export function buildLayout(host: HTMLElement): Layout {
   pane3d.append(view3d, note);
   const tabs = el('div', 'stage-tabs');
   const tabBtns = new Map<'2d' | '3d', HTMLButtonElement>();
+  /** Below WIDE_QUERY the shown stage is the only one, so it takes focus and its keys (channels 1–6) keep working. */
   const showStage = (which: '2d' | '3d'): void => {
     stages.dataset.show = which;
     for (const [w, b] of tabBtns) b.setAttribute('aria-pressed', String(w === which));
+    if (!window.matchMedia(WIDE_QUERY).matches) (which === '3d' ? view3d : canvas).focus({ preventScroll: true });
   };
   for (const w of ['2d', '3d'] as const) {
     const b = el('button', '');
