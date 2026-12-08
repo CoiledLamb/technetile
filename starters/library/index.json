@@ -10,8 +10,13 @@
   "wave-bond.json",
   "hexagram-stars.json",
   "trihex.json",
+  "chevron-bands.json",
+  "kites.json",
   "fish-scale.json",
+  "curved-triangles.json",
   "hexagon.json",
   "tumbling-blocks.json",
-  "interlaced-circles.json"
+  "hex-penny.json",
+  "interlaced-circles.json",
+  "hex-truchet.json"
 ]

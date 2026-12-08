@@ -38,11 +38,16 @@ const contract: Record<string, Row> = {
   // △ triangle
   'hexagram-stars.json': { lattice: 'triangle', moves: 3, rotationOrder: 6, reflection: 'mirror', classes: 3, faces: 10 }, // a second triangle net through the cell centre: stars on a rhombus ground
   'trihex.json': { lattice: 'triangle', moves: 6, rotationOrder: 6, reflection: 'mirror', classes: 2, faces: 3 }, // intermit the six spokes round every other lattice point
+  'chevron-bands.json': { lattice: 'triangle', moves: 2, rotationOrder: 2, reflection: 'mirror', classes: 1, faces: 2 }, // intermit one slant in each row, the other in the next: the slants join into zigzags, the rungs stay
+  'kites.json': { lattice: 'triangle', moves: 3, rotationOrder: 6, reflection: 'mirror', classes: 1, faces: 6 }, // segments from each triangle's centre to its neighbours' through the edge midpoints: the dual honeycomb cuts every triangle into three kites
   'fish-scale.json': { lattice: 'triangle', moves: 4, rotationOrder: 1, reflection: 'mirror', classes: 1, faces: 1, hash: '182765bf' }, // on the 30° triangle lattice, an arc from one corner through its neighbours, top third kept: scales cross at 60°
+  'curved-triangles.json': { lattice: 'triangle', moves: 18, rotationOrder: 3, reflection: 'mirror', classes: 3, faces: 18 }, // on every third up triangle, an arc from each corner across to its neighbours: a Reuleaux triangle, chords intermitted (on every triangle, the bulges would meet in zero-angle cusps)
   // ⬡ hexagon
   'hexagon.json': { lattice: 'hexagon', moves: 0, rotationOrder: 6, reflection: 'mirror', classes: 1, faces: 1 }, // the hexagon lattice as it stands
   'tumbling-blocks.json': { lattice: 'hexagon', moves: 3, rotationOrder: 6, reflection: 'mirror', classes: 1, faces: 3 }, // three spokes to alternate corners: three rhombi per hexagon
+  'hex-penny.json': { lattice: 'hexagon', moves: 2, rotationOrder: 6, reflection: 'mirror', classes: 2, faces: 2 }, // a guide circle from a corner through the midpoint two edges round meets its copies half an edge from each centre: the penny's radius
   'interlaced-circles.json': { lattice: 'hexagon', moves: 4, rotationOrder: 6, reflection: 'mirror', classes: 2, faces: 4 }, // each hexagon's circumcircle; neighbours interlace into petals, intermit the hexagon
+  'hex-truchet.json': { lattice: 'hexagon', moves: 4, rotationOrder: 2, reflection: 'mirror', classes: 3, faces: 8 }, // arcs round alternate corners, midpoint to midpoint, the other three corners in every other hexagon: the arcs join into unbroken waves
 };
 
 const DIR = new URL('../../starters/library/', import.meta.url);

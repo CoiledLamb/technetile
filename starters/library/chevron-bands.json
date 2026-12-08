@@ -1,0 +1,17 @@
+{
+  "name": "Chevron bands",
+  "recipe": {
+    "version": 1,
+    "snapDensity": 2,
+    "geometry": {
+      "skeleton": {"lattice": "triangle", "cellMm": [200, 200], "rotationDeg": 0, "drop": [0, 1]},
+      "repeat": [1, 2],
+      "strokes": [],
+      "erasures": [
+        {"stroke": "sk.c.0.0", "near": [0.5527864045, 0.4472135954999999], "seq": 1},
+        {"stroke": "sk.b.0.1", "near": [0.9999999999999998, 1.5], "seq": 2}
+      ],
+      "roles": []
+    }
+  }
+}
