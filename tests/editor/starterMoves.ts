@@ -65,9 +65,8 @@ export const constructions: Record<string, Construction> = {
     name: 'Hex and penny',
     base: blank('hexagon', 200, [1, 1]),
     moves: [
-      // A guide circle on a corner through the midpoint two edges round: its copies cross at half
-      // an edge from every centre, the radius the penny needs (well inside the inradius).
-      { tool: 'circle', at: [[1 / 3, 1 / 3], [-1 / 2, 1 / 2]], guide: true },
+      // A circle on the centre through the spoke snap half way to a corner: half an edge, the
+      // penny's radius (well inside the inradius).
       { tool: 'circle', at: [[0, 0], [-1 / 3, 1 / 6]] },
     ],
   },

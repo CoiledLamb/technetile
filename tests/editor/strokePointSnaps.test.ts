@@ -93,4 +93,24 @@ describe('stroke-point snaps in the editor', () => {
       expect(a.torus.faces.length, `${n}×${m}`).toBe(n * m * faces);
     }
   });
+
+  test('repeat grow: an x-snap where neighbouring circles touch keeps its crossing (both copies share the tangent there, so either crosses b)', () => {
+    const inscribed = stamp(arc('u1', g(0, 0, [1, 2], [1, 2]), g(0, 0, [1, 2], [1, 1])), 1); // touches its neighbours at (0,150), (300,150)
+    const bar = stamp(seg('u2', g(0, 0, [3, 4], [1, 2]), g(1, 0, [1, 4], [1, 2])), 2);         // y = 150 through the touch point
+    const X: SnapRef = { k: 'x', a: 'u1', b: 'u2', near: [1, 0.5] };
+    const XX: SnapRef = { k: 'x', a: 'u2', b: 'u1', near: [1, 0.5] };
+    for (const from of [X, XX]) {
+      const spoke = stamp(seg('u3', from, g(0, 0, [1, 2], [1, 1])), 3); // (300,150) → (150,300)
+      const r = recipe([inscribed, bar, spoke]);
+      const base = buildArrangement(r.geometry);
+      expect(base.notices).toEqual([]);
+      for (const [n, m] of [[2, 1], [1, 2], [2, 2]] as const) {
+        const grown = setRepeat(r, n, m, builtOf(r.geometry));
+        if ('error' in grown) throw new Error(grown.error);
+        const a = buildArrangement(grown.recipe.geometry);
+        expect(a.notices).toEqual([]);
+        expect(a.torus.faces.length, `${from.a} ${n}×${m}`).toBe(n * m * base.torus.faces.length);
+      }
+    }
+  });
 });

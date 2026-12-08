@@ -60,12 +60,12 @@ interface Paths {
   guideOverflow: number; // mm the guides reach beyond F's box: their copies are drawn from further out
   hasGroove: boolean;
   edgeCurves: Curve[][]; // by torus edge id
-  joint: Path2D; inlay: Path2D; groove: Path2D; guides: Path2D; thin: Path2D | null; outline: Path2D;
+  joint: Path2D; inlay: Path2D; groove: Path2D; guides: Path2D; sliver: Path2D | null; outline: Path2D;
 }
 
 const WIDTH = { ink: 1, grooveOuter: 4, grooveInner: 2, inlay: 3, hair: 1, hover: 2, edge: 3, cross: 1.5 };
 const DASH_GUIDE = [4, 4];
-const HATCH_PX = 6;      // thin pieces: accent diagonals this far apart, in CSS px
+const HATCH_PX = 6;      // slivers: accent diagonals this far apart, in CSS px
 
 function addCurve(p: Path2D, c: Curve): void {
   if (c.kind === 'seg') { p.moveTo(c.a[0], c.a[1]); p.lineTo(c.b[0], c.b[1]); return; }
@@ -79,19 +79,19 @@ function buildPaths(arr: Arrangement, scene: Scene): Paths {
     for (const r of rings) { p.moveTo(r[0][0], r[0][1]); for (let k = 1; k < r.length; k++) p.lineTo(r[k][0], r[k][1]); p.closePath(); }
     return p;
   };
-  const joint = new Path2D(), inlay = new Path2D(), groove = new Path2D(), guides = new Path2D(), thin = new Path2D(), outline = new Path2D();
+  const joint = new Path2D(), inlay = new Path2D(), groove = new Path2D(), guides = new Path2D(), sliver = new Path2D(), outline = new Path2D();
   for (const e of scene.edges) { const t = e.role === 'inlay' ? inlay : e.role === 'groove' ? groove : joint; for (const c of e.curves) addCurve(t, c); }
   for (const c of scene.guides) addCurve(guides, c);
   const faces = scene.faces.map(f => {
     const path = ringsPath(f.rings);
-    if (f.sliver) thin.addPath(path);
+    if (f.sliver) sliver.addPath(path);
     return { id: f.id, cls: f.cls, path };
   });
   const o = scene.outline;
   outline.moveTo(o[0][0], o[0][1]);
   for (let k = 1; k < o.length; k++) outline.lineTo(o[k][0], o[k][1]);
   outline.closePath();
-  return { arr, period: arr.period, guideOverflow: curveOverflow(scene.guides, arr.period), hasGroove: scene.edges.some(e => e.role === 'groove'), edgeCurves: scene.edges.reduce<Curve[][]>((m, e) => { m[e.torusEdge] = e.curves; return m; }, []), faces, joint, inlay, groove, guides, thin: scene.faces.some(f => f.sliver) ? thin : null, outline };
+  return { arr, period: arr.period, guideOverflow: curveOverflow(scene.guides, arr.period), hasGroove: scene.edges.some(e => e.role === 'groove'), edgeCurves: scene.edges.reduce<Curve[][]>((m, e) => { m[e.torusEdge] = e.curves; return m; }, []), faces, joint, inlay, groove, guides, sliver: scene.faces.some(f => f.sliver) ? sliver : null, outline };
 }
 
 function readColors(): Colors {
@@ -205,7 +205,7 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
     c.setLineDash(DASH_GUIDE.map(px));
     for (const [i, j] of guideCopies) { place(c, i, j); c.stroke(p.guides); }
     c.setLineDash([]);
-    // A thin piece is hatched whole in the accent (a solid tint would read as selected). Hatch lines
+    // A sliver is hatched whole in the accent (a solid tint would read as selected). Hatch lines
     // are in device px, under a clip in mm.
     const hatch = (x0: number, y0: number, x1: number, y1: number): void => {
       c.setTransform(1, 0, 0, 1, 0, 0);
@@ -216,10 +216,10 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
       for (let x = start; x < x1; x += step) { c.moveTo(x, y1); c.lineTo(x + h, y0); }
       c.stroke();
     };
-    if (p.thin) for (const [i, j] of copies) {
+    if (p.sliver) for (const [i, j] of copies) {
       place(c, i, j);
       c.save();
-      c.clip(p.thin, 'evenodd');
+      c.clip(p.sliver, 'evenodd');
       hatch(0, 0, canvas.width, canvas.height);
       c.restore();
     }

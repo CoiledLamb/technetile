@@ -57,7 +57,6 @@ export interface TorusFace {
   wraps: [number, number][];        // 0, 1 or 2 independent wrap vectors (periods)
   centroid: Vec2; principalAxisRad: number;
   minAngleDeg: number;              // 180 if the face has no corners
-  corners: { at: Vec2; angleDeg: number }[]; // one per corner occurrence (as boundaryDegrees), at its vertex in F
   minWidthMm: number;               // min(2 × inradius, shortest neck) (§12.6); min(|A|,|B|) for a two-wrap face with no boundary
   boundaryDegrees: number[];        // sorted degrees of the real vertices on this face's boundary, one per corner occurrence
   interiorPoint: Vec2;
@@ -474,7 +473,6 @@ export function glue(domain: Domain, P: Planar): Torus {
   const perimeter = new Array<number>(nf).fill(0);
   const degrees: number[][] = parts.map(() => []);
   const minAngle = new Array<number>(nf).fill(360);
-  const corners: { at: Vec2; angleDeg: number }[][] = parts.map(() => []);
   const hasCorner = new Array<boolean>(nf).fill(false);
   const seen = new Array<boolean>(half.length).fill(false);
   for (let h = 0; h < half.length; h++) {
@@ -491,9 +489,7 @@ export function glue(domain: Domain, P: Planar): Torus {
       const c = tv[half[n].origin];
       if (isReal(c)) {
         degrees[f].push(outs[c].length);
-        const deg = cornerAngle(g, n), at = vertices[half[n].origin].p;
-        minAngle[f] = Math.min(minAngle[f], deg);
-        corners[f].push({ at: [nz(at[0]), nz(at[1])], angleDeg: nz(deg) });
+        minAngle[f] = Math.min(minAngle[f], cornerAngle(g, n));
         hasCorner[f] = true;
       }
       if (n === h) break;
@@ -648,7 +644,7 @@ export function glue(domain: Domain, P: Planar): Torus {
       id, parts: ps, areaMm2: area, perimeterMm: nz(perimeter[id]),
       holeCount: cycles[id] - (w.length === 0 ? 1 : w.length === 1 ? 2 : 0),
       wraps: w, centroid, principalAxisRad: nz(axis),
-      minAngleDeg: hasCorner[id] ? nz(minAngle[id]) : 180, corners: corners[id], minWidthMm,
+      minAngleDeg: hasCorner[id] ? nz(minAngle[id]) : 180, minWidthMm,
       boundaryDegrees: [...degrees[id]].sort((x, y) => x - y),
       interiorPoint: [nz(interiorPoint[0]), nz(interiorPoint[1])],
     };

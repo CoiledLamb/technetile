@@ -7,7 +7,14 @@ import { g, hex, sq, tri } from './helpers';
 test('square candidates d=2', () => expect(gridSnapCandidates(sq(300,300), 2, [0,0])).toHaveLength(9));
 test('square candidates d=4', () => expect(gridSnapCandidates(sq(300,300), 4, [0,0])).toHaveLength(17));
 test('triangle candidates d=2', () => expect(gridSnapCandidates(tri(100), 2, [0,0])).toHaveLength(11));
-test('hexagon candidates d=2', () => expect(gridSnapCandidates(hex(100), 2, [0,0])).toHaveLength(13));
+test('hexagon candidates d=2: corners, centre, edge midpoints, and half way out along the 12 spokes', () => {
+  const c = gridSnapCandidates(hex(100), 2, [0,0]);
+  expect(c).toHaveLength(25);
+  const has = (u: [number, number], v: [number, number]) => c.some(r => r.u[0] * u[1] === u[0] * r.u[1] && r.v[0] * v[1] === v[0] * r.v[1]);
+  expect(has([1, 6], [1, 6])).toBe(true);   // half way to the corner (1/3, 1/3)
+  expect(has([1, 4], [0, 1])).toBe(true);   // half way to the edge midpoint (1/2, 0)
+});
+test('hexagon candidates d=4: spokes in quarters', () => expect(gridSnapCandidates(hex(100), 4, [0,0])).toHaveLength(7 + 18 + 36));
 test('density 3 works and candidates are in the given cell', () => {
   const c = gridSnapCandidates(sq(300,300), 3, [2,1]);
   expect(c).toHaveLength(4 + 1 + 4 * 2);

@@ -20,10 +20,11 @@
 
 import { pointAt } from './curves';
 import { intersectionSnapCandidates } from './index';
-import { resolveStrokes } from './instantiate';
+import { linePeriod, resolveStrokes } from './instantiate';
 import { fromLattice, toLattice } from './lattice';
 import { gridSnapCandidates } from './snaps';
 import type { Geometry, Skeleton, SnapRef, Stroke, Vec2 } from './types';
+import { MAX_LINE_CROSSINGS } from './validate';
 
 /** Mulberry32: a small, fast, seedable PRNG with values in [0, 1). */
 export function mulberry32(seed: number): () => number {
@@ -84,7 +85,16 @@ export function randomGeometry(rng: Rng, preset: Skeleton): Geometry {
   const draw = (kind: (typeof STROKE_KINDS)[number], id: string, guide: boolean): Stroke => {
     const extra = guide ? { guide: true } : {};
     if (kind === 'seg') { const p = segPoint(); return { id, kind, p, q: segPoint(), ...extra }; }
-    if (kind === 'line') { const p = gridPoint(); return { id, kind, p, q: gridPoint(), ...extra }; }
+    if (kind === 'line') {
+      // As the editor does: a line too fine for the kernel is not drawn (redraw its far end).
+      const p = gridPoint();
+      for (let k = 0; k < 20; k++) {
+        const q = gridPoint();
+        const lp = p.k === 'g' && q.k === 'g' ? linePeriod(p, q, [N, M]) : null;
+        if (lp && lp.crossings <= MAX_LINE_CROSSINGS) return { id, kind, p, q, ...extra };
+      }
+      return { id, kind: 'seg', p, q: gridPoint(), ...extra };
+    }
     const c = gridPoint(), r = gridPoint();
     if (rng() < FULL_CIRCLE_P) return { id, kind, c, r, ...extra };
     const from = gridPoint();
