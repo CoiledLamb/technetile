@@ -20,24 +20,23 @@ export const PLACEHOLDER: { piece: PlaceholderMaterial; grout: PlaceholderMateri
   inlay: { srgb: 176, roughness: 0.4, metal: 0 },
 };
 
-const BEVELS: readonly string[] = ['square', 'chamfer', 'round', 'pillow'];
+export const BEVELS: readonly Bevel[] = ['square', 'chamfer', 'round', 'pillow'];
+const isBevel = (x: unknown): x is Bevel => typeof x === 'string' && (BEVELS as readonly string[]).includes(x);
 const inRange = (x: unknown, max: number): x is number => typeof x === 'number' && Number.isFinite(x) && x >= 0 && x <= max;
 const isExtent = (x: unknown): x is [number, number] =>
   Array.isArray(x) && x.length === 2 && x.every(n => typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= 16);
 
-/** A missing surface or field takes its default; anything out of range is refused. */
+/** A missing surface or field takes its default; anything out of range, or null, is refused. */
 export function parseSurface(x: unknown): { surface: Surface } | { error: 'bad surface' } {
   const bad = { error: 'bad surface' } as const;
   if (x === undefined) return { surface: { ...DEFAULT_SURFACE } };
   if (x === null || typeof x !== 'object' || Array.isArray(x)) return bad;
   const o = x as Record<string, unknown>;
-  const groutMm = o.groutMm ?? DEFAULT_SURFACE.groutMm;
-  const groutDepthMm = o.groutDepthMm ?? DEFAULT_SURFACE.groutDepthMm;
-  const bevel = o.bevel ?? DEFAULT_SURFACE.bevel;
-  const bevelMm = o.bevelMm ?? DEFAULT_SURFACE.bevelMm;
+  const field = <K extends keyof Surface>(k: K): unknown => (o[k] === undefined ? DEFAULT_SURFACE[k] : o[k]);
+  const groutMm = field('groutMm'), groutDepthMm = field('groutDepthMm'), bevel = field('bevel'), bevelMm = field('bevelMm');
   if (!inRange(groutMm, 20) || !inRange(groutDepthMm, 10) || !inRange(bevelMm, 20)) return bad;
-  if (typeof bevel !== 'string' || !BEVELS.includes(bevel)) return bad;
-  const surface: Surface = { groutMm, groutDepthMm, bevel: bevel as Bevel, bevelMm };
+  if (!isBevel(bevel)) return bad;
+  const surface: Surface = { groutMm, groutDepthMm, bevel, bevelMm };
   if (o.extent !== undefined) {
     if (!isExtent(o.extent)) return bad;
     surface.extent = [o.extent[0], o.extent[1]];
@@ -51,7 +50,7 @@ export function setSurface(r: Recipe, patch: Omit<Partial<Surface>, 'extent'> & 
   if (patch.groutMm !== undefined) { if (!inRange(patch.groutMm, 20)) return { error: '0–20 mm' }; s.groutMm = patch.groutMm; }
   if (patch.bevelMm !== undefined) { if (!inRange(patch.bevelMm, 20)) return { error: '0–20 mm' }; s.bevelMm = patch.bevelMm; }
   if (patch.groutDepthMm !== undefined) { if (!inRange(patch.groutDepthMm, 10)) return { error: '0–10 mm' }; s.groutDepthMm = patch.groutDepthMm; }
-  if (patch.bevel !== undefined) { if (!BEVELS.includes(patch.bevel)) return { error: 'bad bevel' }; s.bevel = patch.bevel; }
+  if (patch.bevel !== undefined) { if (!isBevel(patch.bevel)) return { error: 'bad bevel' }; s.bevel = patch.bevel; }
   if (patch.extent === null) delete s.extent;
   else if (patch.extent !== undefined) { if (!isExtent(patch.extent)) return { error: '1–16' }; s.extent = [patch.extent[0], patch.extent[1]]; }
   return { recipe: { ...r, surface: s } };
@@ -66,24 +65,37 @@ export function autoExtent(rect: Rect): [number, number] {
 
 export function extentOf(s: Surface, rect: Rect): [number, number] { return s.extent ?? autoExtent(rect); }
 
-/** Preview texture size: the long side 1024, the short side in multiples of 4. */
+/** The preview texture's long side, px. */
+const PREVIEW_LONG_PX = 1024;
+
+/** Preview texture size: the long side PREVIEW_LONG_PX, the short side in multiples of 4. */
 export function previewSize(rect: Rect, extent: [number, number]): [number, number] {
   const w = rect.wMm * extent[0], h = rect.hMm * extent[1];
-  const short = (long: number, s: number): number => Math.max(4, Math.round(1024 * s / long / 4) * 4);
-  return w >= h ? [1024, short(w, h)] : [short(h, w), 1024];
+  const short = (long: number, s: number): number => Math.max(4, Math.round(PREVIEW_LONG_PX * s / long / 4) * 4);
+  return w >= h ? [PREVIEW_LONG_PX, short(w, h)] : [short(h, w), PREVIEW_LONG_PX];
 }
 
-/** Pixels per metre along the long side. */
+/** The preview's pixels per metre along the long side. */
 export function texelDensity(rect: Rect, extent: [number, number]): number {
-  return Math.round(1024 / (Math.max(rect.wMm * extent[0], rect.hMm * extent[1]) / 1000));
+  return Math.round(PREVIEW_LONG_PX / (Math.max(rect.wMm * extent[0], rect.hMm * extent[1]) / 1000));
 }
 
 /** How far a piece edge's influence reaches into the neighbour: half grout, the bevel, half the inlay. */
 export function reachMm(s: Surface): number { return s.groutMm / 2 + s.bevelMm + INLAY_W_MM / 2; }
 
+/**
+ * True when two surfaces bake the same maps: every key either one has, compared by value (an array
+ * entry by entry), so a key added to Surface is compared without a change here. A missing extent
+ * (auto) equals only another missing one.
+ */
 export function sameSurface(a: Surface, b: Surface): boolean {
-  return a.groutMm === b.groutMm && a.groutDepthMm === b.groutDepthMm && a.bevel === b.bevel && a.bevelMm === b.bevelMm
-    && a.extent?.[0] === b.extent?.[0] && a.extent?.[1] === b.extent?.[1];
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof Surface>;
+  for (const k of keys) {
+    const x: unknown = a[k], y: unknown = b[k];
+    const same = Array.isArray(x) && Array.isArray(y) ? x.length === y.length && x.every((v, i) => v === y[i]) : x === y;
+    if (!same) return false;
+  }
+  return true;
 }
 
 /** The height channel's display range in mm: down to the deepest cut, the grout floor or the groove. */

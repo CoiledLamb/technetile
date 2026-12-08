@@ -6,7 +6,7 @@
 import { periodNotice } from '../editor/bakePack';
 import type { Built, Failed } from '../editor/kernelClient';
 import type { Recipe } from '../editor/recipe';
-import { DEFAULT_SURFACE, extentOf, setSurface, texelDensity, type Bevel, type Surface } from '../editor/surface';
+import { BEVELS, DEFAULT_SURFACE, extentOf, setSurface, texelDensity, type Bevel, type Surface } from '../editor/surface';
 import {
   failedRepeat, presentRepeat, requestRepeat, retryRepeat, setSkeleton, setSnapDensity, type PendingRepeat,
 } from '../editor/skeletonEdits';
@@ -34,7 +34,6 @@ const LATTICES: LatticeType[] = ['square', 'triangle', 'hexagon'];
 const DROPS: [Rat, string][] = [[[0, 1], '0'], [[1, 2], '½'], [[1, 3], '⅓']];
 const SNAPS: [2 | 3 | 4, string][] = [[2, '½'], [3, '⅓'], [4, '¼']];
 const SPLITS: [Rat | null, string][] = [[null, '–'], [[1, 4], '¼'], [[1, 3], '⅓'], [[1, 2], '½'], [[2, 3], '⅔'], [[3, 4], '¾']];
-const BEVELS: Bevel[] = ['square', 'chamfer', 'round', 'pillow'];
 
 const ratKey = (r: Rat | undefined | null): string => (r ? `${r[0]}/${r[1]}` : '');
 const sameRat = (a: Rat, b: Rat): boolean => a[0] * b[1] === b[0] * a[1];

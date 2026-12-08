@@ -6,7 +6,7 @@ import { DEFAULT_SURFACE, previewSize, type Bevel, type Surface } from '../../sr
 import { at, boxDown, builtOf, channel, cusps, GREY_CUBE, MAP_NAMES, meanAbsDiff, preset, renderer, rolesGrid, squareGrid, texel, withMaps } from './fixtures';
 
 const baker = createBaker(renderer());
-afterAll(() => { baker.dispose(); renderer().dispose(); });
+afterAll(() => { baker.dispose(); renderer().dispose(); renderer().forceContextLoss(); });
 
 const surf = (patch: Partial<Surface> = {}): Surface => ({ ...DEFAULT_SURFACE, extent: [1, 1], ...patch });
 const T = 60_000;
@@ -30,7 +30,8 @@ describe('baker: base maps', () => {
     const long = Math.max(rect.wMm, rect.hMm);
     const size: [number, number] = [Math.round((256 * rect.wMm) / long / 4) * 4, Math.round((256 * rect.hMm) / long / 4) * 4];
     withMaps(baker.bake({ built, surface: surf(), sizePx: size }), m => {
-      // Not normals: they flip sign across a joint's centre line, which on the grey cube is the wrap edge.
+      // Not normals: they flip sign across a joint's centre line, which on the grey cube is the wrap edge;
+      // bakeDerived's slope test covers their wrap.
       for (const map of ['height', 'albedo', 'surface', 'ao'] as MapName[]) {
         for (let k = 0; k <= 3; k++) {
           const l = m.read(map, k);
@@ -53,20 +54,27 @@ describe('baker: base maps', () => {
     const piece = srgbToLinear(128 / 255), grout = srgbToLinear(96 / 255), inlay = srgbToLinear(176 / 255);
     // Albedo and surface are half-float: 5e-4 is the rounding there, under a tenth of an 8-bit sRGB step.
     const near = (got: number, want: number, what: string): void => expect(Math.abs(got - want), what).toBeLessThanOrEqual(5e-4);
+    // Surface is G roughness, B metal.
     withMaps(baker.bake({ built: builtOf(GREY_CUBE), surface: surf({ bevelMm: 0 }), sizePx: [256, 256] }), m => {
       near(at(m.read('albedo', 0), m.extentMm, 150, 150, 0), piece, 'piece albedo');
+      const sf = m.read('surface', 0);
+      near(at(sf, m.extentMm, 150, 150, 1), 0.6, 'piece roughness');
+      near(at(sf, m.extentMm, 150, 150, 2), 0, 'piece metal');
     });
     withMaps(baker.bake({ built: builtOf(GREY_CUBE), surface: surf({ groutMm: 20 }), sizePx: [256, 256] }), m => {
       const alb = m.read('albedo', 0), sf = m.read('surface', 0);
       for (let c = 0; c < 3; c++) near(at(alb, m.extentMm, 0, 150, c), grout, `grout albedo ${c}`);
       near(at(sf, m.extentMm, 0, 150, 1), 0.9, 'grout roughness');
+      near(at(sf, m.extentMm, 0, 150, 2), 0, 'grout metal');
     });
     // 60 mm cells, groove at x = 30, inlay at y = 30; odd sizes put a texel centre on each line.
     withMaps(baker.bake({ built: builtOf(rolesGrid(60)), surface: surf(), sizePx: [513, 513] }), m => {
-      const alb = m.read('albedo', 0), hgt = m.read('height', 0);
+      const alb = m.read('albedo', 0), hgt = m.read('height', 0), sf = m.read('surface', 0);
       const mid = 256; // (256 + 0.5) · 60 / 513 = 30 mm
       const quarter = 128; // ≈ 15 mm
       for (let c = 0; c < 3; c++) near(texel(alb, quarter, mid, c), inlay, `inlay albedo ${c}`);
+      near(texel(sf, quarter, mid, 1), 0.4, 'inlay roughness');
+      near(texel(sf, quarter, mid, 2), 0, 'inlay metal');
       expect(texel(hgt, quarter, mid)).toBe(0);
       expect(Math.abs(texel(hgt, mid, quarter) - -1.5)).toBeLessThanOrEqual(0.05);
     });
@@ -189,5 +197,3 @@ describe('baker: base maps', () => {
     expect(baker.bake({ built: { ...real, arrangement: { ...real.arrangement, notices: ['texture period covers 100 cells (> 64)'] } }, surface: surf() })).toBeNull();
   });
 });
-
-

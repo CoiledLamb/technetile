@@ -4,7 +4,7 @@ import { AO_RADIUS_MM, DEFAULT_SURFACE, type Surface } from '../../src/editor/su
 import { at, boxDown, builtOf, channel, GREY_CUBE, meanAbsDiff, preset, renderer, texel, withMaps } from './fixtures';
 
 const baker = createBaker(renderer());
-afterAll(() => { baker.dispose(); renderer().dispose(); });
+afterAll(() => { baker.dispose(); renderer().dispose(); renderer().forceContextLoss(); });
 
 const surf = (patch: Partial<Surface> = {}): Surface => ({ ...DEFAULT_SURFACE, extent: [1, 1], ...patch });
 const T = 60_000;
@@ -67,6 +67,7 @@ describe('baker: normal and AO', () => {
         const ao = coarse.read('ao', 0);
         expect(channel(ao, 0).reduce((a, b) => Math.min(a, b)), 'some texel occluded').toBeLessThan(0.9);
         expect(meanAbsDiff(ao, boxDown(fine.read('ao', 0), 2), 0), 'ao').toBeLessThanOrEqual(0.01);
+        expect(meanAbsDiff(fine.read('ao', 1), ao, 0), 'ao level 1 of the 1024 bake').toBeLessThanOrEqual(0.01);
         expect(meanAbsDiff(coarse.read('height', 0), boxDown(fine.read('height', 0), 2), 0), 'height').toBeLessThanOrEqual(0.01);
       });
     });

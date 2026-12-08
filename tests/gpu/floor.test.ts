@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { Color } from 'three';
 import { createBaker, type BakedMaps } from '../../src/bake/baker';
 import { DEFAULT_SURFACE, type Surface } from '../../src/editor/surface';
+import type { Channel } from '../../src/editor/channels';
 import type { Vec2 } from '../../src/kernel';
 import { createFloor, type Floor } from '../../src/ui/floor3d';
 import { builtOf, GREY_CUBE, MAP_NAMES, meanAbsDiff, withMaps } from './fixtures';
@@ -36,16 +37,22 @@ function bake(floor: Floor, patch: Partial<Surface> = {}, sizePx: [number, numbe
 interface Frame { w: number; h: number; px: Uint8Array }
 const frame = (floor: Floor): Frame => ({ w: floor.canvas.width, h: floor.canvas.height, px: floor.debug.read() });
 
-/** Mean of R, G and B over the 3 × 3 pixels around the point (x, y) mm of a top-down view. */
-function lum(f: Frame, centre: Vec2, widthMm: number, x: number, y: number): number {
+/** R, G and B, each the mean over the 3 × 3 pixels around the point (x, y) mm of a top-down view. */
+function rgbAt(f: Frame, centre: Vec2, widthMm: number, x: number, y: number): [number, number, number] {
   const mmPx = widthMm / f.w;
   const i = Math.floor((x - centre[0]) / mmPx + f.w / 2), j = Math.floor((y - centre[1]) / mmPx + f.h / 2); // row 0 at the bottom
-  let s = 0;
+  const s: [number, number, number] = [0, 0, 0];
   for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
     const q = ((j + b) * f.w + i + a) * 4;
-    s += (f.px[q] + f.px[q + 1] + f.px[q + 2]) / 3;
+    for (let c = 0; c < 3; c++) s[c] += f.px[q + c] / 9;
   }
-  return s / 9;
+  return s;
+}
+
+/** Mean of R, G and B around the point (x, y) mm of a top-down view. */
+function lum(f: Frame, centre: Vec2, widthMm: number, x: number, y: number): number {
+  const [r, g, b] = rgbAt(f, centre, widthMm, x, y);
+  return (r + g + b) / 3;
 }
 
 /** The largest channel difference from `rgb` over the frame's left half. */
@@ -148,6 +155,27 @@ describe('3D floor', () => {
     floor.debug.topDown([300, 150], 30); // moves the near plane in too
     floor.resetView();
     expect(frame(floor).px).toEqual(start.px);
+  }, T);
+
+  test('each map channel shows its own map', () => {
+    // Top-down on the joint at x = 300: x = 288 is piece top, 12 mm out (past the AO reach), x = 300
+    // the grout floor. On the top: albedo 128 sRGB, normal straight up as stored (0.5, 0.5, 1),
+    // roughness 0.6 from G, AO 1 from R.
+    const floor = make();
+    floor.setMaps(bake(floor), [-2, 0]);
+    const c: Vec2 = [300, 150], w = 30;
+    floor.debug.topDown(c, w);
+    const show = (ch: Channel, x: number): [number, number, number] => { floor.setChannel(ch); return rgbAt(frame(floor), c, w, x, 150); };
+    const want: [Channel, [number, number, number]][] = [
+      ['albedo', [128, 128, 128]], ['normal', [127.5, 127.5, 255]], ['roughness', [153, 153, 153]], ['ao', [255, 255, 255]],
+    ];
+    for (const [ch, rgb] of want) {
+      const got = show(ch, 288);
+      for (let k = 0; k < 3; k++) expect(Math.abs(got[k] - rgb[k]), `${ch} ${'rgb'[k]}: ${got.join(', ')}`).toBeLessThanOrEqual(2);
+    }
+    const groutAo = show('ao', 300);
+    expect(groutAo[0], 'the grout is occluded').toBeLessThan(0.9 * 255);
+    expect(groutAo[0], 'not black').toBeGreaterThan(0.2 * 255);
   }, T);
 
   test('setMaps(null) hides the floor', () => {

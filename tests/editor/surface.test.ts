@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { GREY_CUBE } from '../../src/editor/recipe';
-import { DEFAULT_SURFACE, autoExtent, heightRange, previewSize, reachMm, sameSurface, setSurface, texelDensity } from '../../src/editor/surface';
+import { DEFAULT_SURFACE, autoExtent, heightRange, parseSurface, previewSize, reachMm, sameSurface, setSurface, texelDensity, type Surface } from '../../src/editor/surface';
 
 describe('texture extent', () => {
   test('autoExtent', () => {
@@ -59,5 +59,24 @@ describe('sameSurface', () => {
     expect(sameSurface(DEFAULT_SURFACE, { ...DEFAULT_SURFACE, bevelMm: 2 })).toBe(false);
     expect(sameSurface(DEFAULT_SURFACE, { ...DEFAULT_SURFACE, extent: [2, 3] })).toBe(false);
     expect(sameSurface({ ...DEFAULT_SURFACE, extent: [2, 3] }, { ...DEFAULT_SURFACE, extent: [3, 2] })).toBe(false);
+  });
+
+  test('every key of a full surface counts, the extent too', () => {
+    const full: Required<Surface> = { groutMm: 3, groutDepthMm: 2, bevel: 'chamfer', bevelMm: 1, extent: [2, 3] };
+    const other: Required<Surface> = { groutMm: 4, groutDepthMm: 1, bevel: 'round', bevelMm: 2, extent: [2, 4] };
+    for (const k of Object.keys(full) as (keyof Surface)[]) {
+      expect(sameSurface(full, { ...full, [k]: other[k] }), k).toBe(false);
+      const { [k]: _gone, ...less } = full;
+      expect(sameSurface(full, less as Surface), `${k} missing`).toBe(false);
+    }
+  });
+});
+
+describe('parseSurface', () => {
+  test('a missing field takes its default', () => {
+    expect(parseSurface({ bevel: 'round' })).toEqual({ surface: { ...DEFAULT_SURFACE, bevel: 'round' } });
+  });
+  test.each(['groutMm', 'groutDepthMm', 'bevel', 'bevelMm', 'extent'])('an explicit null is refused: %s', k => {
+    expect(parseSurface({ [k]: null })).toEqual({ error: 'bad surface' });
   });
 });

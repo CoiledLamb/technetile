@@ -182,7 +182,7 @@ export function createBaker(renderer: WebGLRenderer): Baker {
         type, format, depthBuffer: false, generateMipmaps: false,
         minFilter: nearest ? NearestMipmapNearestFilter : LinearMipmapLinearFilter, magFilter: nearest ? NearestFilter : LinearFilter,
         wrapS: RepeatWrapping, wrapT: RepeatWrapping,
-        anisotropy: nearest ? 1 : maxAniso, // the floor's; three sets it when the target is set up
+        anisotropy: nearest ? 1 : maxAniso, // the most the GPU has; three sets it when the target is set up
       });
       rt.texture.mipmaps = new Array(levels).fill({}) as never; // three sizes the storage from this
       targets[name] = rt;
