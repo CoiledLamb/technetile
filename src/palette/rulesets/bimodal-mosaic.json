@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "id": "bimodal-mosaic",
+  "name": "bimodal mosaic",
+  "about": "very light ground, dark pieces with no mids, one small loud light accent",
+  "evidence": [
+    "research \u00a71.3",
+    "research \u00a72.1"
+  ],
+  "ground": {
+    "band": "very-light",
+    "chroma": {
+      "strict": [
+        0,
+        0.02
+      ],
+      "loose": [
+        0,
+        0.05
+      ]
+    }
+  },
+  "bands": {
+    "very-light": {
+      "strict": [
+        0.9,
+        0.94
+      ],
+      "loose": [
+        0.87,
+        0.95
+      ]
+    },
+    "dark": {
+      "strict": [
+        0.32,
+        0.4
+      ],
+      "loose": [
+        0.28,
+        0.44
+      ]
+    }
+  },
+  "mids": {
+    "strict": [
+      0,
+      0
+    ],
+    "loose": [
+      0,
+      2
+    ]
+  },
+  "hues": {
+    "families": {
+      "strict": [
+        2,
+        3
+      ],
+      "loose": [
+        1,
+        4
+      ]
+    },
+    "spacing": "free",
+    "familyWidth": {
+      "strict": 12,
+      "loose": 30
+    }
+  },
+  "chroma": {
+    "body": {
+      "strict": [
+        0.06,
+        0.12
+      ],
+      "loose": [
+        0.02,
+        0.18
+      ]
+    }
+  },
+  "accent": {
+    "count": {
+      "strict": [
+        1,
+        1
+      ],
+      "loose": [
+        0,
+        2
+      ]
+    },
+    "band": "mid-light",
+    "chroma": [
+      0.12,
+      0.2
+    ]
+  },
+  "neighbours": {
+    "minDL": {
+      "strict": 0.2,
+      "loose": 0.12
+    }
+  },
+  "separator": "ground-like"
+}

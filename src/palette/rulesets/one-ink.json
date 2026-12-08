@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "id": "one-ink",
+  "name": "one ink",
+  "about": "light ground and a single ink: two bands, one hue family",
+  "evidence": [
+    "research \u00a71.1",
+    "research \u00a71.2"
+  ],
+  "ground": {
+    "band": "light",
+    "chroma": {
+      "strict": [
+        0,
+        0.02
+      ],
+      "loose": [
+        0,
+        0.04
+      ]
+    }
+  },
+  "bands": {
+    "light": {
+      "strict": [
+        0.84,
+        0.9
+      ],
+      "loose": [
+        0.8,
+        0.92
+      ]
+    },
+    "dark": {
+      "strict": [
+        0.32,
+        0.4
+      ],
+      "loose": [
+        0.28,
+        0.44
+      ]
+    }
+  },
+  "mids": {
+    "strict": [
+      0,
+      0
+    ],
+    "loose": [
+      0,
+      1
+    ]
+  },
+  "hues": {
+    "families": {
+      "strict": [
+        1,
+        1
+      ],
+      "loose": [
+        1,
+        2
+      ]
+    },
+    "spacing": "analogous",
+    "familyWidth": {
+      "strict": 8,
+      "loose": 20
+    }
+  },
+  "chroma": {
+    "body": {
+      "strict": [
+        0.08,
+        0.14
+      ],
+      "loose": [
+        0.04,
+        0.18
+      ]
+    }
+  },
+  "neighbours": {
+    "minDL": {
+      "strict": 0.25,
+      "loose": 0.15
+    }
+  },
+  "separator": "none"
+}

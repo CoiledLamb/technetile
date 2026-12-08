@@ -3,7 +3,7 @@ import type { Band, PlacementInfo, Range, Resolved } from './types';
 
 /** L intervals for a band a rule-set doesn't list (used for accents only). Tunable. */
 export const BAND_DEFAULTS: Record<Band, Range> = {
-  'very-light': [0.9, 0.97], light: [0.8, 0.9], 'mid-light': [0.62, 0.74], mid: [0.5, 0.6], 'mid-dark': [0.38, 0.48], dark: [0.2, 0.34],
+  'very-light': [0.9, 0.94], light: [0.84, 0.9], 'mid-light': [0.7, 0.78], mid: [0.58, 0.66], 'mid-dark': [0.46, 0.54], dark: [0.32, 0.4],
 };
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 

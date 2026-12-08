@@ -1,6 +1,6 @@
 // Palette distance for rerolls and sameness checks (spec §5.10, §8.3). Pure.
 import { deltaE } from './colour';
-import type { OKLCH } from './types';
+import type { OKLCH, RuleSet } from './types';
 
 /** Sort each palette by L and pair in order (shorter length wins); mean ΔE_OK. Slot ids don't matter. */
 export function paletteDistance(a: Record<string, OKLCH>, b: Record<string, OKLCH>): number {
@@ -12,7 +12,13 @@ export function paletteDistance(a: Record<string, OKLCH>, b: Record<string, OKLC
   return s / n;
 }
 
-/** Starting value, scaled down for small palettes, which have less room to differ (spec §8.3). */
-export function rerollFloor(slotCount: number): number {
-  return 0.06 * Math.min(1, 0.5 + slotCount / 8);
+/**
+ * Starting value, scaled down for small palettes, for rule-sets confined to part of the hue wheel
+ * (`hues.range`) and for low-chroma rule-sets: all three have less room to differ (spec §8.3).
+ */
+export function rerollFloor(slotCount: number, rule?: RuleSet): number {
+  const span = rule?.hues.range ? (rule.hues.range[1] >= rule.hues.range[0] ? rule.hues.range[1] - rule.hues.range[0] : rule.hues.range[1] + 360 - rule.hues.range[0]) : 360;
+  const hueRoom = Math.max(0.5, Math.min(1, span / 360));
+  const chromaRoom = rule ? Math.max(0.5, Math.min(1, rule.chroma.body.strict[1] / 0.12)) : 1;
+  return 0.06 * Math.min(1, 0.5 + slotCount / 8) * Math.min(hueRoom, chromaRoom);
 }

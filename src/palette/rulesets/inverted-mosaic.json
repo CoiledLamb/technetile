@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "id": "inverted-mosaic",
+  "name": "inverted mosaic",
+  "about": "dark ground with light pieces laid over it, two or three hue families",
+  "evidence": [
+    "research \u00a71.3"
+  ],
+  "ground": {
+    "band": "dark",
+    "chroma": {
+      "strict": [
+        0.04,
+        0.1
+      ],
+      "loose": [
+        0.02,
+        0.14
+      ]
+    }
+  },
+  "bands": {
+    "light": {
+      "strict": [
+        0.84,
+        0.9
+      ],
+      "loose": [
+        0.8,
+        0.92
+      ]
+    },
+    "dark": {
+      "strict": [
+        0.32,
+        0.4
+      ],
+      "loose": [
+        0.28,
+        0.44
+      ]
+    }
+  },
+  "mids": {
+    "strict": [
+      0,
+      0
+    ],
+    "loose": [
+      0,
+      2
+    ]
+  },
+  "hues": {
+    "families": {
+      "strict": [
+        2,
+        3
+      ],
+      "loose": [
+        1,
+        4
+      ]
+    },
+    "spacing": "free",
+    "familyWidth": {
+      "strict": 12,
+      "loose": 30
+    }
+  },
+  "chroma": {
+    "body": {
+      "strict": [
+        0.03,
+        0.08
+      ],
+      "loose": [
+        0.01,
+        0.14
+      ]
+    }
+  },
+  "accent": {
+    "count": {
+      "strict": [
+        0,
+        1
+      ],
+      "loose": [
+        0,
+        2
+      ]
+    },
+    "band": "light",
+    "chroma": [
+      0.08,
+      0.16
+    ]
+  },
+  "neighbours": {
+    "minDL": {
+      "strict": 0.25,
+      "loose": 0.15
+    }
+  },
+  "separator": "dark"
+}

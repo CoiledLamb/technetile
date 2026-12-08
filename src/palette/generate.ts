@@ -122,7 +122,7 @@ export function generate(rule: RuleSet, p: PlacementInfo, seed: number, opts: Pa
   const first = generateOnce(rule, p, seed, opts);
   const avoid = opts.avoid ?? [];
   if (!avoid.length) return first;
-  const floor = rerollFloor(p.slots.length);
+  const floor = rerollFloor(p.slots.filter(s => s.role !== 'separator').length, rule);
   const gap = (res: PaletteResult) => Math.min(...avoid.map(a => paletteDistance(asOklch(res), a)));
   let best = first, bestD = gap(first);
   for (let i = 1; bestD < floor && i <= AVOID_TRIES; i++) {

@@ -1,0 +1,135 @@
+{
+  "version": 1,
+  "id": "earth-field",
+  "name": "earth field",
+  "about": "a mid warm field in many close shades, one dark, a cool family rare",
+  "evidence": [
+    "research \u00a71.4"
+  ],
+  "ground": {
+    "band": "mid",
+    "chroma": {
+      "strict": [
+        0.04,
+        0.08
+      ],
+      "loose": [
+        0.02,
+        0.1
+      ]
+    }
+  },
+  "bands": {
+    "mid-light": {
+      "strict": [
+        0.7,
+        0.78
+      ],
+      "loose": [
+        0.66,
+        0.8
+      ]
+    },
+    "mid": {
+      "strict": [
+        0.58,
+        0.66
+      ],
+      "loose": [
+        0.54,
+        0.7
+      ]
+    },
+    "mid-dark": {
+      "strict": [
+        0.46,
+        0.54
+      ],
+      "loose": [
+        0.42,
+        0.58
+      ]
+    },
+    "dark": {
+      "strict": [
+        0.32,
+        0.4
+      ],
+      "loose": [
+        0.28,
+        0.44
+      ]
+    }
+  },
+  "mids": {
+    "strict": [
+      2,
+      4
+    ],
+    "loose": [
+      1,
+      5
+    ]
+  },
+  "caps": {
+    "dark": 1
+  },
+  "hues": {
+    "families": {
+      "strict": [
+        1,
+        2
+      ],
+      "loose": [
+        1,
+        3
+      ]
+    },
+    "spacing": "analogous",
+    "familyWidth": {
+      "strict": 10,
+      "loose": 20
+    },
+    "range": [
+      15,
+      75
+    ]
+  },
+  "chroma": {
+    "body": {
+      "strict": [
+        0.04,
+        0.09
+      ],
+      "loose": [
+        0.02,
+        0.12
+      ]
+    }
+  },
+  "accent": {
+    "count": {
+      "strict": [
+        0,
+        1
+      ],
+      "loose": [
+        0,
+        2
+      ]
+    },
+    "band": "mid-dark",
+    "chroma": [
+      0.06,
+      0.12
+    ]
+  },
+  "neighbours": {
+    "minDL": {
+      "strict": 0.1,
+      "loose": 0.06
+    }
+  },
+  "minDE": 0.02,
+  "separator": "dark"
+}

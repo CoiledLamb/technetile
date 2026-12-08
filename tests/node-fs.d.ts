@@ -1,6 +1,9 @@
-// The two node:fs calls the library test makes (it reads starters/library/ from disk). The project
+// The node:fs calls the tests make (the library test reads starters/library/; the palette golden test
+// writes tests/palette/golden.json on UPDATE_GOLDEN=1). The project
 // carries no @types/node; this keeps `npm run typecheck` honest about what the tests use.
 declare module 'node:fs' {
   export function readFileSync(path: string | URL, encoding: 'utf8'): string;
   export function readdirSync(path: string | URL): string[];
+  export function writeFileSync(path: string | URL, data: string): void;
+  export function existsSync(path: string | URL): boolean;
 }

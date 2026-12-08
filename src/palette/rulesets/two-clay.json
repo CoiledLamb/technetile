@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "id": "two-clay",
+  "name": "two clay",
+  "about": "a mid body and one inlay across a single lightness gap, low chroma",
+  "evidence": [
+    "research \u00a71.4"
+  ],
+  "ground": {
+    "band": "mid-dark",
+    "chroma": {
+      "strict": [
+        0.02,
+        0.06
+      ],
+      "loose": [
+        0.01,
+        0.08
+      ]
+    }
+  },
+  "bands": {
+    "light": {
+      "strict": [
+        0.84,
+        0.9
+      ],
+      "loose": [
+        0.8,
+        0.92
+      ]
+    },
+    "mid-dark": {
+      "strict": [
+        0.46,
+        0.54
+      ],
+      "loose": [
+        0.42,
+        0.58
+      ]
+    }
+  },
+  "mids": {
+    "strict": [
+      1,
+      1
+    ],
+    "loose": [
+      1,
+      2
+    ]
+  },
+  "hues": {
+    "families": {
+      "strict": [
+        1,
+        2
+      ],
+      "loose": [
+        1,
+        2
+      ]
+    },
+    "spacing": "opposed",
+    "familyWidth": {
+      "strict": 8,
+      "loose": 16
+    }
+  },
+  "chroma": {
+    "body": {
+      "strict": [
+        0.02,
+        0.06
+      ],
+      "loose": [
+        0.01,
+        0.09
+      ]
+    }
+  },
+  "neighbours": {
+    "minDL": {
+      "strict": 0.3,
+      "loose": 0.2
+    }
+  },
+  "separator": "none"
+}
