@@ -1,0 +1,166 @@
+import { afterEach, describe, expect, test } from 'vitest';
+import { Color } from 'three';
+import { createBaker, type BakedMaps } from '../../src/bake/baker';
+import { DEFAULT_SURFACE, type Surface } from '../../src/editor/surface';
+import type { Vec2 } from '../../src/kernel';
+import { createFloor, type Floor } from '../../src/ui/floor3d';
+import { builtOf, GREY_CUBE } from './fixtures';
+
+const T = 60_000;
+const surf = (patch: Partial<Surface> = {}): Surface => ({ ...DEFAULT_SURFACE, extent: [1, 1], ...patch });
+
+const open: { floor: Floor; host: HTMLElement }[] = [];
+afterEach(() => {
+  for (const { floor, host } of open.splice(0)) { floor.dispose(); host.remove(); }
+});
+
+function make(): Floor {
+  const host = document.createElement('div');
+  host.style.cssText = 'width: 320px; height: 240px';
+  document.body.append(host);
+  const floor = createFloor(host);
+  if ('error' in floor) throw new Error(floor.error);
+  open.push({ floor, host });
+  return floor;
+}
+
+function bake(floor: Floor, patch: Partial<Surface> = {}, sizePx: [number, number] = [1024, 1024]): BakedMaps {
+  const baker = createBaker(floor.renderer);
+  try {
+    const maps = baker.bake({ built: builtOf(GREY_CUBE), surface: surf(patch), sizePx });
+    if (maps === null) throw new Error('bake returned null');
+    return maps;
+  } finally { baker.dispose(); }
+}
+
+interface Frame { w: number; h: number; px: Uint8Array }
+const frame = (floor: Floor): Frame => ({ w: floor.canvas.width, h: floor.canvas.height, px: floor.debug.read() });
+
+/** Mean of R, G and B over the 3 × 3 pixels around the point (x, y) mm of a top-down view. */
+function lum(f: Frame, centre: Vec2, widthMm: number, x: number, y: number): number {
+  const mmPx = widthMm / f.w;
+  const i = Math.floor((x - centre[0]) / mmPx + f.w / 2), j = Math.floor((y - centre[1]) / mmPx + f.h / 2); // row 0 at the bottom
+  let s = 0;
+  for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+    const q = ((j + b) * f.w + i + a) * 4;
+    s += (f.px[q] + f.px[q + 1] + f.px[q + 2]) / 3;
+  }
+  return s / 9;
+}
+
+/** The largest channel difference from `rgb` over the frame's left half. */
+function leftHalfOff(f: Frame, rgb: [number, number, number]): number {
+  let worst = 0;
+  for (let j = 0; j < f.h; j++) for (let i = 0; i < f.w / 2; i++) {
+    for (let c = 0; c < 3; c++) worst = Math.max(worst, Math.abs(f.px[(j * f.w + i) * 4 + c] - rgb[c]));
+  }
+  return worst;
+}
+
+function clearRgb(floor: Floor): [number, number, number] {
+  const hex = floor.renderer.getClearColor(new Color()).getHex();
+  return [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255];
+}
+
+const event = (el: EventTarget, type: string): Promise<void> => new Promise(res => el.addEventListener(type, () => res(), { once: true }));
+
+describe('3D floor', () => {
+  test('a slope lit from +x is brighter on its +x face', () => {
+    // A 3 mm grout 2 mm deep and a 4 mm chamfer: the slopes run 3.5–5.5 mm from each joint's centre
+    // line, at mm x = 300 and mm y = 300.
+    const floor = make();
+    floor.setMaps(bake(floor, { bevelMm: 4 }), [-2, 0]);
+    floor.debug.envIntensity(0);
+
+    floor.debug.topDown([300, 150], 30);
+    floor.debug.light(0, 30);
+    let f = frame(floor);
+    expect(lum(f, [300, 150], 30, 295.5, 150), 'faces +x').toBeGreaterThan(lum(f, [300, 150], 30, 304.5, 150) + 20);
+
+    floor.debug.topDown([150, 300], 30);
+    floor.debug.light(90, 30); // from world −Z, mm +y
+    f = frame(floor);
+    expect(lum(f, [150, 300], 30, 150, 295.5), 'faces +y').toBeGreaterThan(lum(f, [150, 300], 30, 150, 304.5) + 20);
+  }, T);
+
+  test('a slope leans as far along x as along y on a texture that is not square', () => {
+    // Two periods along x and one along y: 600 × 300 mm at 1024 × 512 px. Lit the same way across
+    // each, the +x and +y slopes match.
+    const floor = make();
+    floor.setMaps(bake(floor, { bevelMm: 4, extent: [2, 1] }, [1024, 512]), [-2, 0]);
+    floor.debug.envIntensity(0);
+    floor.debug.topDown([300, 150], 30);
+    floor.debug.light(0, 30);
+    const x = lum(frame(floor), [300, 150], 30, 295.5, 150);
+    floor.debug.topDown([150, 300], 30);
+    floor.debug.light(90, 30);
+    const y = lum(frame(floor), [150, 300], 30, 150, 295.5);
+    expect(Math.abs(x - y), `${x} vs ${y}`).toBeLessThanOrEqual(2);
+  }, T);
+
+  test('the maps sample with the most anisotropy the GPU has', () => {
+    // Height is nearest-filtered, where anisotropy doesn't apply.
+    const floor = make();
+    const maps = bake(floor);
+    floor.setMaps(maps, [-2, 0]);
+    const gl = floor.renderer.getContext();
+    const ext = gl.getExtension('EXT_texture_filter_anisotropic');
+    expect(ext).not.toBeNull();
+    for (const name of ['albedo', 'surface', 'normal', 'ao'] as const) {
+      const tex = (floor.renderer.properties.get(maps.textures[name]) as { __webglTexture: WebGLTexture }).__webglTexture;
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      expect(gl.getTexParameter(gl.TEXTURE_2D, ext!.TEXTURE_MAX_ANISOTROPY_EXT), name).toBe(floor.renderer.capabilities.getMaxAnisotropy());
+    }
+  }, T);
+
+  test('map channels show the map unlit', () => {
+    const floor = make();
+    floor.setMaps(bake(floor), [-2, 0]);
+    floor.debug.topDown([300, 150], 30);
+    const shot = (az: number, el: number, env: number): Frame => {
+      floor.debug.light(az, el);
+      floor.debug.envIntensity(env);
+      return frame(floor);
+    };
+
+    const litA = shot(0, 30, 1), litB = shot(180, 60, 0);
+    expect(litA.px, 'lit depends on the light').not.toEqual(litB.px);
+
+    floor.setChannel('height');
+    const a = shot(0, 30, 1), b = shot(180, 60, 0);
+    expect(lum(a, [300, 150], 30, 300, 150), 'grout below top').toBeLessThan(lum(a, [300, 150], 30, 288, 150) - 100);
+    expect(a.px).toEqual(b.px);
+  }, T);
+
+  test('setMaps(null) hides the floor', () => {
+    const floor = make();
+    const clear = clearRgb(floor);
+    floor.setMaps(bake(floor), [-2, 0]);
+    expect(leftHalfOff(frame(floor), clear), 'floor shows').toBeGreaterThan(10);
+    floor.setMaps(null, [-2, 0]);
+    expect(leftHalfOff(frame(floor), clear)).toBeLessThanOrEqual(1);
+  }, T);
+
+  test('a lost context comes back through onRestored', async () => {
+    const floor = make();
+    const clear = clearRgb(floor);
+    floor.setMaps(bake(floor), [-2, 0]);
+    let restored = 0;
+    floor.onRestored(() => restored++);
+
+    const ext = floor.renderer.getContext().getExtension('WEBGL_lose_context');
+    expect(ext).not.toBeNull();
+    const lost = event(floor.canvas, 'webglcontextlost');
+    ext!.loseContext();
+    await lost;
+    await new Promise(res => setTimeout(res, 0)); // restoring is refused until the loss event's dispatch has returned
+    const back = event(floor.canvas, 'webglcontextrestored');
+    ext!.restoreContext();
+    await back;
+    expect(restored).toBe(1);
+
+    expect(leftHalfOff(frame(floor), clear), 'hidden until re-baked').toBeLessThanOrEqual(1);
+    floor.setMaps(bake(floor), [-2, 0]);
+    expect(leftHalfOff(frame(floor), clear), 're-baked floor shows').toBeGreaterThan(10);
+  }, T);
+});

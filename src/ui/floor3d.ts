@@ -1,0 +1,317 @@
+// The 3D floor: the baked maps on a 40 m plane under a room environment and one directional light,
+// with a 1 m block for scale. mm x runs along world +X and mm y along world −Z; world (0, 0, 0) is
+// mm (0, 0). Renders on demand, never in a loop.
+
+import {
+  BoxGeometry,
+  Color,
+  DirectionalLight,
+  Mesh,
+  MeshStandardMaterial,
+  NearestFilter,
+  PerspectiveCamera,
+  PlaneGeometry,
+  PMREMGenerator,
+  Scene,
+  ShaderMaterial,
+  Vector2,
+  WebGLRenderer,
+  type Texture,
+  type WebGLRenderTarget,
+} from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import type { BakedMaps, MapName } from '../bake/baker';
+import type { Channel } from '../editor/channels';
+import { srgbToLinear } from '../editor/srgb';
+import { PLACEHOLDER } from '../editor/surface';
+import type { Vec2 } from '../kernel/index';
+
+export interface Floor {
+  renderer: WebGLRenderer; canvas: HTMLCanvasElement;
+  setMaps(m: BakedMaps | null, heightRange: [number, number]): void; // null hides the floor; the old maps are disposed
+  setChannel(c: Channel): void;
+  onRestored(fn: () => void): void;   // the context came back: the caller re-bakes
+  resize(): void; dispose(): void;
+  debug: { topDown(centreMm: Vec2, widthMm: number): void; light(azDeg: number, elDeg: number): void; envIntensity(v: number): void; read(): Uint8Array };
+}
+
+const PLANE_M = 40;
+const CLEAR = 0x1e1e1e; // the page ground
+const FOV = 50, NEAR = 0.05, FAR = 200;
+const DEG_PER_PX = 0.5; // shift-drag: light azimuth per px of dx, elevation per px of dy
+const EL_MIN = 2, EL_MAX = 90;
+
+/** What each unlit channel samples, and how its shader reads it. */
+const UNLIT: Record<Exclude<Channel, 'lit'>, { map: MapName; mode: number }> = {
+  albedo: { map: 'albedo', mode: 0 },
+  normal: { map: 'normal', mode: 1 },
+  height: { map: 'height', mode: 2 },
+  roughness: { map: 'surface', mode: 3 },
+  ao: { map: 'ao', mode: 4 },
+};
+
+const UNLIT_VERT = /* glsl */ `
+uniform vec2 uRepeat, uOffset;
+varying vec2 vUv;
+void main() {
+  vUv = uv * uRepeat + uOffset;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`;
+
+// Modes: 0 albedo (stored linear, encoded for display), 1 normal as stored, 2 height from uRange to
+// 0–1, 3 roughness (G), 4 AO (R).
+const UNLIT_FRAG = /* glsl */ `
+precision highp float;
+precision highp sampler2D;
+uniform sampler2D uMap;
+uniform int uMode;
+uniform vec2 uRange;
+varying vec2 vUv;
+void main() {
+  vec4 t = texture2D(uMap, vUv);
+  vec3 c = t.rgb;
+  if (uMode == 2) { float s = uRange.y - uRange.x; c = vec3(s > 0.0 ? clamp((t.r - uRange.x) / s, 0.0, 1.0) : 1.0); }
+  else if (uMode == 3) c = vec3(t.g);
+  else if (uMode == 4) c = vec3(t.r);
+  gl_FragColor = uMode == 0 ? linearToOutputTexel(vec4(c, 1.0)) : vec4(c, 1.0);
+}`;
+
+export function createFloor(host: HTMLElement): Floor | { error: 'no-float' } {
+  const canvas = document.createElement('canvas');
+  const context = canvas.getContext('webgl2', { antialias: true, alpha: false });
+  if (context === null) return { error: 'no-float' };
+  const gl = context;
+  if (gl.getExtension('EXT_color_buffer_float') === null) {
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return { error: 'no-float' };
+  }
+  canvas.style.cssText = 'display: block; width: 100%; height: 100%';
+  host.append(canvas);
+
+  const renderer = new WebGLRenderer({ canvas, context: gl });
+  renderer.setClearColor(CLEAR);
+  const maxAniso = renderer.capabilities.getMaxAnisotropy();
+
+  const scene = new Scene();
+  const room = new RoomEnvironment();
+  let env: WebGLRenderTarget | null = null;
+  function buildEnvironment(): void {
+    env?.dispose();
+    const pmrem = new PMREMGenerator(renderer);
+    env = pmrem.fromScene(room, 0.04);
+    pmrem.dispose();
+    scene.environment = env.texture;
+  }
+  buildEnvironment();
+
+  const sun = new DirectionalLight(0xffffff, 2);
+  scene.add(sun);
+  let az = 30, el = 45;
+  function placeLight(): void {
+    const a = (az * Math.PI) / 180, e = (el * Math.PI) / 180;
+    sun.position.set(Math.cos(e) * Math.cos(a), Math.sin(e), -Math.cos(e) * Math.sin(a)); // az 0 from +X, 90 from −Z
+  }
+  placeLight();
+
+  const pieceGrey = srgbToLinear(PLACEHOLDER.piece.srgb / 255);
+  const block = new Mesh(
+    new BoxGeometry(1, 1, 1),
+    new MeshStandardMaterial({ color: new Color(pieceGrey, pieceGrey, pieceGrey), roughness: PLACEHOLDER.piece.roughness, metalness: PLACEHOLDER.piece.metal }),
+  );
+  block.position.set(1.5, 0.5, 0);
+  scene.add(block);
+
+  // Roughness and metal multiply their maps, so both are 1 to pass the maps through.
+  const lit = new MeshStandardMaterial({ roughness: 1, metalness: 1 });
+  const unlit = new ShaderMaterial({
+    vertexShader: UNLIT_VERT, fragmentShader: UNLIT_FRAG,
+    uniforms: {
+      uMap: { value: null }, uMode: { value: 0 }, uRange: { value: new Vector2() },
+      uRepeat: { value: new Vector2(1, 1) }, uOffset: { value: new Vector2() },
+    },
+  });
+  const plane = new Mesh<PlaneGeometry, MeshStandardMaterial | ShaderMaterial>(new PlaneGeometry(PLANE_M, PLANE_M).rotateX(-Math.PI / 2), lit); // uv u → +X, v → −Z
+  plane.visible = false;
+  scene.add(plane);
+
+  const camera = new PerspectiveCamera(FOV, 1, NEAR, FAR);
+  camera.position.set(0, 1.7, 6);
+
+  // Registered before OrbitControls' own pointerdown so a shift-drag turns orbiting off first.
+  let drag: { id: number; x: number; y: number } | null = null;
+  const onDown = (e: PointerEvent): void => {
+    if (!e.shiftKey || e.button !== 0 || drag !== null) return;
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    controls.enabled = false;
+    canvas.setPointerCapture(e.pointerId);
+  };
+  const onMove = (e: PointerEvent): void => {
+    if (drag === null || e.pointerId !== drag.id) return;
+    az += (e.clientX - drag.x) * DEG_PER_PX;
+    el = Math.min(EL_MAX, Math.max(EL_MIN, el - (e.clientY - drag.y) * DEG_PER_PX));
+    drag.x = e.clientX; drag.y = e.clientY;
+    placeLight();
+    request();
+  };
+  const onUp = (e: PointerEvent): void => {
+    if (drag === null || e.pointerId !== drag.id) return;
+    drag = null;
+    controls.enabled = true;
+    if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+  };
+  canvas.addEventListener('pointerdown', onDown);
+  canvas.addEventListener('pointermove', onMove);
+  canvas.addEventListener('pointerup', onUp);
+  canvas.addEventListener('pointercancel', onUp);
+
+  const controls = new OrbitControls(camera, canvas);
+  controls.target.set(0, 0, -6);
+  controls.update();
+  controls.addEventListener('change', () => request());
+
+  let maps: BakedMaps | null = null;
+  let range: [number, number] = [0, 0];
+  let channel: Channel = 'lit';
+  let lost = false;
+  let frame = 0;
+  const restoredFns: (() => void)[] = [];
+
+  function draw(): void {
+    if (lost) return;
+    renderer.setRenderTarget(null);
+    renderer.render(scene, camera);
+  }
+  function request(): void {
+    if (frame === 0) frame = requestAnimationFrame(() => { frame = 0; draw(); });
+  }
+
+  /**
+   * three sets a render target texture's sampler state once, when the baker first draws into it, so
+   * anisotropy set later is applied here by hand. As in three, never on a nearest-filtered texture.
+   */
+  function setAnisotropy(t: Texture): void {
+    t.anisotropy = maxAniso;
+    const ext = renderer.extensions.get('EXT_texture_filter_anisotropic') as EXT_texture_filter_anisotropic | null;
+    const glTex = (renderer.properties.get(t) as { __webglTexture?: WebGLTexture }).__webglTexture;
+    if (ext === null || glTex === undefined || t.magFilter === NearestFilter || maxAniso <= 1) return;
+    renderer.state.bindTexture(gl.TEXTURE_2D, glTex);
+    gl.texParameterf(gl.TEXTURE_2D, ext.TEXTURE_MAX_ANISOTROPY_EXT, maxAniso);
+  }
+
+  function bind(): void {
+    const t = maps?.textures ?? null;
+    if ((lit.map === null) !== (t === null)) lit.needsUpdate = true; // maps on or off: another program
+    lit.map = t?.albedo ?? null;
+    lit.normalMap = t?.normal ?? null;
+    lit.roughnessMap = lit.metalnessMap = t?.surface ?? null;
+    lit.aoMap = t?.ao ?? null;
+    const u = unlit.uniforms;
+    if (maps !== null) {
+      // three's derived tangent frame scales mm x and mm y by the texture extent; the normal map is in
+      // mm, so undo that when the extent isn't square.
+      const [ex, ey] = maps.extentMm, e = Math.min(ex, ey);
+      lit.normalScale.set(ex / e, ey / e);
+      (u.uRepeat.value as Vector2).copy(maps.textures.albedo.repeat);
+      (u.uOffset.value as Vector2).copy(maps.textures.albedo.offset);
+    }
+    (u.uRange.value as Vector2).set(range[0], range[1]);
+    const src = channel === 'lit' ? null : UNLIT[channel];
+    u.uMap.value = src !== null && t !== null ? t[src.map] : null;
+    if (src !== null) u.uMode.value = src.mode;
+    plane.material = channel === 'lit' ? lit : unlit;
+    plane.visible = maps !== null;
+  }
+
+  function setMaps(m: BakedMaps | null, heightRange: [number, number]): void {
+    if (maps !== null && maps !== m) maps.dispose();
+    maps = m;
+    range = [heightRange[0], heightRange[1]];
+    if (m !== null) {
+      const rx = (PLANE_M * 1000) / m.extentMm[0], ry = (PLANE_M * 1000) / m.extentMm[1];
+      for (const t of Object.values(m.textures)) {
+        t.repeat.set(rx, ry);
+        t.offset.set(-rx / 2, -ry / 2); // the plane's centre at mm (0, 0)
+        setAnisotropy(t);
+      }
+    }
+    bind();
+    request();
+  }
+
+  function resize(): void {
+    const w = host.clientWidth, h = host.clientHeight;
+    if (w === 0 || h === 0) return;
+    renderer.setPixelRatio(window.devicePixelRatio);
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    request();
+  }
+  resize();
+
+  const onLost = (): void => {
+    lost = true;
+    setMaps(null, range); // its textures went with the context
+    if (frame !== 0) { cancelAnimationFrame(frame); frame = 0; }
+  };
+  const onRestore = (): void => {
+    lost = false;
+    renderer.setClearColor(CLEAR); // three's restore resets it
+    buildEnvironment();
+    for (const fn of restoredFns) fn();
+    request();
+  };
+  // After three's own listeners, which preventDefault the loss and rebuild its state on restore.
+  canvas.addEventListener('webglcontextlost', onLost);
+  canvas.addEventListener('webglcontextrestored', onRestore);
+
+  return {
+    renderer, canvas, setMaps, resize,
+    setChannel(c) { channel = c; bind(); request(); },
+    onRestored(fn) { restoredFns.push(fn); },
+    dispose() {
+      if (frame !== 0) { cancelAnimationFrame(frame); frame = 0; }
+      canvas.removeEventListener('webglcontextlost', onLost);
+      canvas.removeEventListener('webglcontextrestored', onRestore);
+      canvas.removeEventListener('pointerdown', onDown);
+      canvas.removeEventListener('pointermove', onMove);
+      canvas.removeEventListener('pointerup', onUp);
+      canvas.removeEventListener('pointercancel', onUp);
+      controls.dispose();
+      maps?.dispose();
+      maps = null;
+      for (const m of [lit, unlit, block.material]) m.dispose();
+      plane.geometry.dispose();
+      block.geometry.dispose();
+      env?.dispose();
+      room.dispose();
+      renderer.dispose();
+      renderer.forceContextLoss();
+      canvas.remove();
+    },
+    debug: {
+      topDown(centreMm, widthMm) {
+        const x = centreMm[0] / 1000, z = -centreMm[1] / 1000;
+        const height = widthMm / 1000 / 2 / (Math.tan((FOV * Math.PI) / 360) * camera.aspect);
+        camera.near = Math.min(NEAR, height / 2);
+        camera.updateProjectionMatrix();
+        camera.position.set(x, height, z);
+        camera.up.set(0, 0, -1); // screen up = mm +y
+        camera.lookAt(x, 0, z);
+        camera.up.set(0, 1, 0);
+        controls.target.set(x, 0, z);
+        request();
+      },
+      light(azDeg, elDeg) { az = azDeg; el = elDeg; placeLight(); request(); },
+      envIntensity(v) { scene.environmentIntensity = v; request(); },
+      read() {
+        draw();
+        const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+        const out = new Uint8Array(w * h * 4);
+        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, out);
+        return out;
+      },
+    },
+  };
+}
