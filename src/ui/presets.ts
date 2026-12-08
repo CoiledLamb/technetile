@@ -1,11 +1,12 @@
-// The presets panel: one tab per lattice (and a "yours" filter), a grid of thumbnails, one action row.
+// The presets panel: an "all" tab, one tab per lattice (and a "yours" filter), a name search, a grid of
+// thumbnails, one action row.
 // Every preset is a slot; built-ins and plains copy on their first edit (the session does that); this file
 // only draws and reports. Tabs filter the list and never change the open recipe. The open tab folds the grid
-// away and back (memory only). A thumbnail's name shows under its picture; actions are named only in
+// away and back (memory only). The search keeps the open tab's slots whose name holds the typed text. A thumbnail's name shows under its picture; actions are named only in
 // aria-labels and native titles.
 
 import { icon } from './icons';
-import { slotName, tabOrder, type BuiltinSlot, type SlotId, type Tab } from '../editor/slots';
+import { slotName, tabOrder, TABS, type BuiltinSlot, type SlotId, type Tab, type View } from '../editor/slots';
 import type { Session } from './session';
 import type { SlotStore } from './slotStore';
 import type { Thumbs } from './thumbs';
@@ -23,10 +24,8 @@ export interface PresetsDeps {
 }
 export interface Presets {
   sync(): void;       // the slots, the open slot or the stored recipes changed: redraw (the tab stays)
-  setTab(t: Tab): void; // another tab unfolds the grid; the current tab keeps the fold
+  setTab(t: Tab): void; // another tab unfolds the grid; the current tab keeps the fold; `all` holds every slot, so it stays
 }
-
-const TABS: Tab[] = ['square', 'triangle', 'hexagon'];
 
 export function createPresets(d: PresetsDeps): Presets {
   const mk = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text = ''): HTMLElementTagNameMap[K] => {
@@ -46,15 +45,16 @@ export function createPresets(d: PresetsDeps): Presets {
   const ownOf = (id: SlotId) => d.store.index().own.find(o => o.id === id);
   const homeTab = (id: SlotId): Tab => d.builtins.find(b => b.id === id)?.tab ?? ownOf(id)?.tab ?? 'square';
 
-  let tab: Tab = homeTab(d.session.openId());
+  let tab: View = homeTab(d.session.openId());
+  let query = '';
   let yoursOnly = false;
   let folded = false;
   let renaming: HTMLInputElement | null = null;
   let armedFor: SlotId | null = null;
 
-  const tabBtns = TABS.map(t => {
+  const tabBtns = (['all', ...TABS] as View[]).map(t => {
     const b = mk('button', 'tab');
-    b.append(icon(`lat-${t}`));
+    b.append(icon(t === 'all' ? 'all' : `lat-${t}`));
     b.setAttribute('aria-label', t);
     b.title = t;
     b.addEventListener('click', () => {
@@ -69,6 +69,19 @@ export function createPresets(d: PresetsDeps): Presets {
   yoursBtn.addEventListener('click', () => { yoursOnly = !yoursOnly; render(); d.focusCanvas(); });
   const tabRow = mk('div', 'tabs');
   tabRow.append(...tabBtns.map(([, b]) => b), yoursBtn);
+
+  const find = mk('label', 'find');
+  const search = mk('input', '');
+  search.type = 'search';
+  search.setAttribute('aria-label', 'search presets');
+  search.addEventListener('input', () => { query = search.value.trim().toLowerCase(); render(); });
+  search.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    if (search.value === '') { d.focusCanvas(); return; }
+    search.value = ''; query = ''; render();
+  });
+  find.append(icon('search'), search);
 
   const grid = mk('div', 'grid');
 
@@ -145,11 +158,15 @@ export function createPresets(d: PresetsDeps): Presets {
     input.focus();
   });
 
+  function nameOf(id: SlotId): string {
+    const slot = ownOf(id) ?? d.builtins.find(b => b.id === id);
+    return slot ? slotName(slot) : id;
+  }
+
   /** One thumbnail button; the picture arrives from the cache or the worker. */
   function thumbButton(id: SlotId, open: SlotId): HTMLButtonElement {
     const own = ownOf(id);
-    const slot = own ?? d.builtins.find(b => b.id === id);
-    const name = slot ? slotName(slot) : id;
+    const name = nameOf(id);
     const b = named(mk('button', 'thumb'), name, '');
     b.setAttribute('aria-pressed', String(id === open));
     if (own || d.store.edited(id)) b.className = 'thumb edited';
@@ -173,7 +190,7 @@ export function createPresets(d: PresetsDeps): Presets {
     yoursBtn.setAttribute('aria-pressed', String(yoursOnly));
     d.host.classList.toggle('folded', folded);
     const keep = grid.scrollTop;
-    const ids = tabOrder(tab, d.builtins, d.store.index(), d.store.yours(), yoursOnly);
+    const ids = tabOrder(tab, d.builtins, d.store.index(), d.store.yours(), yoursOnly).filter(id => query === '' || nameOf(id).toLowerCase().includes(query));
     grid.replaceChildren(...ids.map(id => thumbButton(id, open)));
     grid.scrollTop = keep;
     const own = ownOf(open) !== undefined;
@@ -183,8 +200,8 @@ export function createPresets(d: PresetsDeps): Presets {
     if (renaming && !own) closeRename();
   }
 
-  d.host.replaceChildren(tabRow, grid, actions, picker);
+  d.host.replaceChildren(tabRow, find, grid, actions, picker);
   d.store.onExternalChange(render);
   render();
-  return { sync: render, setTab(t) { if (t !== tab) { tab = t; folded = false; } render(); } };
+  return { sync: render, setTab(t) { if (t !== tab && tab !== 'all') { tab = t; folded = false; } render(); } };
 }

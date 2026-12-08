@@ -15,7 +15,9 @@ export interface BuiltinSlot { id: SlotId; kind: 'plain' | 'builtin'; name: stri
 export interface OwnSlot { id: SlotId; name: string | null; auto: string; tab: Tab }
 export interface SlotIndex { version: 1; open: SlotId; own: OwnSlot[]; nextOwn: number }
 
-const TABS: readonly Tab[] = ['square', 'triangle', 'hexagon'];
+export const TABS: readonly Tab[] = ['square', 'triangle', 'hexagon'];
+/** What the presets panel lists: one lattice's slots, or every lattice's in tab order. */
+export type View = Tab | 'all';
 const ownNumber = (id: SlotId): number => { const m = /^own-(\d+)$/.exec(id); return m ? Number(m[1]) : 0; };
 
 /** The empty tile of a tab: the grey cube, with only the lattice changed. */
@@ -42,8 +44,9 @@ export function autoName(base: string, taken: string[], from: 'source' | 'link' 
   for (let k = first; ; k++) if (!taken.includes(`${stem} ${k}`)) return `${stem} ${k}`;
 }
 
-/** A tab's slot ids: its plain, own slots newest first, then its built-ins in index order. */
-export function tabOrder(tab: Tab, builtins: BuiltinSlot[], idx: SlotIndex, yours: Set<SlotId>, yoursOnly: boolean): SlotId[] {
+/** A tab's slot ids: its plain, own slots newest first, then its built-ins in index order; `all` runs the tabs in order. */
+export function tabOrder(tab: View, builtins: BuiltinSlot[], idx: SlotIndex, yours: Set<SlotId>, yoursOnly: boolean): SlotId[] {
+  if (tab === 'all') return TABS.flatMap(t => tabOrder(t, builtins, idx, yours, yoursOnly));
   const plain = builtins.filter(b => b.tab === tab && b.kind === 'plain').map(b => b.id);
   const mine = idx.own.filter(o => o.tab === tab).sort((a, b) => ownNumber(b.id) - ownNumber(a.id)).map(o => o.id);
   const lib = builtins.filter(b => b.tab === tab && b.kind === 'builtin').map(b => b.id);

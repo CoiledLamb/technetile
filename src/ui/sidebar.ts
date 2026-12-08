@@ -53,9 +53,18 @@ export function createSidebar(d: SidebarDeps): Sidebar {
     r.append(mk('span', '', label), ...kids);
     return r;
   };
+  /** A section whose title folds it away and back (memory only). */
   const section = (title: string, ...kids: HTMLElement[]): HTMLElement => {
-    const s = mk('section', 'grp');
-    s.append(mk('h2', '', title), ...kids);
+    const s = mk('section', 'grp'), h = mk('h2', ''), fold = mk('button', 'fold', title);
+    let folded = false;
+    fold.setAttribute('aria-expanded', 'true');
+    fold.addEventListener('click', () => {
+      folded = !folded;
+      s.classList.toggle('folded', folded);
+      fold.setAttribute('aria-expanded', String(!folded));
+    });
+    h.append(fold);
+    s.append(h, ...kids);
     return s;
   };
   const group = <T>(items: [T, string][], on: (v: T) => void, cls = ''): { el: HTMLElement; btns: [T, HTMLButtonElement][] } => {

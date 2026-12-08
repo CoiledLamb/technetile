@@ -3,7 +3,7 @@
 
 export type IconName = 'segment' | 'line' | 'circle' | 'arc' | 'erase' | 'select' | 'guide' | 'undo' | 'redo' | 'fit'
   | 'sym-none' | 'sym-mirror' | 'sym-full' | 'lat-square' | 'lat-triangle' | 'lat-hexagon'
-  | 'save-new' | 'rename' | 'delete' | 'yours' | 'backup' | 'load'
+  | 'save-new' | 'rename' | 'delete' | 'yours' | 'backup' | 'load' | 'all' | 'search'
   | 'bev-square' | 'bev-chamfer' | 'bev-round' | 'bev-pillow' | 'bev-cove' | 'bev-ogee' | 'bev-step';
 
 /** A bevel's cross-section (user-drawn, stroke 1.4): the piece shaded, its outline, the joint floor dim. */
@@ -30,6 +30,10 @@ const BODY: Record<IconName, string> = {
   'lat-square': '<rect x="3" y="3" width="10" height="10"/>',
   'lat-triangle': '<path d="M8 2.8 L14 13.2 L2 13.2 Z"/>',
   'lat-hexagon': '<path d="M8 2 L13.2 5 L13.2 11 L8 14 L2.8 11 L2.8 5 Z"/>',
+  all: '<rect x="2.5" y="2.5" width="3" height="3"/><rect x="6.5" y="2.5" width="3" height="3"/><rect x="10.5" y="2.5" width="3" height="3"/>'
+    + '<rect x="2.5" y="6.5" width="3" height="3"/><rect x="6.5" y="6.5" width="3" height="3"/><rect x="10.5" y="6.5" width="3" height="3"/>'
+    + '<rect x="2.5" y="10.5" width="3" height="3"/><rect x="6.5" y="10.5" width="3" height="3"/><rect x="10.5" y="10.5" width="3" height="3"/>',
+  search: '<circle cx="7" cy="7" r="4.25"/><line x1="10.2" y1="10.2" x2="13.5" y2="13.5"/>',
   // Preset actions; the yours star fills while its filter is on (style.css).
   'save-new': '<path d="M7.5 13.5 H3 A0.5 0.5 0 0 1 2.5 13 V3 A0.5 0.5 0 0 1 3 2.5 H10 L13.5 6 V7.5"/><path d="M5.5 2.5 V5.5 H9.5 V2.5"/><line x1="11.5" y1="9" x2="11.5" y2="14"/><line x1="9" y1="11.5" x2="14" y2="11.5"/>',
   rename: '<path d="M11.3 2.7 L13.3 4.7 L6.8 11.2 L2.8 13.2 L4.8 9.2 Z"/><line x1="9.8" y1="4.2" x2="11.8" y2="6.2"/>',

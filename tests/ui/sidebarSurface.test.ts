@@ -10,7 +10,8 @@ type L = (e: unknown) => void;
 class FakeEl {
   tag: string; className = ''; textContent = ''; title = ''; hidden = false; type = ''; value = ''; min = ''; max = ''; step = '';
   children: FakeEl[] = []; listeners: Record<string, L[]> = {}; attrs: Record<string, string> = {};
-  classList = { toggle: (_c: string, _on?: boolean) => undefined };
+  classes = new Set<string>();
+  classList = { toggle: (c: string, on?: boolean) => { if (on ?? !this.classes.has(c)) this.classes.add(c); else this.classes.delete(c); } };
   constructor(tag: string) { this.tag = tag; }
   setAttribute(k: string, v: string) { this.attrs[k] = v; }
   all(): FakeEl[] { return [this, ...this.children.flatMap(c => c.all())]; }
@@ -34,7 +35,7 @@ function setup(rect: { wMm: number; hMm: number } | null = { wMm: 300, hMm: 300 
     preview: s => previews.push(s), rect: () => rect, focusCanvas: () => undefined,
   });
   const byLabel = (l: string) => host.all().find(e => e.attrs['aria-label'] === l)!;
-  const section = host.all().find(e => e.tag === 'section' && e.children[0]?.textContent === 'surface')!;
+  const section = host.all().find(e => e.tag === 'section' && e.children[0]?.children[0]?.textContent === 'surface')!;
   const err = section.children.find(c => c.className === 'sd-err')!;
   const auto = host.all().find(e => e.tag === 'button' && e.textContent === 'auto')!;
   const readout = host.all().find(e => e.tag === 'span' && /px\/m|^–$/.test(e.textContent))!;
@@ -151,7 +152,7 @@ test('units sit inside the fields, on the last field of a row (the cell row carr
   const { host } = setup();
   const units = host.all().filter(e => e.tag === 'i' && e.textContent !== '▾').map(e => e.textContent);
   expect(units).toEqual(['mm', 'mm', 'cells', 'mm', 'mm', 'reps']); // cell w and h (the first hides in a two-field row)
-  expect(host.all().some(e => e.tag === 'section' && e.children[0]?.textContent === 'skeleton')).toBe(true);
+  expect(host.all().some(e => e.tag === 'section' && e.children[0]?.children[0]?.textContent === 'skeleton')).toBe(true);
 });
 
 test('auto toggles: clicked while on, it keeps the auto counts as fixed ones', () => {
@@ -190,4 +191,17 @@ test('a refused commit after a valid preview previews the present surface again'
   type(gw, '25', 'change'); // out of range: refused
   expect(commits).toHaveLength(0);
   expect(previews.map(s => s.groutMm)).toEqual([5, DEFAULT_SURFACE.groutMm]);
+});
+
+test('each section title folds its section away and back', () => {
+  const { host } = setup();
+  for (const title of ['skeleton', 'surface']) {
+    const sec = host.all().find(e => e.tag === 'section' && e.children[0]?.children[0]?.textContent === title)!;
+    const fold = sec.children[0].children[0];
+    expect([fold.tag, fold.attrs['aria-expanded']]).toEqual(['button', 'true']);
+    fold.fire('click');
+    expect([sec.classes.has('folded'), fold.attrs['aria-expanded']]).toEqual([true, 'false']);
+    fold.fire('click');
+    expect([sec.classes.has('folded'), fold.attrs['aria-expanded']]).toEqual([false, 'true']);
+  }
 });

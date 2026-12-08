@@ -56,6 +56,7 @@ test('tabOrder: plain, own newest first, built-ins in index order; yoursOnly kee
   expect(tabOrder('triangle', builtins, idx, new Set(), false).slice(0, 2)).toEqual(['plain-triangle', 'own-2']);
   const yours = new Set<SlotId>(['own-1', 'own-3', sq[1]]);
   expect(tabOrder('square', builtins, idx, yours, true)).toEqual(['own-3', 'own-1', sq[1]]);
+  expect(tabOrder('all', builtins, idx, yours, false)).toEqual((['square', 'triangle', 'hexagon'] as const).flatMap(t => tabOrder(t, builtins, idx, yours, false)));
 });
 
 test('slotName: own uses name over auto; built-ins their name', () => {

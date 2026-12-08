@@ -91,6 +91,34 @@ describe('presets panel', () => {
     expect(s.session.history().present().geometry.skeleton.lattice).toBe('square');
   });
 
+  test('the all tab lists every lattice in tab order, and opening a slot keeps it', () => {
+    const s = setup();
+    s.tab('all').fire('click');
+    expect(s.names()).toEqual(['plain', 'Sq one', 'Sq two', 'plain', 'Tri one', 'plain', 'Hex one']);
+    s.thumbBtns()[4].fire('click');
+    s.presets.setTab('triangle'); // what main does after an open
+    expect(s.tab('all').attrs['aria-pressed']).toBe('true');
+    expect(s.names()).toHaveLength(7);
+    expect(s.tab('all').title).toBe('all');
+  });
+
+  test('search keeps the open tab’s slots whose name holds the text, any case; Esc clears it, then leaves', () => {
+    const s = setup();
+    const search = s.q(e => e.tag === 'input' && e.attrs['aria-label'] === 'search presets')[0];
+    search.value = ' ONE '; search.fire('input');
+    expect(s.names()).toEqual(['Sq one']);
+    s.tab('all').fire('click');
+    expect(s.names()).toEqual(['Sq one', 'Tri one', 'Hex one']);
+    search.value = 'nothing like it'; search.fire('input');
+    expect(s.names()).toEqual([]);
+    s.focusCanvas.mockClear(); // the tab click returned focus to the canvas
+    search.fire('keydown', { key: 'Escape' });
+    expect([search.value, s.names().length]).toEqual(['', 7]);
+    expect(s.focusCanvas).not.toHaveBeenCalled();
+    search.fire('keydown', { key: 'Escape' });
+    expect(s.focusCanvas).toHaveBeenCalledTimes(1);
+  });
+
   test("the open tab on start is the open slot's home tab", () => {
     const s = setup(st => st.setItem('technetile.slots', JSON.stringify({ version: 1, open: 'hex.json', own: [], nextOwn: 1 })));
     expect(s.tab('hexagon').attrs['aria-pressed']).toBe('true');
@@ -173,7 +201,7 @@ describe('presets panel', () => {
 
   test('tabs carry their lattice name as label and title', () => {
     const s = setup();
-    for (const n of ['square', 'triangle', 'hexagon']) expect(s.tab(n).title).toBe(n);
+    for (const n of ['all', 'square', 'triangle', 'hexagon']) expect(s.tab(n).title).toBe(n);
     expect(s.btn('yours').title).toBe('yours');
   });
 
