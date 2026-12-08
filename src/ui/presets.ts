@@ -63,16 +63,18 @@ export function createPresets(d: PresetsDeps): Presets {
     });
     return [t, b] as const;
   });
-  const yoursBtn = named(mk('button', 'yours'), 'yours', '★');
+  const yoursBtn = named(mk('button', 'yours'), 'yours', '');
+  yoursBtn.append(icon('yours'));
   yoursBtn.addEventListener('click', () => { yoursOnly = !yoursOnly; render(); d.focusCanvas(); });
   const tabRow = mk('div', 'tabs');
   tabRow.append(...tabBtns.map(([, b]) => b), yoursBtn);
 
   const grid = mk('div', 'grid');
 
-  const saveBtn = named(mk('button', 'act'), 'save as new', '+');
-  const renameBtn = named(mk('button', 'act'), 'rename', 'Aa');
-  const deleteBtn = named(mk('button', 'act'), 'delete', '×');
+  const saveBtn = named(mk('button', 'act'), 'save as new', '');
+  const renameBtn = named(mk('button', 'act'), 'rename', '');
+  const deleteBtn = named(mk('button', 'act'), 'delete', '');
+  saveBtn.append(icon('save-new')); renameBtn.append(icon('rename')); deleteBtn.append(icon('delete'));
   const actions = mk('div', 'acts');
   actions.append(saveBtn, renameBtn, deleteBtn);
 

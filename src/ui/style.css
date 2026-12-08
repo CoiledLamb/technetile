@@ -73,8 +73,9 @@ button, input, select { font: inherit; color: inherit; }
 .seg button:first-child { border-left: 0; }
 .seg button:hover { background: var(--rule); }
 .seg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
-.seg .icon, .presets .tabs .icon { display: inline-flex; vertical-align: middle; }
-.seg .icon svg, .presets .tabs .icon svg { display: block; }
+.seg .icon, .presets .tabs .icon, .presets .acts .icon { display: inline-flex; vertical-align: middle; }
+.seg .icon svg, .presets .tabs .icon svg, .presets .acts .icon svg { display: block; }
+.presets .tabs .yours[aria-pressed="true"] .icon path { fill: currentColor; }
 .seg.frac button, .side select.frac { font-size: 18px; line-height: 1; }
 .presets { padding-bottom: 12px; container-type: inline-size; }
 .presets .tabs { display: flex; border: 1px solid var(--rule); }

@@ -1,8 +1,9 @@
-// The tool bar's and the lattice buttons' icons: one 16 × 16 family (stroke 1.35, round caps and joins, currentColor), so a
+// The tool bar's, lattice buttons' and preset actions' icons: one 16 × 16 family (stroke 1.35, round caps and joins, currentColor), so a
 // pressed button's colour reaches its icon. Constant markup only; nothing from a recipe goes in here.
 
 export type IconName = 'segment' | 'line' | 'circle' | 'arc' | 'erase' | 'select' | 'guide' | 'undo' | 'redo' | 'fit'
-  | 'sym-none' | 'sym-mirror' | 'sym-full' | 'lat-square' | 'lat-triangle' | 'lat-hexagon';
+  | 'sym-none' | 'sym-mirror' | 'sym-full' | 'lat-square' | 'lat-triangle' | 'lat-hexagon'
+  | 'save-new' | 'rename' | 'delete' | 'yours';
 
 const BODY: Record<IconName, string> = {
   segment: '<line x1="3.5" y1="12.5" x2="12.5" y2="3.5"/><circle cx="3.5" cy="12.5" r="1.6" fill="currentColor" stroke="none"/><circle cx="12.5" cy="3.5" r="1.6" fill="currentColor" stroke="none"/>',
@@ -23,6 +24,11 @@ const BODY: Record<IconName, string> = {
   'lat-square': '<rect x="3" y="3" width="10" height="10"/>',
   'lat-triangle': '<path d="M8 2.8 L14 13.2 L2 13.2 Z"/>',
   'lat-hexagon': '<path d="M8 2 L13.2 5 L13.2 11 L8 14 L2.8 11 L2.8 5 Z"/>',
+  // Preset actions; the yours star fills while its filter is on (style.css).
+  'save-new': '<path d="M7.5 13.5 H3 A0.5 0.5 0 0 1 2.5 13 V3 A0.5 0.5 0 0 1 3 2.5 H10 L13.5 6 V7.5"/><path d="M5.5 2.5 V5.5 H9.5 V2.5"/><line x1="11.5" y1="9" x2="11.5" y2="14"/><line x1="9" y1="11.5" x2="14" y2="11.5"/>',
+  rename: '<path d="M11.3 2.7 L13.3 4.7 L6.8 11.2 L2.8 13.2 L4.8 9.2 Z"/><line x1="9.8" y1="4.2" x2="11.8" y2="6.2"/>',
+  delete: '<line x1="2.5" y1="4.5" x2="13.5" y2="4.5"/><path d="M6 4.5 V3 A0.5 0.5 0 0 1 6.5 2.5 H9.5 A0.5 0.5 0 0 1 10 3 V4.5"/><path d="M4 4.5 L4.7 13 A0.6 0.6 0 0 0 5.3 13.5 H10.7 A0.6 0.6 0 0 0 11.3 13 L12 4.5"/><line x1="6.75" y1="7.2" x2="6.95" y2="11"/><line x1="9.25" y1="7.2" x2="9.05" y2="11"/>',
+  yours: '<path d="M8 2.6 L9.44 6.22 L13.33 6.47 L10.33 8.96 L11.29 12.73 L8 10.65 L4.71 12.73 L5.67 8.96 L2.67 6.47 L6.56 6.22 Z"/>',
 };
 
 /** The icon as an element to put in a button (hidden from screen readers: the button carries the name). */
