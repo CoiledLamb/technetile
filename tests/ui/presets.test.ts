@@ -207,6 +207,7 @@ describe('presets panel', () => {
     const input = () => s.q(e => e.tag === 'input')[0];
     input().value = 'あ';
     input().fire('keydown', { key: 'Enter', isComposing: true });
+    input().fire('keydown', { key: 'Enter', isComposing: false, keyCode: 229 }); // Safari's committing Enter
     expect(s.actions).toEqual([]);
     expect(input()).toBeDefined();
   });

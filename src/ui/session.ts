@@ -54,6 +54,9 @@ export function createSession(store: SlotStore, builtins: BuiltinSlot[]): Sessio
     const source = copies.get(current);
     if (!source || !isOwn(current) || !sameRecipe(historyOf(current).present(), source)) return false;
     // Another tab may have edited this copy since: only a stored recipe that is still the source's goes.
+    // A stored entry this tab cannot read (a newer version) or a name given in any tab also keeps it.
+    if (store.broken(current) !== null) return false;
+    if (store.index().own.find(o => o.id === current)?.name !== null) return false;
     const stored = store.recipe(current);
     if (stored !== null && !sameRecipe(stored, source)) return false;
     const id = current;

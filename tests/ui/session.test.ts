@@ -157,6 +157,38 @@ describe('session', () => {
     expect(A.index().own.map(o => o.id)).toEqual([c]);
   });
 
+  test('leaving an unchanged copy keeps a stored entry it cannot read', () => {
+    const storage = new FakeStorage();
+    const cbs: ((e: { key: string | null }) => void)[] = [];
+    const A = createSlotStore(storage as unknown as Storage, builtins, () => {}, { addEventListener: (_t, cb) => { cbs.push(cb); } });
+    const sa = createSession(A, builtins);
+    sa.forkForEdit();
+    const c = sa.openId();
+    const raw = JSON.stringify({ version: 2, from: 'a newer deploy' });
+    storage.setItem(SLOT_PREFIX + c, raw);
+    cbs.forEach(f => f({ key: SLOT_PREFIX + c }));
+    expect(A.broken(c)).not.toBeNull();
+    expect(sa.discardIfUnchanged()).toBe(false);
+    sa.open('plain-triangle');
+    expect(storage.getItem(SLOT_PREFIX + c)).toBe(raw);
+    expect(A.index().own.map(o => o.id)).toEqual([c]);
+  });
+
+  test('a copy renamed in another tab is kept when left unchanged', () => {
+    const storage = new FakeStorage();
+    const cbs: ((e: { key: string | null }) => void)[] = [];
+    const A = createSlotStore(storage as unknown as Storage, builtins, () => {}, { addEventListener: (_t, cb) => { cbs.push(cb); } });
+    const sa = createSession(A, builtins);
+    sa.forkForEdit();
+    const c = sa.openId();
+    const B = createSlotStore(storage as unknown as Storage, builtins, () => {}, { addEventListener() {} });
+    B.rename(c, 'Named elsewhere');
+    cbs.forEach(f => f({ key: 'technetile.slots' }));
+    expect(sa.discardIfUnchanged()).toBe(false);
+    sa.open('plain-triangle');
+    expect(A.index().own.map(o => o.id)).toEqual([c]);
+  });
+
   test('a renamed edit copy is kept when left unchanged', () => {
     const { session, store } = setup();
     session.forkForEdit();

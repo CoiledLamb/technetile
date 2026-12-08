@@ -111,7 +111,7 @@ export function createPresets(d: PresetsDeps): Presets {
     input.addEventListener('keydown', e => {
       e.stopPropagation();
       if (e.key === 'Enter') {
-        if (e.isComposing) return; // Enter confirms an IME candidate, not the name
+        if (e.isComposing || e.keyCode === 229) return; // Enter confirms an IME candidate (Safari: keyCode 229), not the name
         keep();
         d.focusCanvas();
       } else if (e.key === 'Escape') {
