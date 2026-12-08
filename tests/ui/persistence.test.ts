@@ -1,0 +1,119 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { GREY_CUBE, type Recipe } from '../../src/editor/recipe';
+import { builtinSlots, plainRecipe } from '../../src/editor/slots';
+import { encodeRecipe } from '../../src/ui/hashCodec';
+import { createPersistence, loadInitial, SAVE_DEBOUNCE_MS } from '../../src/ui/persistence';
+import { createSession } from '../../src/ui/session';
+import { createSlotStore, INDEX_KEY, LEGACY_KEY, SLOT_PREFIX } from '../../src/ui/slotStore';
+
+class FakeStorage {
+  m = new Map<string, string>();
+  get length(): number { return this.m.size; }
+  key(i: number): string | null { return [...this.m.keys()][i] ?? null; }
+  getItem(k: string): string | null { return this.m.get(k) ?? null; }
+  setItem(k: string, v: string): void { this.m.set(k, v); }
+  removeItem(k: string): void { this.m.delete(k); }
+}
+
+const builtins = builtinSlots([]);
+const withDensity = (r: Recipe, n: 2 | 3 | 4): Recipe => ({ ...r, snapDensity: n });
+const shared = withDensity(GREY_CUBE, 4);
+const noEvents = { addEventListener() {} };
+
+let replaceState: ReturnType<typeof vi.fn>;
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  replaceState = vi.fn();
+  vi.stubGlobal('window', { history: { replaceState } });
+});
+afterEach(async () => { await settle(); vi.useRealTimers(); vi.unstubAllGlobals(); }); // a hash encoding may still be in flight
+
+/** Real encoding runs on streams, not timers: let it settle. */
+const realSetTimeout = globalThis.setTimeout; // captured before the fake timers replace it
+async function settle(): Promise<void> { await new Promise<void>(r => realSetTimeout(r, 30)); }
+
+async function boot(storage: FakeStorage, hash = '') {
+  vi.stubGlobal('location', { hash });
+  const notices: string[] = [];
+  const store = createSlotStore(storage as unknown as Storage, builtins, n => notices.push(n), noEvents);
+  const session = createSession(store, builtins);
+  const loaded = await loadInitial(store, session, builtins);
+  notices.push(...loaded.notices);
+  const persistence = createPersistence(store, session, n => notices.push(n));
+  return { store, session, persistence, notices };
+}
+
+describe('persistence', () => {
+  test('startup with a link creates Shared 1 once; a reload with the same hash reopens it', async () => {
+    const storage = new FakeStorage();
+    const hash = '#' + await encodeRecipe(withDensity(GREY_CUBE, 3));
+    const a = await boot(storage, hash);
+    const id = a.session.openId();
+    expect(a.store.index().own.map(o => o.auto)).toEqual(['Shared 1']);
+    expect(id).toBe(a.store.index().own[0].id);
+    expect(a.session.history().present().snapDensity).toBe(3);
+
+    const b = await boot(storage, hash);
+    expect(b.store.index().own).toHaveLength(1);
+    expect(b.session.openId()).toBe(id);
+  });
+
+  test('startup migrates the legacy autosave', async () => {
+    const storage = new FakeStorage();
+    storage.setItem(LEGACY_KEY, JSON.stringify(shared));
+    const a = await boot(storage);
+    expect(a.store.index().own.map(o => o.auto)).toEqual(['Mine 1']);
+    expect(a.session.openId()).toBe(a.store.index().own[0].id);
+    expect(a.session.history().present()).toEqual(shared);
+    expect(storage.getItem(LEGACY_KEY)).toBeNull();
+  });
+
+  test('autosave writes the open slot after 400 ms', async () => {
+    const storage = new FakeStorage();
+    const a = await boot(storage);
+    const next = withDensity(plainRecipe('square'), 3);
+    a.session.history().commit(next);
+    a.persistence.changed();
+    vi.advanceTimersByTime(SAVE_DEBOUNCE_MS - 1);
+    expect(storage.getItem(SLOT_PREFIX + 'plain-square')).toBeNull();
+    vi.advanceTimersByTime(1);
+    expect(JSON.parse(storage.getItem(SLOT_PREFIX + 'plain-square')!)).toEqual(next);
+    await settle();
+    expect(replaceState).toHaveBeenLastCalledWith(null, '', '#' + await encodeRecipe(next));
+  });
+
+  test('opening a slot updates the hash at once', async () => {
+    const storage = new FakeStorage();
+    const a = await boot(storage);
+    a.session.open('plain-triangle');
+    a.persistence.opened();
+    await settle();
+    expect(replaceState).toHaveBeenLastCalledWith(null, '', '#' + await encodeRecipe(plainRecipe('triangle')));
+    expect(JSON.parse(storage.getItem(INDEX_KEY)!).open).toBe('plain-triangle');
+  });
+
+  test('flush writes the old slot before switching', async () => {
+    const storage = new FakeStorage();
+    const a = await boot(storage);
+    const next = withDensity(plainRecipe('square'), 4);
+    a.session.history().commit(next);
+    a.persistence.changed();
+    a.persistence.flush();
+    expect(JSON.parse(storage.getItem(SLOT_PREFIX + 'plain-square')!)).toEqual(next);
+    a.session.open('plain-hexagon');
+    vi.advanceTimersByTime(SAVE_DEBOUNCE_MS * 2);
+    expect(storage.getItem(SLOT_PREFIX + 'plain-hexagon')).toBeNull(); // opening never writes
+  });
+
+  test('a change in one slot is written to that slot even if another opened before the timer', async () => {
+    const storage = new FakeStorage();
+    const a = await boot(storage);
+    const next = withDensity(plainRecipe('square'), 4);
+    a.session.history().commit(next);
+    a.persistence.changed();
+    a.session.open('plain-triangle');
+    vi.advanceTimersByTime(SAVE_DEBOUNCE_MS);
+    expect(JSON.parse(storage.getItem(SLOT_PREFIX + 'plain-square')!)).toEqual(next);
+    expect(storage.getItem(SLOT_PREFIX + 'plain-triangle')).toBeNull();
+  });
+});

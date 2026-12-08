@@ -34,7 +34,7 @@ export interface InputDeps {
   onSym(mode: SymMode): void;              // the symmetry mode changed (status bar)
   onSymNote(note: string | null): void;    // after each stroke commit: `mirror: 1 skipped`, or null to clear
 }
-export interface Input { tool(): Tool; setTool(t: Tool): void; toggleGuide(): void; cycleSym(): void; undo(): void; redo(): void; clearPick(): void; rebuilt(): void /* a new build is on screen: re-resolve the selection */; dispose(): void }
+export interface Input { tool(): Tool; setTool(t: Tool): void; toggleGuide(): void; cycleSym(): void; undo(): void; redo(): void; clearPick(): void; cancelGesture(): void /* drop a half-made stroke and end an erase scrub: the slot is about to change */; rebuilt(): void /* a new build is on screen: re-resolve the selection */; dispose(): void }
 
 const FALLBACK_TOL_MM = 1e-3;
 const REACH_PX = 8; // erase hit reach
@@ -270,6 +270,13 @@ export function createInput(d: InputDeps): Input {
   return {
     tool: () => state.tool,
     clearPick: closePick,
+    cancelGesture() {
+      if (scrub) { scrub = null; d.end(); }
+      state = cancel(state);
+      tracker.reset();
+      closePick();
+      refresh();
+    },
     rebuilt() { if (pick) reselect(pick.sel.single); },
     setTool(t) { if (!isViewOnly()) pickTool(t); },
     toggleGuide() { if (isViewOnly()) return; state = toggleGuide(state); announce(); },

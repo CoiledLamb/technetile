@@ -2,7 +2,8 @@
 import './ui/style.css';
 import { builtIsPresent, fitAfterStarter, onBuild, onPresent, type Tied } from './editor/deferred';
 import { createKernelClient, type Built, type WorkerLike } from './editor/kernelClient';
-import { createHistory, type History } from './editor/history';
+import type { History } from './editor/history';
+import { builtinSlots, type SlotId } from './editor/slots';
 import type { Recipe } from './editor/recipe';
 import { buildLayout } from './ui/layout';
 import { createCanvas } from './ui/canvas';
@@ -10,6 +11,9 @@ import { createInput, type Input } from './ui/input';
 import { createSidebar, type Sidebar } from './ui/sidebar';
 import { createStatusbar } from './ui/statusbar';
 import { createPersistence, loadInitial } from './ui/persistence';
+import { loadEntries } from './ui/library';
+import { createSlotStore } from './ui/slotStore';
+import { createSession, type Session } from './ui/session';
 
 const host = document.getElementById('app');
 if (!host) throw new Error('#app missing');
@@ -63,13 +67,13 @@ const view2d = createCanvas(layout.canvas);
 let latestBuilt: Built | null = null;
 let input: Input | null = null;
 let sidebar: Sidebar | null = null;
-let history: History | null = null;
+let session: Session | null = null;
 let fitNext: Tied | null = null; // a starter was loaded: fit the view to its build (editor/deferred.ts)
 function redraw(b: Built): void {
   latestBuilt = b;
   view2d.setArrangement(b.arrangement);
-  if (history) {
-    const next = onBuild(fitNext, history.present(), b.geometry, true);
+  if (session) {
+    const next = onBuild(fitNext, session.history().present(), b.geometry, true);
     if (next !== 'wait') fitNext = null;
     if (next === 'fire') view2d.fit();
   }
@@ -79,60 +83,101 @@ function redraw(b: Built): void {
 kernel.onBuilt(b => { statusbar.setFailure(null); statusbar.setBuilt(b); redraw(b); sidebar?.setBuilt(b); });
 kernel.onFailed(f => {
   statusbar.setFailure({ code: f.code, message: f.message });
-  if (history && onBuild(fitNext, history.present(), f.geometry, false) !== 'wait') fitNext = null;
+  if (session && onBuild(fitNext, session.history().present(), f.geometry, false) !== 'wait') fitNext = null;
   sidebar?.setFailed(f);
 });
 
-async function start(): Promise<void> {
-  const loaded = await loadInitial();
-  startupNotices = loaded.notices;
-  showNotes();
+function storageOrNull(): Storage | null {
+  try { return localStorage; } catch { return null; }
+}
 
-  const h: History = createHistory(loaded.recipe);
-  history = h;
-  const persistence = createPersistence(line => { startupNotices = [...startupNotices, line]; showNotes(); });
+async function start(): Promise<void> {
+  const builtins = builtinSlots(loadEntries());
+  const notice = (line: string): void => { startupNotices = [...startupNotices, line]; showNotes(); };
+  const store = createSlotStore(storageOrNull(), builtins, notice);
+  const sess = createSession(store, builtins);
+  session = sess;
+  const loaded = await loadInitial(store, sess, builtins);
+  for (const n of loaded.notices) notice(n);
+
+  const hist = (): History => sess.history();
+  const persistence = createPersistence(store, sess, notice);
+
+  /** Undo and redo dim when there is nothing to step (a pending undo-remove counts as something). */
+  const refreshHistory = (): void => statusbar.setHistory(sess.canUndoRemove() || hist().canUndo(), hist().canRedo());
 
   // The present changed by an edit, undo or redo: rebuild, then save.
   const changed = (): void => {
-    const r = h.present();
+    const r = hist().present();
     fitNext = onPresent(fitNext, r);
     if (symNote && !onPresent(symNote, r)) { symNote = null; showNotes(); }
     if (builtIsPresent(latestBuilt, r)) statusbar.setFailure(null); // back to the last good build: no build comes
     kernel.request(r.geometry);
-    persistence.changed(r);
+    persistence.changed();
     sidebar?.sync(r);
+    refreshHistory();
   };
-  const commit = (r: Recipe): void => { if (h.commit(r)) changed(); };
+  const commit = (r: Recipe): void => {
+    if (hist().commit(r)) { sess.noteCommit(); changed(); }
+  };
   const focusCanvas = (): void => layout.canvas.focus({ preventScroll: true });
+
+  /** A different slot is showing: the hash follows, its recipe builds and the view fits to that build. */
+  const shown = (): void => {
+    const r = hist().present();
+    persistence.opened();
+    symNote = null;
+    showNotes();
+    statusbar.setFailure(null);
+    kernel.request(r.geometry);
+    sidebar?.sync(r);
+    const fit = fitAfterStarter(r, latestBuilt);
+    if (fit === 'now') view2d.fit(); else fitNext = fit;
+    refreshHistory();
+  };
+  /** The opening sequence. Opening never writes the slot it opens. */
+  const openSlot = (id: SlotId): void => {
+    persistence.flush();
+    input?.cancelGesture();
+    if (sess.open(id)) shown();
+  };
+  // Ctrl+Z brings back a removed slot first, else steps the open history.
+  const undo = (): void => {
+    if (sess.undoRemove()) { persistence.flush(); input?.cancelGesture(); shown(); return; }
+    if (hist().undo()) changed();
+  };
 
   // Skeleton, repeat, snap density and starters: one commit per control change.
   sidebar = createSidebar({
     host: layout.sidebar,
-    recipe: () => h.present(),
+    recipe: () => hist().present(),
     built: () => latestBuilt,
     commit,
     commitStarter: r => {
-      if (!h.commit(r)) return;
+      if (!hist().commit(r)) return;
+      sess.noteCommit();
       changed();
-      const fit = fitAfterStarter(h.present(), latestBuilt);
+      const fit = fitAfterStarter(hist().present(), latestBuilt);
       if (fit === 'now') view2d.fit(); else fitNext = fit;
     },
     focusCanvas,
   });
 
-  kernel.request(h.present().geometry);
+  kernel.request(hist().present().geometry);
+  persistence.opened();
+  refreshHistory();
 
   // Tools, snap markers and the single keydown listener.
   input = createInput({
     view: view2d,
     stage: layout.stage,
-    recipe: () => h.present(),
+    recipe: () => hist().present(),
     built: () => latestBuilt,
     commit,
-    begin: () => h.begin(),
-    end: () => h.end(),
-    undo: () => { if (h.undo()) changed(); },
-    redo: () => { if (h.redo()) changed(); },
+    begin: () => hist().begin(),
+    end: () => { hist().end(); refreshHistory(); },
+    undo,
+    redo: () => { if (hist().redo()) changed(); },
     onTool: (tool, guide) => statusbar.setTool(tool, guide),
     onSym: m => {
       if (symMode !== null && m !== symMode && symNote) { symNote = null; showNotes(); }
@@ -141,14 +186,14 @@ async function start(): Promise<void> {
     },
     onSymNote: n => { // right after a stroke commit: the note belongs to the recipe it committed
       const shown = symNote?.text ?? null;
-      symNote = n === null ? null : { base: h.present(), text: n };
+      symNote = n === null ? null : { base: hist().present(), text: n };
       if (n !== shown) showNotes();
     },
   });
   layout.canvas.focus({ preventScroll: true });
   window.addEventListener('pagehide', () => persistence.flush());
 
-  if (import.meta.env.DEV) (window as unknown as { __tt: unknown }).__tt = { history: h, commit, redrawMs: () => view2d.redrawMs() };
+  if (import.meta.env.DEV) (window as unknown as { __tt: unknown }).__tt = { history: () => hist(), openSlot, commit, redrawMs: () => view2d.redrawMs() };
 }
 
 void start();
