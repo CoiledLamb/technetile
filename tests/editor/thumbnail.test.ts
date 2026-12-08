@@ -1,9 +1,11 @@
 import { describe, expect, test } from 'vitest';
 import { sceneOf } from '../../src/editor/scene';
-import { thumbnailSvg } from '../../src/editor/thumbnail';
+import { bbox } from '../../src/kernel/curves';
+import { periodCopies } from '../../src/editor/copies';
+import { curveD, thumbnailSvg } from '../../src/editor/thumbnail';
 import { GREY_CUBE } from '../../src/editor/recipe';
 import { buildArrangement } from '../../src/kernel';
-import type { Geometry } from '../../src/kernel';
+import type { Geometry, Skeleton } from '../../src/kernel';
 import { starters } from './starters';
 
 const viewBoxOf = (svg: string): number[] => svg.match(/viewBox="([^"]+)"/)![1].split(' ').map(Number);
@@ -49,5 +51,53 @@ describe('thumbnailSvg', () => {
       const oneCopy = sceneOf(arr).edges.reduce((n, e) => n + e.curves.length, 0); // every copy draws all of these
       expect(commands(thumbnailSvg(arr, g.skeleton)), s.name).toBeGreaterThan(oneCopy);
     }
+  });
+  test('the window is covered: every edge piece meeting it is drawn at its translate (plain hexagon, large-period starters)', () => {
+    const plainHex: Geometry = { ...GREY_CUBE.geometry, skeleton: { ...GREY_CUBE.geometry.skeleton, lattice: 'hexagon' } };
+    const cases = [{ name: 'plain hexagon', geometry: plainHex }, ...starters.filter(s => s.geometry.repeat[0] > 1 || s.geometry.repeat[1] > 1)];
+    expect(cases.length).toBeGreaterThan(1);
+    for (const { name, geometry: g } of cases) {
+      const arr = buildArrangement(g);
+      const svg = thumbnailSvg(arr, g.skeleton);
+      const d = svg.match(/d="([^"]*)"/)![1];
+      const [x, y, w] = viewBoxOf(svg);
+      const lo: [number, number] = [x, -(y + w)], hi: [number, number] = [x + w, -y];
+      const { A, B } = arr.period;
+      let needed = 0;
+      for (let i = -8; i <= 8; i++) for (let j = -8; j <= 8; j++) {
+        const dx = i * A[0] + j * B[0], dy = i * A[1] + j * B[1];
+        for (const e of sceneOf(arr).edges) for (const c of e.curves) {
+          const [bl, bh] = bbox(c);
+          if (bh[0] + dx < lo[0] || bl[0] + dx > hi[0] || bh[1] + dy < lo[1] || bl[1] + dy > hi[1]) continue;
+          needed++;
+          expect(d.includes(curveD(c, dx, dy)), `${name}: copy ${i},${j}`).toBe(true);
+        }
+      }
+      expect(needed, name).toBeGreaterThan(0);
+      // and the copies drawn are exactly the ones periodCopies reports for the window
+      const drawn = periodCopies(arr.period, lo, hi).length * sceneOf(arr).edges.reduce((n, e) => n + e.curves.length, 0);
+      expect(commands(svg), name).toBe(drawn);
+    }
+  });
+
+  test.each<[string, Skeleton, number, number, number]>([
+    ['oblong 600x300', { lattice: 'square', cellMm: [600, 300], rotationDeg: 0, drop: [0, 1] }, 300, 150, 1200],
+    ['rotated 45 degrees', { lattice: 'square', cellMm: [300, 300], rotationDeg: 45, drop: [0, 1] }, 0, 300 * Math.SQRT1_2, 600],
+    ['hexagon', { lattice: 'hexagon', cellMm: [300, 300], rotationDeg: 0, drop: [0, 1] }, 389.711432, 225, 600],
+  ])('%s: viewBox is centred on the middle of cell (0,0)', (_n, skeleton, cx, cy, side) => {
+    const g: Geometry = { ...GREY_CUBE.geometry, skeleton };
+    const [x, y, w, h] = viewBoxOf(thumbnailSvg(buildArrangement(g), skeleton));
+    expect(w).toBeCloseTo(side, 6);
+    expect(h).toBeCloseTo(side, 6);
+    expect(x + w / 2).toBeCloseTo(cx, 5);
+    expect(-(y + h / 2)).toBeCloseTo(cy, 5);
+  });
+
+  test('arcs become A commands: radius, large-arc flag, sweep 0 (y flip); a full circle is two halves', () => {
+    expect(curveD({ kind: 'arc', c: [0, 0], r: 10, t0: 0, t1: Math.PI / 2 }, 0, 0)).toBe('M10 0A10 10 0 0 0 0 -10');
+    expect(curveD({ kind: 'arc', c: [0, 0], r: 10, t0: 0, t1: 1.5 * Math.PI }, 0, 0)).toBe('M10 0A10 10 0 1 0 0 10');
+    expect(curveD({ kind: 'arc', c: [5, 5], r: 10, t0: 0, t1: 2 * Math.PI }, 1, 2)).toBe('M16 -7A10 10 0 1 0 -4 -7A10 10 0 1 0 16 -7');
+    expect(curveD({ kind: 'seg', a: [1, 2], b: [3, 4] }, 10, 20)).toBe('M11 -22L13 -24');
+    expect(starters.some(s => thumbnailSvg(buildArrangement(s.geometry), s.geometry.skeleton).includes('A'))).toBe(true);
   });
 });

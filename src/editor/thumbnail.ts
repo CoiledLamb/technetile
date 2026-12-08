@@ -17,7 +17,7 @@ const STROKE_PX = 1.25;
 const num = (n: number): string => String(Math.round(n * 1000) / 1000);
 
 /** One curve as SVG path data, translated by (dx, dy) mm; y is flipped (kernel up, SVG down). */
-function curveD(c: Curve, dx: number, dy: number): string {
+export function curveD(c: Curve, dx: number, dy: number): string {
   if (c.kind === 'seg') return `M${num(c.a[0] + dx)} ${num(-(c.a[1] + dy))}L${num(c.b[0] + dx)} ${num(-(c.b[1] + dy))}`;
   const at = (t: number): string => `${num(c.c[0] + dx + c.r * Math.cos(t))} ${num(-(c.c[1] + dy + c.r * Math.sin(t)))}`;
   const r = num(c.r);
