@@ -295,7 +295,7 @@ export function packPieces(arr: Arrangement, extentMm: [number, number], m: Marb
   // Bins about as large as the typical spacing of edge copies, at most 256 a side.
   const perCopy = Math.abs(A[0] * B[1] - A[1] * B[0]);
   const estCopies = Math.max(1, all.length * (Ex * Ey) / perCopy);
-  const size0 = Math.max(Ex / MAX_BINS, Ey / MAX_BINS, Math.sqrt((Ex * Ey) / estCopies));
+  const size0 = Math.max(Ex / MAX_BINS, Ey / MAX_BINS, 0.5 * Math.sqrt((Ex * Ey) / estCopies));
   const nx = Math.min(MAX_BINS, Math.max(1, Math.ceil(Ex / size0)));
   const ny = Math.min(MAX_BINS, Math.max(1, Math.ceil(Ey / size0)));
   const bw = Ex / nx, bh = Ey / ny, half = 0.5 * Math.hypot(bw, bh);

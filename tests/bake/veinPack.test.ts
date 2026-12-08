@@ -33,6 +33,22 @@ describe('packVeins', () => {
       }
     }
   });
+  test('a reach per width lists each segment as far as its own width reaches', () => {
+    const net = growVeins({ ...veinParams(MARBLE_DEFAULT), branching: 0.8 }, SLAB);
+    const reach = (w: number): number => 2 * w + 1;
+    const pk = packVeins(net, reach, 10);
+    const { nx, ny, starts, items } = pk.grid;
+    expect(nx).toBe(256); // 3200 / 10 is past the cap
+    const rng = mulberry32(5);
+    for (let n = 0; n < 1000; n++) {
+      const x = rng() * SLAB[0], y = rng() * SLAB[1];
+      const b = Math.min(ny - 1, Math.floor(y / (SLAB[1] / ny))) * nx + Math.min(nx - 1, Math.floor(x / (SLAB[0] / nx)));
+      const listed = new Set(items.subarray(starts[b], starts[b + 1]));
+      for (let i = 0; i < pk.count; i++) {
+        if (segDist(x, y, pk.segs, i) <= reach(Math.max(pk.segs[8 * i + 4], pk.segs[8 * i + 5]))) expect(listed.has(i)).toBe(true);
+      }
+    }
+  });
   test('tier and intensity decode', () => {
     const net = growVeins(veinParams(MARBLE_DEFAULT), SLAB);
     const pk = packVeins(net, 4);
