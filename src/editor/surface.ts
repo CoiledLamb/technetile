@@ -2,7 +2,7 @@
 
 import type { Recipe } from './recipe';
 
-export type Bevel = 'square' | 'chamfer' | 'round' | 'pillow';
+export type Bevel = 'square' | 'chamfer' | 'round' | 'pillow' | 'cove' | 'ogee' | 'step';
 export interface Surface { groutMm: number; groutDepthMm: number; bevel: Bevel; bevelMm: number; extent?: [number, number] }
 
 export const DEFAULT_SURFACE: Surface = { groutMm: 3, groutDepthMm: 2, bevel: 'chamfer', bevelMm: 1 };
@@ -20,7 +20,8 @@ export const PLACEHOLDER: { piece: PlaceholderMaterial; grout: PlaceholderMateri
   inlay: { srgb: 176, roughness: 0.4, metal: 0 },
 };
 
-export const BEVELS: readonly Bevel[] = ['square', 'chamfer', 'round', 'pillow'];
+/** In the picker's order. */
+export const BEVELS: readonly Bevel[] = ['square', 'chamfer', 'round', 'pillow', 'cove', 'ogee', 'step'];
 const isBevel = (x: unknown): x is Bevel => typeof x === 'string' && (BEVELS as readonly string[]).includes(x);
 const inRange = (x: unknown, max: number): x is number => typeof x === 'number' && Number.isFinite(x) && x >= 0 && x <= max;
 const isExtent = (x: unknown): x is [number, number] =>

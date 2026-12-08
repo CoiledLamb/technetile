@@ -82,6 +82,9 @@ function profileCut(s: Surface): { profile: number; tc: number } {
     case 'chamfer': return { profile: PROFILE.chamfer, tc: Math.max(0, r - D) };
     case 'round': return { profile: PROFILE.round, tc: D >= r ? 0 : r - Math.sqrt(r * r - (r - D) * (r - D)) };
     case 'pillow': return { profile: PROFILE.pillow, tc: 2 * D >= r ? 0 : (2 * r / Math.PI) * Math.asin(1 - 2 * D / r) };
+    case 'cove': return { profile: PROFILE.cove, tc: D >= r ? 0 : Math.sqrt(r * r - D * D) };
+    case 'ogee': return { profile: PROFILE.ogee, tc: D >= r ? 0 : (r / Math.PI) * Math.acos(2 * D / r - 1) };
+    case 'step': return { profile: PROFILE.step, tc: 2 * D >= r ? 0 : r }; // a rebate below the floor is all floor
   }
 }
 

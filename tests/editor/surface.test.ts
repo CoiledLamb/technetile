@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { GREY_CUBE } from '../../src/editor/recipe';
-import { DEFAULT_SURFACE, autoExtent, heightRange, parseSurface, previewSize, reachMm, sameSurface, setSurface, texelDensity, type Surface } from '../../src/editor/surface';
+import { BEVELS, DEFAULT_SURFACE, autoExtent, heightRange, parseSurface, previewSize, reachMm, sameSurface, setSurface, texelDensity, type Surface } from '../../src/editor/surface';
 
 describe('texture extent', () => {
   test('autoExtent', () => {
@@ -73,6 +73,11 @@ describe('sameSurface', () => {
 });
 
 describe('parseSurface', () => {
+  test('seven bevel profiles, in picker order, each one parses', () => {
+    expect(BEVELS).toEqual(['square', 'chamfer', 'round', 'pillow', 'cove', 'ogee', 'step']);
+    for (const bevel of BEVELS) expect(parseSurface({ bevel })).toEqual({ surface: { ...DEFAULT_SURFACE, bevel } });
+    expect(parseSurface({ bevel: 'fillet' })).toEqual({ error: 'bad surface' });
+  });
   test('a missing field takes its default', () => {
     expect(parseSurface({ bevel: 'round' })).toEqual({ surface: { ...DEFAULT_SURFACE, bevel: 'round' } });
   });

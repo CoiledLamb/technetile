@@ -8,7 +8,7 @@ const f = (x: number): string => (Number.isInteger(x) ? `${x}.0` : `${x}`);
 export const QUAD_VERT = /* glsl */ `void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
 /** Bevel profiles, as the shader's uProfile. */
-export const PROFILE = { square: 0, chamfer: 1, round: 2, pillow: 3 } as const;
+export const PROFILE = { square: 0, chamfer: 1, round: 2, pillow: 3, cove: 4, ogee: 5, step: 6 } as const;
 
 /**
  * The base pass. Each texel averages uS × uS sub-samples; each sub-sample box-filters every nearby
@@ -57,25 +57,50 @@ float distArc(vec2 p, vec2 c, float r, float t0, float t1) {
   return min(length(p - (c + r * vec2(cos(t0), sin(t0)))), length(p - (c + r * vec2(cos(t1), sin(t1)))));
 }
 
-// ∫_{t1}^{t2} p for the bevel profile p, 0 <= t1 <= t2 <= r, in forms that stay exact when t2 - t1 is
-// small (a difference of two antiderivatives loses the GPU's trig error divided by the footprint).
+// ∫_{t1}^{t2} of the round's quarter circle, -r + sqrt(r² - (r - t)²).
+float roundIntegral(float r, float t1, float t2) {
+  float u1 = r - t1, u2 = r - t2;
+  float f1 = u1 * sqrt(max(r * r - u1 * u1, 0.0)) + r * r * asin(clamp(u1 / r, -1.0, 1.0));
+  float f2 = u2 * sqrt(max(r * r - u2 * u2, 0.0)) + r * r * asin(clamp(u2 / r, -1.0, 1.0));
+  return -r * (t2 - t1) + 0.5 * (f1 - f2);
+}
+
+// 1 - sin(x)/x for 0 <= x <= π/2, by its series (no cancellation for small x).
+float notSinc(float x) {
+  float x2 = x * x;
+  return x2 * (1.0 / 6.0 - x2 * (1.0 / 120.0 - x2 * (1.0 / 5040.0 - x2 * (1.0 / 362880.0 - x2 / 39916800.0))));
+}
+
+// ∫_{t1}^{t2} p for the bevel profile p, 0 <= t1 <= t2 <= r, t from the grout edge into the piece,
+// p(r) = 0 at the piece top. Forms that stay exact when t2 - t1 is small, except where a difference
+// of antiderivatives was measured good enough (round, cove: the GPU's asin error over the footprint).
 float profileIntegral(float t1, float t2) {
   float r = uBevel, dt = t2 - t1;
   if (uProfile == 1) return -dt * (r - 0.5 * (t1 + t2));
-  if (uProfile == 2) {
-    float u1 = r - t1, u2 = r - t2;
-    float f1 = u1 * sqrt(max(r * r - u1 * u1, 0.0)) + r * r * asin(clamp(u1 / r, -1.0, 1.0));
-    float f2 = u2 * sqrt(max(r * r - u2 * u2, 0.0)) + r * r * asin(clamp(u2 / r, -1.0, 1.0));
-    return -r * dt + 0.5 * (f1 - f2);
-  }
+  if (uProfile == 2) return roundIntegral(r, t1, t2);
   if (uProfile == 3) {
-    // -(r/2)·dt·(1 - sin(c·m)·sin(x)/x), m the midpoint, x = c·dt/2 <= π/4; written as
-    // 2·sin²(π/4 - c·m/2) + sin(c·m)·(1 - sin(x)/x) so nothing cancels near the top (sin → 1).
-    float c = 0.5 * PI / r, m = 0.5 * (t1 + t2), x = 0.5 * c * dt, x2 = x * x;
-    float notSinc = x2 * (1.0 / 6.0 - x2 * (1.0 / 120.0 - x2 * (1.0 / 5040.0 - x2 / 362880.0)));
+    // Pillow, -(r/2)(1 - sin(c·t)): -(r/2)·dt·(1 - sin(c·m)·sin(x)/x), m the midpoint, x = c·dt/2 <= π/4;
+    // written as 2·sin²(π/4 - c·m/2) + sin(c·m)·(1 - sin(x)/x) so nothing cancels near the top (sin → 1).
+    float c = 0.5 * PI / r, m = 0.5 * (t1 + t2), x = 0.5 * c * dt;
     float k = sin(0.25 * PI - 0.5 * c * m);
-    return -0.5 * r * dt * (2.0 * k * k + sin(c * m) * notSinc);
+    return -0.5 * r * dt * (2.0 * k * k + sin(c * m) * notSinc(x));
   }
+  // Cove, the concave quarter circle -sqrt(r² - t²): the round mirrored, p(t) = -r - round(r - t).
+  if (uProfile == 4) return -r * dt - roundIntegral(r, r - t2, r - t1);
+  if (uProfile == 5) {
+    // Ogee, -(r/2)(1 + cos(c·t)), c = π/r: -(r/2)·dt·(1 + cos(c·m)·sin(x)/x), x = c·dt/2 <= π/2.
+    // Each half takes the form whose trig term is small there, so the GPU's absolute trig error
+    // (about 1e-4 in SwiftShader) is not multiplied by the full depth: near the grout edge
+    // -r·dt + (r/2)·dt·(2·sin²(c·m/2) + cos(c·m)·ns), near the top -(r/2)·dt·(2·cos²(c·m/2) - cos(c·m)·ns).
+    float c = PI / r, m = 0.5 * (t1 + t2), ns = notSinc(0.5 * c * dt);
+    if (c * m < 0.5 * PI) {
+      float s = sin(0.5 * c * m);
+      return -r * dt + 0.5 * r * dt * (2.0 * s * s + cos(c * m) * ns);
+    }
+    float k = cos(0.5 * c * m);
+    return -0.5 * r * dt * (2.0 * k * k - cos(c * m) * ns);
+  }
+  if (uProfile == 6) return -0.5 * r * dt; // step: a rebate half the bevel deep
   return 0.0;
 }
 

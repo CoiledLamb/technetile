@@ -2,7 +2,7 @@ import { NearestFilter, NearestMipmapNearestFilter } from 'three';
 import { afterAll, describe, expect, test } from 'vitest';
 import { createBaker, type MapName } from '../../src/bake/baker';
 import { srgbToLinear } from '../../src/editor/srgb';
-import { DEFAULT_SURFACE, previewSize, type Bevel, type Surface } from '../../src/editor/surface';
+import { BEVELS, DEFAULT_SURFACE, previewSize, type Bevel, type Surface } from '../../src/editor/surface';
 import { at, boxDown, builtOf, channel, cusps, GREY_CUBE, MAP_NAMES, meanAbsDiff, preset, renderer, rolesGrid, squareGrid, texel, withMaps } from './fixtures';
 
 const baker = createBaker(renderer());
@@ -141,7 +141,7 @@ describe('baker: base maps', () => {
   }, T);
 
   test('zero surface is flat and finite', () => {
-    for (const bevel of ['square', 'chamfer', 'round', 'pillow'] as Bevel[]) {
+    for (const bevel of BEVELS) {
       withMaps(baker.bake({ built: builtOf(GREY_CUBE), surface: surf({ groutMm: 0, groutDepthMm: 0, bevelMm: 0, bevel }), sizePx: [64, 64] }), m => {
         for (let k = 0; k < m.levels; k++) {
           for (const map of MAP_NAMES) {
@@ -172,10 +172,13 @@ describe('baker: base maps', () => {
       if (bevel === 'chamfer') return -(r - t);
       if (bevel === 'round') return -(r - Math.sqrt(r * r - (r - t) * (r - t)));
       if (bevel === 'pillow') return -(r / 2) * (1 - Math.sin((Math.PI / 2) * (t / r)));
+      if (bevel === 'cove') return -Math.sqrt(r * r - t * t);
+      if (bevel === 'ogee') return -(r / 2) * (1 + Math.cos(Math.PI * (t / r)));
+      if (bevel === 'step') return -r / 2;
       return 0;
     };
-    for (const D of [0.5, 3]) {
-      for (const bevel of ['square', 'chamfer', 'round', 'pillow'] as Bevel[]) {
+    for (const D of [0.5, 1.5, 3]) {
+      for (const bevel of BEVELS) {
         const h = (x: number): number => (x < g ? -D : x < g + r ? Math.max(-D, p(bevel, x - g)) : 0);
         withMaps(baker.bake({ built: builtOf(squareGrid(60)), surface: surf({ groutMm: 2 * g, groutDepthMm: D, bevel, bevelMm: r }), sizePx: [225, 225] }), m => {
           const hgt = m.read('height', 0);
@@ -183,7 +186,7 @@ describe('baker: base maps', () => {
             let want = 0;
             const n = 20000;
             for (let q = 0; q < n; q++) want += h((i + (q + 0.5) / n) * tx) / n;
-            // 2e-4 mm: the pillow leans on the GPU's sin, which SwiftShader computes to about 1e-4.
+            // 2e-4 mm: the pillow and ogee lean on the GPU's trig, which SwiftShader computes to about 1e-4.
             expect(Math.abs(texel(hgt, i, 112) - want), `${bevel} depth ${D} texel ${i}`).toBeLessThanOrEqual(2e-4);
           }
         });
