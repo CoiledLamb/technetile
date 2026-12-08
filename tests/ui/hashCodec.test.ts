@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { decodeRecipe, encodeRecipe, MAX_DECODED_BYTES } from '../../src/ui/hashCodec';
-import { GREY_CUBE, parseRecipe } from '../../src/editor/recipe';
+import { GREY_CUBE, parseRecipe, sameRecipe } from '../../src/editor/recipe';
 import { starters } from '../editor/starters';
 
 const b64url = (b: Uint8Array): string => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -19,8 +19,14 @@ describe('hashCodec', () => {
     const back = await decodeRecipe('#' + hash);
     expect(back).toEqual({ recipe: parsed.recipe });
   });
-  test('grey cube is under 240 characters', async () => {
-    expect((await encodeRecipe(GREY_CUBE)).length).toBeLessThan(240);
+  test('the encoded grey cube is under 200 characters', async () => {
+    expect((await encodeRecipe(GREY_CUBE)).length).toBeLessThan(200);
+  });
+  test('a non-default surface round-trips', async () => {
+    const r = { ...GREY_CUBE, surface: { ...GREY_CUBE.surface, groutMm: 5, extent: [2, 3] as [number, number] } };
+    const back = await decodeRecipe(await encodeRecipe(r));
+    if (!('recipe' in back)) throw new Error(back.error);
+    expect(sameRecipe(back.recipe, r)).toBe(true);
   });
   test('garbage gives an error', async () => {
     expect('error' in await decodeRecipe('r=%%%')).toBe(true);

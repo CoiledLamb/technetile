@@ -1,6 +1,7 @@
 // The URL form of a recipe: 'r=' + base64url(deflate-raw(JSON)). DOM lib (Compression streams).
 
-import { parseRecipe, type Recipe } from '../editor/recipe';
+import { parseRecipe, sameRecipe, type Recipe } from '../editor/recipe';
+import { DEFAULT_SURFACE } from '../editor/surface';
 
 export const MAX_DECODED_BYTES = 1024 * 1024;
 
@@ -21,7 +22,10 @@ function fromBase64Url(s: string): Uint8Array | null {
 }
 
 export async function encodeRecipe(r: Recipe): Promise<string> {
-  const json = new TextEncoder().encode(JSON.stringify(r));
+  // A default surface is left out (decode refills it), which keeps share links short.
+  const { surface, ...rest } = r;
+  const slim = sameRecipe(r, { ...r, surface: DEFAULT_SURFACE }) ? rest : r;
+  const json = new TextEncoder().encode(JSON.stringify(slim));
   const packed = new Blob([json as BlobPart]).stream().pipeThrough(new CompressionStream('deflate-raw'));
   return 'r=' + toBase64Url(new Uint8Array(await new Response(packed).arrayBuffer()));
 }
