@@ -43,7 +43,7 @@ export type MapName = 'height' | 'albedo' | 'surface' | 'normal' | 'ao'; // surf
 export interface BakeRequest { built: Built; surface: Surface; sizePx?: [number, number] } // default previewSize
 export interface BakedMaps {
   size: [number, number]; levels: number; extentMm: [number, number];
-  textures: Record<MapName, Texture>;           // RepeatWrapping, LinearMipmapLinearFilter (height: nearest), our own levels
+  textures: Record<MapName, Texture>;           // RepeatWrapping, LinearMipmapLinearFilter and max anisotropy (height: nearest), our own levels
   read(map: MapName, level: number): { w: number; h: number; data: Float32Array }; // RGBA floats, row 0 = mm y 0
   dispose(): void;
 }
@@ -176,11 +176,13 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     const sc = sceneOf(arr);
 
     const targets = {} as Record<MapName, WebGLRenderTarget>;
+    const maxAniso = renderer.capabilities.getMaxAnisotropy();
     for (const { name, format, type, nearest } of MAPS) {
       const rt = new WebGLRenderTarget(size[0], size[1], {
         type, format, depthBuffer: false, generateMipmaps: false,
         minFilter: nearest ? NearestMipmapNearestFilter : LinearMipmapLinearFilter, magFilter: nearest ? NearestFilter : LinearFilter,
         wrapS: RepeatWrapping, wrapT: RepeatWrapping,
+        anisotropy: nearest ? 1 : maxAniso, // the floor's; three sets it when the target is set up
       });
       rt.texture.mipmaps = new Array(levels).fill({}) as never; // three sizes the storage from this
       targets[name] = rt;

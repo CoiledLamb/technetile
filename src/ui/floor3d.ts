@@ -8,7 +8,6 @@ import {
   DirectionalLight,
   Mesh,
   MeshStandardMaterial,
-  NearestFilter,
   PerspectiveCamera,
   PlaneGeometry,
   PMREMGenerator,
@@ -16,7 +15,6 @@ import {
   ShaderMaterial,
   Vector2,
   WebGLRenderer,
-  type Texture,
   type WebGLRenderTarget,
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -91,7 +89,6 @@ export function createFloor(host: HTMLElement): Floor | { error: 'no-float' } {
 
   const renderer = new WebGLRenderer({ canvas, context: gl });
   renderer.setClearColor(CLEAR);
-  const maxAniso = renderer.capabilities.getMaxAnisotropy();
 
   const scene = new Scene();
   const room = new RoomEnvironment();
@@ -186,19 +183,6 @@ export function createFloor(host: HTMLElement): Floor | { error: 'no-float' } {
     if (frame === 0) frame = requestAnimationFrame(() => { frame = 0; draw(); });
   }
 
-  /**
-   * three sets a render target texture's sampler state once, when the baker first draws into it, so
-   * anisotropy set later is applied here by hand. As in three, never on a nearest-filtered texture.
-   */
-  function setAnisotropy(t: Texture): void {
-    t.anisotropy = maxAniso;
-    const ext = renderer.extensions.get('EXT_texture_filter_anisotropic') as EXT_texture_filter_anisotropic | null;
-    const glTex = (renderer.properties.get(t) as { __webglTexture?: WebGLTexture }).__webglTexture;
-    if (ext === null || glTex === undefined || t.magFilter === NearestFilter || maxAniso <= 1) return;
-    renderer.state.bindTexture(gl.TEXTURE_2D, glTex);
-    gl.texParameterf(gl.TEXTURE_2D, ext.TEXTURE_MAX_ANISOTROPY_EXT, maxAniso);
-  }
-
   function bind(): void {
     const t = maps?.textures ?? null;
     if ((lit.map === null) !== (t === null)) lit.needsUpdate = true; // maps on or off: another program
@@ -232,7 +216,6 @@ export function createFloor(host: HTMLElement): Floor | { error: 'no-float' } {
       for (const t of Object.values(m.textures)) {
         t.repeat.set(rx, ry);
         t.offset.set(-rx / 2, -ry / 2); // the plane's centre at mm (0, 0)
-        setAnisotropy(t);
       }
     }
     bind();
