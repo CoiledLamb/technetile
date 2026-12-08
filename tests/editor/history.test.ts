@@ -71,3 +71,17 @@ test('undo inside a gesture closes it', () => {
   h.end();
   expect(h.present()).toEqual(r(1));
 });
+
+test('gesturing is true between begin and end', () => {
+  const h = createHistory(r(0));
+  expect(h.gesturing()).toBe(false);
+  h.begin();
+  expect(h.gesturing()).toBe(true);
+  h.commit(r(1));
+  expect(h.gesturing()).toBe(true);
+  h.end();
+  expect(h.gesturing()).toBe(false);
+  h.begin();
+  h.undo(); // undo closes the gesture
+  expect(h.gesturing()).toBe(false);
+});

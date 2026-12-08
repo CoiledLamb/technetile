@@ -120,6 +120,40 @@ describe('persistence', () => {
     expect(b.session.history().present()).toEqual(edited);
   });
 
+  test('the first edit of a built-in autosaves the copy and never writes the built-in', async () => {
+    const storage = new FakeStorage();
+    const a = await boot(storage);
+    expect(a.session.forkForEdit()).toBe(true);
+    const id = a.session.openId();
+    const next = withDensity(plainRecipe('square'), 3);
+    a.session.history().commit(next);
+    a.persistence.changed();
+    vi.advanceTimersByTime(SAVE_DEBOUNCE_MS);
+    expect(storage.getItem(SLOT_PREFIX + 'plain-square')).toBeNull();
+    expect(JSON.parse(storage.getItem(SLOT_PREFIX + id)!)).toEqual(next);
+  });
+
+  test('an unchanged copy left after a flushed write leaves no key, and a reload falls back', async () => {
+    const storage = new FakeStorage(), tab = new FakeStorage();
+    const a = await boot(storage, '', tab);
+    a.session.forkForEdit();
+    const id = a.session.openId();
+    a.persistence.opened();
+    a.persistence.changed(); // a pending write of the unchanged copy
+    a.persistence.flush();
+    expect(storage.getItem(SLOT_PREFIX + id)).not.toBeNull();
+    expect(a.session.discardIfUnchanged()).toBe(true);
+    expect(storage.getItem(SLOT_PREFIX + id)).toBeNull();
+    vi.advanceTimersByTime(SAVE_DEBOUNCE_MS * 2);
+    expect(storage.getItem(SLOT_PREFIX + id)).toBeNull();
+    await settle();
+    const hash = tab.getItem('technetile.reload');
+    expect(hash).toContain(id);
+    const b = await boot(storage, JSON.parse(hash!).hash, tab);
+    expect(b.session.openId()).not.toBe(id);
+    expect(b.store.index().own.some(o => o.id === id)).toBe(false);
+  });
+
   test('opening a slot and reloading at once opens that slot', async () => {
     const storage = new FakeStorage(), tab = new FakeStorage();
     const hash = '#' + await encodeRecipe(withDensity(GREY_CUBE, 3));

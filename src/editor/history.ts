@@ -6,6 +6,7 @@ export interface History {
   present(): Recipe; canUndo(): boolean; canRedo(): boolean;
   commit(next: Recipe): boolean; // false (and nothing changes) when sameRecipe(next, present)
   begin(): void; end(): void;
+  gesturing(): boolean; // true between begin() and end()
   undo(): Recipe | null; redo(): Recipe | null;
 }
 
@@ -38,6 +39,7 @@ export function createHistory(initial: Recipe, limit = HISTORY_LIMIT): History {
     },
     begin() { close(); gestureStart = cur; },
     end: close,
+    gesturing: () => gestureStart !== null,
     undo() {
       close();
       const prev = undos.pop();

@@ -59,19 +59,109 @@ describe('session', () => {
     expect(store.index().own.map(o => o.auto)).toEqual(['Starter 2', 'Starter 2 2']);
   });
 
-  test('reset commits the default and undo brings the edit back', () => {
-    const { session } = setup();
+  test('the first change to a built-in copies it and lands the edit in the copy', () => {
+    const { session, store } = setup();
     session.open('starter.json');
+    expect(session.forkForEdit()).toBe(true);
+    const id = session.openId();
+    expect(id).toBe('own-1');
+    expect(store.index().open).toBe(id);
+    expect(store.index().own[0]).toMatchObject({ id, auto: 'Starter 2', tab: 'square' });
     const r = withDensity(starterRecipe, 3);
     session.history().commit(r);
-    expect(session.reset()).toBe(true);
+    expect(store.recipe('starter.json')).toEqual(starterRecipe);
+    expect(session.history().undo()).toEqual(starterRecipe);
+    expect(session.history().undo()).toBeNull();
+    session.open('starter.json');
     expect(session.history().present()).toEqual(starterRecipe);
+  });
+
+  test('a plain copies too', () => {
+    const { session, store } = setup();
+    session.open('plain-triangle');
+    expect(session.forkForEdit()).toBe(true);
+    expect(store.index().own[0]).toMatchObject({ tab: 'triangle' });
+    expect(session.history().present()).toEqual(plainRecipe('triangle'));
+    expect(store.index().own[0].auto).toMatch(/ 2$/);
+  });
+
+  test('own presets edit in place', () => {
+    const { session, store } = setup();
+    const id = session.saveAsNew();
+    expect(session.forkForEdit()).toBe(false);
+    expect(session.openId()).toBe(id);
+    expect(store.index().own).toHaveLength(1);
+  });
+
+  test('a gesture carries into the copy as one undo step', () => {
+    const { session } = setup();
+    session.open('starter.json');
+    const old = session.history();
+    old.begin();
+    expect(session.forkForEdit()).toBe(true);
+    expect(old.gesturing()).toBe(false);
+    const h = session.history();
+    expect(h).not.toBe(old);
+    expect(h.gesturing()).toBe(true);
+    h.commit(withDensity(starterRecipe, 3));
+    h.commit(withDensity(starterRecipe, 2));
+    h.end();
+    expect(h.undo()).toEqual(starterRecipe);
+    expect(h.undo()).toBeNull();
+  });
+
+  test('leaving an unchanged copy deletes it; a changed copy stays', () => {
+    const { session, store } = setup();
+    session.open('starter.json');
+    session.forkForEdit();
+    const a = session.openId();
+    session.open('plain-square');
+    expect(store.index().own).toEqual([]);
+    expect(session.canUndoRemove()).toBe(false);
+    expect(store.recipe(a)).toBeNull();
+
+    session.open('starter.json');
+    session.forkForEdit();
+    const b = session.openId();
+    session.history().commit(withDensity(starterRecipe, 3));
+    session.history().undo(); // back to the source's recipe: unchanged again
+    session.history().redo();
+    session.open('plain-square');
+    expect(store.index().own.map(o => o.id)).toEqual([b]);
+  });
+
+  test('a save-as-new copy stays even when unchanged', () => {
+    const { session, store } = setup();
+    session.open('starter.json');
+    const id = session.saveAsNew();
+    expect(session.discardIfUnchanged()).toBe(false);
+    session.open('plain-square');
+    expect(store.index().own.map(o => o.id)).toEqual([id]);
+  });
+
+  test('saving an unchanged edit copy as new keeps the new one', () => {
+    const { session, store } = setup();
+    session.open('starter.json');
+    session.forkForEdit();
+    const saved = session.saveAsNew();
+    expect(store.index().own.map(o => o.id)).toEqual([saved]);
+    expect(session.openId()).toBe(saved);
+  });
+
+  test('discardIfUnchanged deletes only an unchanged edit copy and keeps the open id', () => {
+    const { session, store } = setup();
+    expect(session.discardIfUnchanged()).toBe(false); // a built-in
+    session.open('starter.json');
+    session.forkForEdit();
+    const id = session.openId();
+    session.history().commit(withDensity(starterRecipe, 3));
+    expect(session.discardIfUnchanged()).toBe(false);
     session.history().undo();
-    expect(session.history().present()).toEqual(r);
-    const own = session.saveAsNew();
-    expect(session.openId()).toBe(own);
-    expect(session.reset()).toBe(false);
-    expect(session.history().present()).toEqual(r);
+    expect(session.discardIfUnchanged()).toBe(true);
+    expect(session.openId()).toBe(id);
+    expect(store.index().own).toEqual([]);
+    expect(session.canUndoRemove()).toBe(false);
+    expect(session.discardIfUnchanged()).toBe(false);
   });
 
   test('remove opens the plain of its tab and undoRemove restores id, name and recipe', () => {

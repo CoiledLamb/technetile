@@ -1,9 +1,9 @@
 // The editing session: one undo history per slot, and the slot actions (open, save as new, rename,
-// reset, remove with undo). Writing recipes to storage is the autosave's job, never this module's.
+// remove with undo, copy on edit). Writing recipes to storage is the autosave's job, never this module's.
 
 import { createHistory, type History } from '../editor/history';
 import { autoName, plainRecipe, slotName, type BuiltinSlot, type SlotId, type Tab } from '../editor/slots';
-import type { Recipe } from '../editor/recipe';
+import { sameRecipe, type Recipe } from '../editor/recipe';
 import type { SavedSlot, SlotStore } from './slotStore';
 
 export interface Session {
@@ -16,8 +16,11 @@ export interface Session {
   saveAsNew(): SlotId;
   /** The open slot; own slots only. */
   rename(name: string | null): void;
-  /** Built-in or plain: commits its default into its history. False for an own slot. */
-  reset(): boolean;
+  /** Built-in or plain open: makes an own copy of its present recipe, opens it, carries a running gesture over.
+   *  False (nothing happens) for an own slot. */
+  forkForEdit(): boolean;
+  /** An unchanged copy made by forkForEdit this session is deleted silently (no undo-remove). The open id stays. */
+  discardIfUnchanged(): boolean;
   /** Own: deletes it and opens the plain of its tab. Returns the open id. */
   remove(): SlotId;
   /** True if the last action was a remove and nothing was committed since. */
@@ -33,6 +36,8 @@ export function createSession(store: SlotStore, builtins: BuiltinSlot[]): Sessio
   const histories = new Map<SlotId, History>();
   let current: SlotId = store.index().open;
   let removed: { saved: SavedSlot; history: History | undefined } | null = null;
+  /** Copies made by forkForEdit this session, with the recipe they started from. */
+  const copies = new Map<SlotId, Recipe>();
 
   const tabOf = (id: SlotId): Tab => builtin(id)?.tab ?? store.index().own.find(o => o.id === id)?.tab ?? 'square';
   /** Stored or default; a slot with neither (broken, or own without a stored key) starts from its default or its tab's plain. */
@@ -43,6 +48,17 @@ export function createSession(store: SlotStore, builtins: BuiltinSlot[]): Sessio
     return h;
   };
   const isOwn = (id: SlotId): boolean => store.index().own.some(o => o.id === id);
+
+  /** Silent cleanup of the open slot if it is an unchanged edit copy. */
+  function discard(): boolean {
+    const source = copies.get(current);
+    if (!source || !isOwn(current) || !sameRecipe(historyOf(current).present(), source)) return false;
+    const id = current;
+    copies.delete(id);
+    histories.delete(id);
+    store.remove(id);
+    return true;
+  }
 
   function switchTo(id: SlotId): void {
     current = id;
@@ -55,6 +71,7 @@ export function createSession(store: SlotStore, builtins: BuiltinSlot[]): Sessio
     open(id) {
       if (id === current) return false;
       removed = null;
+      discard();
       switchTo(id);
       return true;
     },
@@ -66,6 +83,7 @@ export function createSession(store: SlotStore, builtins: BuiltinSlot[]): Sessio
       const base = source ? slotName(source) : 'Mine';
       const id = store.createOwn(recipe, recipe.geometry.skeleton.lattice, autoName(base, taken, 'source'));
       histories.set(id, createHistory(recipe));
+      discard();
       switchTo(id);
       return id;
     },
@@ -74,16 +92,26 @@ export function createSession(store: SlotStore, builtins: BuiltinSlot[]): Sessio
       removed = null;
       store.rename(current, name);
     },
-    reset() {
-      const b = builtin(current);
-      if (!b) return false;
+    forkForEdit() {
+      const source = builtin(current);
+      if (!source) return false;
       removed = null;
-      historyOf(current).commit(b.recipe);
+      const old = historyOf(current);
+      const recipe = old.present();
+      const taken = [...builtins.map(slotName), ...store.index().own.map(slotName)];
+      const id = store.createOwn(recipe, source.tab, autoName(slotName(source), taken, 'source'));
+      const h = createHistory(recipe);
+      if (old.gesturing()) { old.end(); h.begin(); }
+      histories.set(id, h);
+      copies.set(id, recipe);
+      switchTo(id);
       return true;
     },
+    discardIfUnchanged() { return discard(); },
     remove() {
       if (!isOwn(current)) return current;
       const id = current;
+      copies.delete(id); // an explicit delete keeps the usual undo
       const tab = tabOf(id);
       const history = histories.get(id) ?? historyOf(id);
       histories.delete(id);
@@ -95,6 +123,7 @@ export function createSession(store: SlotStore, builtins: BuiltinSlot[]): Sessio
       if (!removed) return false;
       const { saved, history } = removed;
       removed = null;
+      discard();
       store.restore(saved);
       if (history) histories.set(saved.slot.id, history);
       switchTo(saved.slot.id);

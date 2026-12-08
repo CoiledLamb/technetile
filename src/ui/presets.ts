@@ -1,5 +1,5 @@
 // The presets panel: one tab per lattice (and a "yours" filter), a grid of thumbnails, one action row.
-// Every preset is a slot edited in place; this file only draws and reports. Tabs filter the list and
+// Every preset is a slot; built-ins and plains copy on their first edit (the session does that); this file only draws and reports. Tabs filter the list and
 // never change the open recipe. The open tab folds the grid away and back (memory only). Labels are
 // placeholders until icons come; names are only aria-labels and native titles.
 
@@ -8,7 +8,7 @@ import type { Session } from './session';
 import type { SlotStore } from './slotStore';
 import type { Thumbs } from './thumbs';
 
-export type PresetAction = 'save' | 'reset' | 'remove' | { rename: string | null };
+export type PresetAction = 'save' | 'remove' | { rename: string | null };
 export interface PresetsDeps {
   host: HTMLElement;
   store: SlotStore;
@@ -68,14 +68,12 @@ export function createPresets(d: PresetsDeps): Presets {
 
   const saveBtn = named(mk('button', 'act'), 'save as new', '+');
   const renameBtn = named(mk('button', 'act'), 'rename', 'Aa');
-  const resetBtn = named(mk('button', 'act'), 'reset', '↺');
   const deleteBtn = named(mk('button', 'act'), 'delete', '×');
   const actions = mk('div', 'acts');
-  actions.append(saveBtn, renameBtn, resetBtn, deleteBtn);
+  actions.append(saveBtn, renameBtn, deleteBtn);
 
   const disarm = (): void => { armedFor = null; deleteBtn.setAttribute('aria-pressed', 'false'); };
   saveBtn.addEventListener('click', () => { d.onAction('save'); d.focusCanvas(); });
-  resetBtn.addEventListener('click', () => { d.onAction('reset'); d.focusCanvas(); });
   deleteBtn.addEventListener('click', () => {
     const id = d.session.openId();
     if (armedFor !== id) { armedFor = id; deleteBtn.setAttribute('aria-pressed', 'true'); return; }
@@ -89,7 +87,7 @@ export function createPresets(d: PresetsDeps): Presets {
   const closeRename = (): void => {
     if (!renaming) return;
     renaming = null;
-    actions.replaceChildren(saveBtn, renameBtn, resetBtn, deleteBtn);
+    actions.replaceChildren(saveBtn, renameBtn, deleteBtn);
   };
   renameBtn.addEventListener('click', () => {
     if (renaming) return;
@@ -149,7 +147,6 @@ export function createPresets(d: PresetsDeps): Presets {
     const own = ownOf(open) !== undefined;
     renameBtn.hidden = !own;
     deleteBtn.hidden = !own;
-    resetBtn.hidden = own;
     if (armedFor !== open) disarm();
     if (renaming && !own) closeRename();
   }

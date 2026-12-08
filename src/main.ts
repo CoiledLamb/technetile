@@ -4,7 +4,7 @@ import { builtIsPresent, fitAfterStarter, onBuild, onPresent, type Tied } from '
 import { createKernelClient, type Built, type WorkerLike } from './editor/kernelClient';
 import type { History } from './editor/history';
 import { builtinSlots, type SlotId } from './editor/slots';
-import type { Recipe } from './editor/recipe';
+import { sameRecipe, type Recipe } from './editor/recipe';
 import { buildLayout } from './ui/layout';
 import { createCanvas } from './ui/canvas';
 import { createInput, type Input } from './ui/input';
@@ -138,7 +138,10 @@ async function start(): Promise<void> {
     sidebar?.sync(r);
     refreshHistory();
   };
+  /** Every commit into the open history (sidebar fields, strokes, erasing) comes through here. The first
+   *  change to a built-in or plain makes an own copy and lands there; a no-change commit never forks. */
   const commit = (r: Recipe): void => {
+    if (!sameRecipe(r, hist().present()) && sess.forkForEdit()) forked();
     if (hist().commit(r)) { sess.noteCommit(); changed(); }
   };
   const focusCanvas = (): void => layout.canvas.focus({ preventScroll: true });
@@ -152,13 +155,22 @@ async function start(): Promise<void> {
     statusbar.setFailure(null);
     kernel.request(r.geometry);
     sidebar?.sync(r);
-    // the tab follows a slot switch (never an in-place edit)
-    const open = sess.openId();
-    presetsPanel?.setTab(builtins.find(b => b.id === open)?.tab ?? store.index().own.find(o => o.id === open)?.tab ?? 'square');
+    syncPresets(); // the tab follows a slot switch (never an in-place edit)
     const fit = fitAfterStarter(r, latestBuilt);
     if (fit === 'now') view2d.fit(); else fitNext = fit;
     refreshHistory();
   };
+  /** The open slot became a fresh copy of the one before: same post-switch path, no flush and the gesture stays. */
+  function forked(): void {
+    persistence.opened();
+    syncPresets();
+    refreshHistory();
+  }
+  /** The open slot's tab and the panel follow it. */
+  function syncPresets(): void {
+    const open = sess.openId();
+    presetsPanel?.setTab(builtins.find(b => b.id === open)?.tab ?? store.index().own.find(o => o.id === open)?.tab ?? 'square');
+  }
   /** The opening sequence. Opening never writes the slot it opens. */
   const switchSlot = (act: () => boolean): void => {
     persistence.flush();
@@ -196,7 +208,6 @@ async function start(): Promise<void> {
     onAction: a => {
       if (a === 'save') switchSlot(() => { sess.saveAsNew(); return true; });
       else if (a === 'remove') switchSlot(() => { sess.remove(); return true; });
-      else if (a === 'reset') { if (sess.reset()) changed(); }
       else { sess.rename(a.rename); presets.sync(); }
     },
     focusCanvas,
@@ -240,7 +251,7 @@ async function start(): Promise<void> {
     },
   });
   layout.canvas.focus({ preventScroll: true });
-  window.addEventListener('pagehide', () => persistence.flush());
+  window.addEventListener('pagehide', () => { persistence.flush(); sess.discardIfUnchanged(); });
 
   if (import.meta.env.DEV) (window as unknown as { __tt: unknown }).__tt = { history: () => hist(), openSlot, commit, redrawMs: () => view2d.redrawMs() };
 }

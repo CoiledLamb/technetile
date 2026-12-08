@@ -136,21 +136,18 @@ describe('presets panel', () => {
     expect(s.thumbBtns()[1].has('edited')).toBe(true); // an own slot is always marked
   });
 
-  test('reset shows for built-ins, delete for own', () => {
+  test('the action row is save as new, rename and delete; rename and delete only for own', () => {
     const s = setup();
-    expect(s.btn('reset').hidden).toBe(false);
+    expect(s.btn('reset')).toBeUndefined();
     expect(s.btn('delete').hidden).toBe(true);
     expect(s.btn('rename').hidden).toBe(true);
-    s.btn('reset').fire('click');
-    expect(s.actions).toEqual(['reset']);
+    s.btn('save as new').fire('click');
+    expect(s.actions).toEqual(['save']);
     s.session.saveAsNew();
     s.presets.sync();
-    expect(s.btn('reset').hidden).toBe(true);
     expect(s.btn('delete').hidden).toBe(false);
     expect(s.btn('rename').hidden).toBe(false);
-    s.btn('save as new').fire('click');
-    expect(s.actions).toEqual(['reset', 'save']);
-    for (const l of ['save as new', 'rename', 'reset', 'delete']) expect(s.btn(l).title).toBe(l);
+    for (const l of ['save as new', 'rename', 'delete']) expect(s.btn(l).title).toBe(l);
   });
 
   test('delete needs two clicks', () => {
