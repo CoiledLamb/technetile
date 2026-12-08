@@ -57,12 +57,16 @@ float distArc(vec2 p, vec2 c, float r, float t0, float t1) {
   return min(length(p - (c + r * vec2(cos(t0), sin(t0)))), length(p - (c + r * vec2(cos(t1), sin(t1)))));
 }
 
-// ∫_{t1}^{t2} of the round's quarter circle, -r + sqrt(r² - (r - t)²).
-float roundIntegral(float r, float t1, float t2) {
-  float u1 = r - t1, u2 = r - t2;
-  float f1 = u1 * sqrt(max(r * r - u1 * u1, 0.0)) + r * r * asin(clamp(u1 / r, -1.0, 1.0));
-  float f2 = u2 * sqrt(max(r * r - u2 * u2, 0.0)) + r * r * asin(clamp(u2 / r, -1.0, 1.0));
-  return -r * (t2 - t1) + 0.5 * (f1 - f2);
+// ∫_a^b sqrt(r² - u²) du for 0 <= a <= b <= r, with d = b - a passed exactly. The antiderivative
+// (u·s(u) + r²·asin(u/r))/2 differenced at a and b would subtract two values near r²·π/4 and lose
+// float32 precision in proportion to r²/d, so both terms are rewritten as differences in closed form:
+// b·s_b - a·s_a = d·(a + b)·(r² - a² - b²)/(b·s_b + a·s_a), and asin(b/r) - asin(a/r) as one atan.
+float circleIntegral(float r, float a, float b, float d) {
+  float sa = sqrt(max((r - a) * (r + a), 0.0)), sb = sqrt(max((r - b) * (r + b), 0.0));
+  float den = b * sb + a * sa;
+  float lin = den > 0.0 ? d * (a + b) * ((r - a) * (r + a) - b * b) / den : 0.0;
+  float ang = atan(r * r * d * (a + b) / (b * sa + a * sb), a * b + sa * sb);
+  return 0.5 * (lin + r * r * ang);
 }
 
 // 1 - sin(x)/x for 0 <= x <= π/2, by its series (no cancellation for small x).
@@ -72,12 +76,12 @@ float notSinc(float x) {
 }
 
 // ∫_{t1}^{t2} p for the bevel profile p, 0 <= t1 <= t2 <= r, t from the grout edge into the piece,
-// p(r) = 0 at the piece top. Forms that stay exact when t2 - t1 is small, except where a difference
-// of antiderivatives was measured good enough (round, cove: the GPU's asin error over the footprint).
+// p(r) = 0 at the piece top. Every form stays exact when t2 - t1 is small: a difference of two
+// antiderivatives loses the GPU's error divided by the footprint.
 float profileIntegral(float t1, float t2) {
   float r = uBevel, dt = t2 - t1;
   if (uProfile == 1) return -dt * (r - 0.5 * (t1 + t2));
-  if (uProfile == 2) return roundIntegral(r, t1, t2);
+  if (uProfile == 2) return -r * dt + circleIntegral(r, r - t2, r - t1, dt); // round, -r + sqrt(r² - (r - t)²)
   if (uProfile == 3) {
     // Pillow, -(r/2)(1 - sin(c·t)): -(r/2)·dt·(1 - sin(c·m)·sin(x)/x), m the midpoint, x = c·dt/2 <= π/4;
     // written as 2·sin²(π/4 - c·m/2) + sin(c·m)·(1 - sin(x)/x) so nothing cancels near the top (sin → 1).
@@ -85,8 +89,7 @@ float profileIntegral(float t1, float t2) {
     float k = sin(0.25 * PI - 0.5 * c * m);
     return -0.5 * r * dt * (2.0 * k * k + sin(c * m) * notSinc(x));
   }
-  // Cove, the concave quarter circle -sqrt(r² - t²): the round mirrored, p(t) = -r - round(r - t).
-  if (uProfile == 4) return -r * dt - roundIntegral(r, r - t2, r - t1);
+  if (uProfile == 4) return -circleIntegral(r, t1, t2, dt); // cove, the concave quarter circle -sqrt(r² - t²)
   if (uProfile == 5) {
     // Ogee, -(r/2)(1 + cos(c·t)), c = π/r: -(r/2)·dt·(1 + cos(c·m)·sin(x)/x), x = c·dt/2 <= π/2.
     // Each half takes the form whose trig term is small there, so the GPU's absolute trig error

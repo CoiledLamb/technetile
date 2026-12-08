@@ -167,8 +167,11 @@ describe('baker: base maps', () => {
 
   test('bevel profiles follow their curves', () => {
     // A vertical joint at x = 0: texel i averages the cross-section over x in [i·T, (i+1)·T].
-    const g = 1.5, r = 2, tx = 60 / 225;
-    const p = (bevel: Bevel, t: number): number => {
+    // r = 2 runs the grout depths either side of each profile's cut (0, 2D = r, D = r); r = 20, the
+    // largest bevel, puts a long profile under footprints of 0.27 mm, where a difference of two
+    // antiderivatives would lose float32 precision in proportion to r²/footprint.
+    const g = 1.5, tx = 60 / 225;
+    const p = (bevel: Bevel, r: number, t: number): number => {
       if (bevel === 'chamfer') return -(r - t);
       if (bevel === 'round') return -(r - Math.sqrt(r * r - (r - t) * (r - t)));
       if (bevel === 'pillow') return -(r / 2) * (1 - Math.sin((Math.PI / 2) * (t / r)));
@@ -177,19 +180,24 @@ describe('baker: base maps', () => {
       if (bevel === 'step') return -r / 2;
       return 0;
     };
-    for (const D of [0.5, 1.5, 3]) {
-      for (const bevel of BEVELS) {
-        const h = (x: number): number => (x < g ? -D : x < g + r ? Math.max(-D, p(bevel, x - g)) : 0);
-        withMaps(baker.bake({ built: builtOf(squareGrid(60)), surface: surf({ groutMm: 2 * g, groutDepthMm: D, bevel, bevelMm: r }), sizePx: [225, 225] }), m => {
-          const hgt = m.read('height', 0);
-          for (let i = 0; i < 16; i++) {
-            let want = 0;
-            const n = 20000;
-            for (let q = 0; q < n; q++) want += h((i + (q + 0.5) / n) * tx) / n;
-            // 2e-4 mm: the pillow and ogee lean on the GPU's trig, which SwiftShader computes to about 1e-4.
-            expect(Math.abs(texel(hgt, i, 112) - want), `${bevel} depth ${D} texel ${i}`).toBeLessThanOrEqual(2e-4);
-          }
-        });
+    const cases: [number, number[]][] = [[2, [0, 0.5, 1, 1.5, 2, 3]], [20, [0, 10]]];
+    for (const [r, depths] of cases) {
+      const texels = Math.ceil((g + r) / tx) + 1;
+      for (const D of depths) {
+        for (const bevel of BEVELS) {
+          const h = (x: number): number => (x < g ? -D : x < g + r ? Math.max(-D, p(bevel, r, x - g)) : 0);
+          withMaps(baker.bake({ built: builtOf(squareGrid(60)), surface: surf({ groutMm: 2 * g, groutDepthMm: D, bevel, bevelMm: r }), sizePx: [225, 225] }), m => {
+            const hgt = m.read('height', 0);
+            for (let i = 0; i < texels; i++) {
+              let want = 0;
+              const n = 20000;
+              for (let q = 0; q < n; q++) want += h((i + (q + 0.5) / n) * tx) / n;
+              // 1e-4·r mm (2e-4 at r = 2): the pillow and ogee lean on the GPU's trig, which SwiftShader
+              // computes to about 1e-4 absolute, times a profile at most r deep. Independent of the footprint.
+              expect(Math.abs(texel(hgt, i, 112) - want), `${bevel} r ${r} depth ${D} texel ${i}`).toBeLessThanOrEqual(1e-4 * Math.max(2, r));
+            }
+          });
+        }
       }
     }
   }, T);

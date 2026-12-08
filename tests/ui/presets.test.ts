@@ -277,7 +277,7 @@ describe('presets panel', () => {
     const s = setup(st => st.setItem('technetile.slots', JSON.stringify({ version: 1, open: 'plain-square', own: [{ id: 'own-1', name: null, auto: 'Ghost 1', tab: 'square' }], nextOwn: 2 })));
     const ghost = s.thumbBtns().find(b => b.attrs['aria-label'] === 'Ghost 1')!;
     expect(s.store.recipe('own-1')).toBe(null);
-    expect(ghost.innerHTML).toBe('');
+    expect(ghost.children.find(c => c.has('pic'))!.innerHTML).toBe('');
     expect(ghost.title).toBe('Ghost 1');
     ghost.fire('click');
     expect(s.opened).toEqual(['own-1']);

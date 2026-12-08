@@ -1,7 +1,8 @@
 // The presets panel: one tab per lattice (and a "yours" filter), a grid of thumbnails, one action row.
 // Every preset is a slot; built-ins and plains copy on their first edit (the session does that); this file
 // only draws and reports. Tabs filter the list and never change the open recipe. The open tab folds the grid
-// away and back (memory only). Names are only aria-labels and native titles.
+// away and back (memory only). A thumbnail's name shows under its picture; actions are named only in
+// aria-labels and native titles.
 
 import { icon } from './icons';
 import { slotName, tabOrder, type BuiltinSlot, type SlotId, type Tab } from '../editor/slots';
