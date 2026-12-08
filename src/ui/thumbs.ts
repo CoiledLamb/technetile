@@ -56,6 +56,8 @@ export function createThumbs(spawn: () => WorkerLike, clock: Clock, opts?: { tim
 
   function finish(job: Job, t: Thumb): void {
     if (disposed) return;
+    const had = cache.get(job.key);
+    if ('error' in t && had && 'svg' in had) t = had; // a put while this build ran wins over its failure
     remember(job.key, t);
     pump(); // dispatch the next build before any callback can re-enter get()
     for (const cb of job.cbs) cb(t);

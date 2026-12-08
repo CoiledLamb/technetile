@@ -160,3 +160,14 @@ test('the cache keeps the most recently used pictures up to its limit', () => {
   thumbs.get(recipe(200), t => got.push(t));
   expect(workers[0].posted).toHaveLength(3);
 });
+
+test('a failure arriving after put does not replace its picture', () => {
+  const { workers, thumbs } = setup();
+  const got: Thumb[] = [];
+  thumbs.get(recipe(100), t => got.push(t));
+  thumbs.put(recipe(100), buildArrangement(recipe(100).geometry));
+  workers[0].reply({ id: workers[0].posted[0].id, error: 'bad' });
+  thumbs.get(recipe(100), t => got.push(t));
+  expect(got.map(t => 'svg' in t)).toEqual([true, true]);
+  expect(workers[0].posted).toHaveLength(1);
+});
