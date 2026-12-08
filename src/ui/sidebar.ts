@@ -156,7 +156,9 @@ export function createSidebar(d: SidebarDeps): Sidebar {
   const snap = group(SNAPS, v => d.commit(setSnapDensity(d.recipe(), v)), 'frac');
   // Polar snaps: points round every full circle. A value out of range shows the present's again.
   // Clear every skeleton line in one edit; grid snaps stay (they come from the lattice).
-  const clearBtn = mk('button', 'clear', 'clear lines');
+  const clearBtn = mk('button', '', 'clear lines');
+  const clearSeg = mk('div', 'seg');
+  clearSeg.append(clearBtn);
   clearBtn.title = 'Erase every skeleton line (snaps stay)';
   clearBtn.addEventListener('click', () => {
     const b = d.built(), r = d.recipe();
@@ -241,7 +243,7 @@ export function createSidebar(d: SidebarDeps): Sidebar {
       row('repeat', [pre('x', rn, 'repeat x'), pre('y', rm, 'repeat y', 'cells')]), repErr, repNote,
       row('snap', [snap.el]),
       row('circle', [pre('', cs, 'points round a circle', 'pts')]),
-      row('', [clearBtn]),
+      row('', [clearSeg]),
     ),
     section('surface',
       row('grout', [pre('w', gw, 'grout width'), pre('d', gd, 'grout depth', 'mm')]),
