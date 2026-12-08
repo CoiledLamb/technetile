@@ -16,10 +16,14 @@ export class PaletteInputError extends Error {
 
 const fin = (x: unknown) => typeof x === 'number' && Number.isFinite(x);
 
+/** Names that ordinary JS objects already carry; as slot ids they'd read inherited values. */
+const RESERVED = new Set([...Object.getOwnPropertyNames(Object.prototype), '__proto__']);
+
 export function validatePlacement(p: PlacementInfo): void {
   const ids = new Set<string>();
   for (const s of p.slots) {
     if (typeof s.id !== 'string' || !s.id) throw new PaletteInputError('slot id must be a non-empty string');
+    if (RESERVED.has(s.id)) throw new PaletteInputError(`slot id "${s.id}" is a reserved name; rename the slot`);
     if (ids.has(s.id)) throw new PaletteInputError(`duplicate slot id "${s.id}"`);
     ids.add(s.id);
     if (!fin(s.area) || s.area < 0) throw new PaletteInputError(`slot "${s.id}": area must be a finite number ≥ 0`);
@@ -38,6 +42,11 @@ export const DEFAULTS: GenerateOptions = { wildness: 0, hueGrowth: true, accent:
 export function generateOnce(rule: RuleSet, p: PlacementInfo, seed: number, opts: Partial<GenerateOptions> = {}): PaletteResult {
   validatePlacement(p);
   const o = { ...DEFAULTS, ...opts };
+  if (o.hueFamilies !== undefined && !Number.isFinite(o.hueFamilies)) o.hueFamilies = undefined;
+  if (!Number.isFinite(o.accentLoudness)) o.accentLoudness = DEFAULTS.accentLoudness;
+  for (const [id, c] of Object.entries(o.locked ?? {})) {
+    if (!c || ![c.L, c.C, c.h].every(Number.isFinite) || c.L < 0 || c.L > 1 || c.C < 0) throw new PaletteInputError(`locked colour for slot "${id}" must have finite L in 0–1, C ≥ 0 and h`);
+  }
   const r = resolveRuleSet(rule, o.wildness);
   const lockedMap = Object.fromEntries(Object.entries(o.locked ?? {}).filter(([id]) => p.slots.some(s => s.id === id)));
   const locked = new Set(Object.keys(lockedMap));
@@ -57,11 +66,16 @@ export function generateOnce(rule: RuleSet, p: PlacementInfo, seed: number, opts
   const hrng = layerRng(seed, 'hues');
   const nonGround = p.slots.filter(s => s.id !== ground && !isSep(s.id));
   const k = familyCount(r, nonGround.length, o.hueFamilies, hrng);
-  const existing = [...locked].map(id => lockedMap[id].h);
-  const centres = familyCentres(Math.max(k, existing.length ? Math.min(k, existing.length) : k), r, o.hueGrowth, existing, hrng);
+  // locked chromatic colours seed the families (merged within familyWidth); near-greys carry no hue
+  const existing: number[] = [];
+  for (const id of locked) {
+    const c = lockedMap[id];
+    if (c.C >= 0.03 && existing.every(h => circDist(h, c.h) > r.familyWidth)) existing.push(c.h);
+  }
+  const centres = familyCentres(Math.max(k, existing.length), r, o.hueGrowth, existing, hrng);
   const free = p.slots.filter(s => !locked.has(s.id) && s.id !== ground && !isSep(s.id)).sort((a, b) => b.area - a.area).map(s => s.id);
   const hues = assignHues(free, centres, r.familyWidth, hrng);
-  const farIdx = (r.spacing === 'opposed' || r.spacing === 'split') && centres.length === r.families[1] && centres.length >= 2 ? centres.length - 1 : -1;
+  const farIdx = (r.spacing === 'opposed' || r.spacing === 'split') && centres.length >= r.families[1] && centres.length >= 2 ? centres.length - 1 : -1;
   const groundHue = centres[0] ?? 0;
   for (const a of accents) {
     if (r.accentHueRange) { const [lo, hi] = r.accentHueRange; hues[a] = { family: -1, hue: lo + hrng() * ((hi >= lo ? hi : hi + 360) - lo) }; }

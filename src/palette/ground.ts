@@ -6,9 +6,9 @@ export function pickGround(p: PlacementInfo, locked: Set<string>, lockedGround?:
   if (lockedGround !== undefined) return lockedGround;
   const edge = new Map<string, number>();
   for (const e of p.adjacency) { edge.set(e.a, (edge.get(e.a) ?? 0) + e.length); edge.set(e.b, (edge.get(e.b) ?? 0) + e.length); }
-  const pool = p.slots.filter(s => s.role !== 'separator');
-  const unlocked = pool.filter(s => !locked.has(s.id));
-  const cands = unlocked.length ? unlocked : pool;
+  // A locked slot can be the ground: it keeps its colour and the role (spec §5.7: "unless it already is one").
+  void locked;
+  const cands = p.slots.filter(s => s.role !== 'separator');
   if (!cands.length) return p.slots[0]?.id ?? '';
   let best = cands[0];
   for (const s of cands.slice(1)) {

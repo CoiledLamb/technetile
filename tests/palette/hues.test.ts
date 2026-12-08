@@ -11,7 +11,7 @@ const fam = (strict: [number, number], spacing = 'free', extra: Record<string, u
 describe('hues', () => {
   test('hueFamilies clamps', () => {
     const r = fam([1, 4]);
-    expect(familyCount(r, 10, 9, layerRng(1, 'h'))).toBe(4);
+    expect(familyCount(r, 10, 9, layerRng(1, 'h'))).toBe(5); // the loose maximum (spec §4.3)
     expect(familyCount(r, 10, 0, layerRng(1, 'h'))).toBe(1);
     expect(familyCount(r, 2, 4, layerRng(1, 'h'))).toBe(2);
   });

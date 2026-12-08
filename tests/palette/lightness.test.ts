@@ -24,9 +24,8 @@ describe('ground', () => {
     const p: PlacementInfo = { slots: [{ id: 'g', area: 0.9, pieceSize: 1, role: 'separator' }, { id: 'f', area: 0.1, pieceSize: 1 }], adjacency: [] };
     expect(pickGround(p, new Set())).toBe('f');
   });
-  test('locked slot is not the ground unless named', () => {
-    expect(pickGround(star, new Set(['ground']))).not.toBe('ground');
-    expect(pickGround(star, new Set(['ground']), 'ground')).toBe('ground');
+  test('a locked slot can still be the ground (it keeps its colour)', () => {
+    expect(pickGround(star, new Set(['ground']))).toBe('ground');
   });
 });
 

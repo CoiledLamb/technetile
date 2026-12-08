@@ -109,7 +109,7 @@ export function resolveRuleSet(rule: RuleSet, wildness: Wildness): Resolved {
   const out: Resolved = {
     groundBand: rule.ground.band, groundChroma: lr(rule.ground.chroma, w.ground),
     bands, midsMax, caps: { ...(rule.caps ?? {}) },
-    families: roundR(lr(rule.hues.families, w.hue)), spacing: rule.hues.spacing,
+    families: roundR(lr(rule.hues.families, w.hue)), familiesLoose: [...rule.hues.families.loose] as Range, spacing: rule.hues.spacing,
     familyWidth: lerp(rule.hues.familyWidth.strict, rule.hues.familyWidth.loose, w.hue),
     body: lr(rule.chroma.body, w.chroma),
     accentCount: rule.accent ? roundR(lr(rule.accent.count, w.chroma)) : [0, 0],

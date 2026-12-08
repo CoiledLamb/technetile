@@ -13,7 +13,9 @@ const GROWTH_SPAN = 140; // near families stay within this arc, so only the far 
 
 export function familyCount(r: Resolved, nonGroundSlots: number, override: number | undefined, rng: () => number): number {
   const [lo, hi] = r.families;
-  const k = override !== undefined ? Math.min(hi, Math.max(lo, Math.round(override))) : lo + Math.floor(rng() * (hi - lo + 1));
+  const k = override !== undefined && Number.isFinite(override)
+    ? Math.min(r.familiesLoose[1], Math.max(r.familiesLoose[0], Math.round(override)))
+    : lo + Math.floor(rng() * (hi - lo + 1));
   return Math.max(1, Math.min(k, Math.max(1, nonGroundSlots)));
 }
 
@@ -30,7 +32,11 @@ export function familyCentres(k: number, r: Resolved, growth: boolean, existing:
   if (!out.length && k > 0) out.push(sample(() => range ? uni(rng, range[0], range[0] <= range[1] ? range[1] : range[1] + 360) : rng() * 360));
   if (out.length >= k) return out.slice(0, Math.max(k, existing.length));
   const anchor = out[0];
-  const wantsFar = (r.spacing === 'opposed' || r.spacing === 'split') && k === r.families[1] && k >= 2;
+  const wantsFar = (r.spacing === 'opposed' || r.spacing === 'split') && k >= r.families[1] && k >= 2;
+  const farCap = r.caps.farFamily ?? Infinity;
+  const isFar = (h: number) => circDist(h, anchor) >= 150;
+  const farCount = () => out.filter(isFar).length;
+  const MIN_APART = 20;
   const nearTarget = wantsFar ? k - 1 : k;
 
   if (growth) {
@@ -54,6 +60,29 @@ export function familyCentres(k: number, r: Resolved, growth: boolean, existing:
   } else {
     while (out.length < nearTarget) {
       const i = out.length, prev = out[i - 1];
+      // a proposal must not repeat a family (≥ 20° from every centre) and must respect the far cap
+      const ok = (h: number) => out.every(o => circDist(o, h) >= MIN_APART) && (!isFar(h) || farCount() < farCap - (wantsFar ? 1 : 0));
+      let h = NaN;
+      for (let t = 0; t < 64 && !(Number.isFinite(h) && ok(h)); t++) h = proposeFree(i, prev);
+      if (!ok(h)) { // fall back to the nearest free spot within the near arc
+        let best = h, bd = -1;
+        for (let a = -140; a <= 140; a += 5) { const c = mod360(anchor + a), d = Math.min(...out.map(o => circDist(o, c))); if (d > bd && inRange(c, range)) { bd = d; best = c; } }
+        h = best;
+      }
+      out.push(mod360(h));
+    }
+  }
+  if (wantsFar && out.length < k && farCount() < farCap) {
+    const farOne = () => mod360(r.spacing === 'opposed' ? anchor + 180 + uni(rng, -10, 10) : anchor + 180 + (rng() < 0.5 ? -1 : 1) * uni(rng, 15, 30));
+    let best = farOne(), bd = Math.min(...out.map(o => circDist(o, best)));
+    for (let t = 0; t < 32 && bd < MIN_APART; t++) { const c = farOne(), d = Math.min(...out.map(o => circDist(o, c))); if (d > bd) { bd = d; best = c; } }
+    out.push(best);
+  } else if (out.length < k) {
+    for (let t = 0; out.length < k && t < 256; t++) { const c = mod360(anchor + (rng() < 0.5 ? -1 : 1) * uni(rng, 30, 140)); if (out.every(o => circDist(o, c) >= MIN_APART) || t > 200) out.push(c); }
+  }
+  return out;
+
+  function proposeFree(i: number, prev: number): number {
       let h: number;
       switch (r.spacing) {
         case 'analogous': h = sample(() => prev + uni(rng, 30, 60)); break;
@@ -69,13 +98,8 @@ export function familyCentres(k: number, r: Resolved, growth: boolean, existing:
           h = best;
         }
       }
-      out.push(mod360(h));
-    }
+      return h;
   }
-  if (wantsFar && out.length < k) {
-    out.push(mod360(r.spacing === 'opposed' ? anchor + 180 + uni(rng, -10, 10) : anchor + 180 + (rng() < 0.5 ? -1 : 1) * uni(rng, 15, 30)));
-  }
-  return out;
 }
 
 function clampInto(h: number, r?: Range): number {

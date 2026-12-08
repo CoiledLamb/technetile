@@ -13,7 +13,9 @@ export function pickAccents(p: PlacementInfo, r: Resolved, ground: string, accen
   if (nonGround.length < 2) return { accents: [], note: 'too few slots for an accent' };
   const [lo, hi] = r.accentCount;
   const n = Math.min(lo + Math.floor(rng() * (hi - lo + 1)), nonGround.length - 1);
-  const pool = nonGround.filter(s => !locked.has(s.id)).map((s, i) => ({ s, i })).sort((a, b) => a.s.area - b.s.area || a.i - b.i);
+  // A locked slot can stay the accent (it keeps its colour), so locking the accent keeps the role.
+  void locked;
+  const pool = nonGround.map((s, i) => ({ s, i })).sort((a, b) => a.s.area - b.s.area || a.i - b.i);
   return { accents: pool.slice(0, n).map(x => x.s.id) };
 }
 

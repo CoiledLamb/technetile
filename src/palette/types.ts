@@ -40,7 +40,7 @@ export interface RuleSet {
 export interface Resolved {
   groundBand: Band; groundChroma: Range;
   bands: Partial<Record<Band, Range>>; midsMax: number; caps: Partial<Record<CapKey, number>>;
-  families: Range; spacing: Spacing; familyWidth: number; hueRange?: Range;
+  families: Range; familiesLoose: Range; spacing: Spacing; familyWidth: number; hueRange?: Range;
   body: Range; accentCount: Range; accentBand?: Band; accentChroma: Range; accentHueRange?: Range;
   minDL: number; smallPiece: { belowMm: number; factor: number }; minDE: number;
   separator: SeparatorMode;

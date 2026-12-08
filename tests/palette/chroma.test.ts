@@ -29,8 +29,8 @@ describe('accent and chroma', () => {
     const res = pickAccents(checker2, r, 'a', true, new Set(), layerRng(1, 'a'));
     expect(res.accents).toEqual([]); expect(res.note).toBe('too few slots for an accent');
   });
-  test('locked slot is never an accent', () => {
-    expect(pickAccents(starSmall4, r, 'ground', true, new Set(['s4']), layerRng(1, 'a')).accents).not.toContain('s4');
+  test('a locked slot can stay the accent (it keeps its colour)', () => {
+    expect(pickAccents(starSmall4, r, 'ground', true, new Set(['s4']), layerRng(1, 'a')).accents).toEqual(['s4']);
   });
   test('accent lightness sits in its band and away from neighbours', () => {
     const placed = { ground: 0.9, s3: 0.25, s5: 0.25 };
