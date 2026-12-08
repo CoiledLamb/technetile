@@ -43,7 +43,6 @@ const contract: Record<string, Row> = {
   'fish-scale.json': { lattice: 'triangle', moves: 4, rotationOrder: 1, reflection: 'mirror', classes: 1, faces: 1, hash: '182765bf' }, // on the 30° triangle lattice, an arc from one corner through its neighbours, top third kept: scales cross at 60°
   'curved-triangles.json': { lattice: 'triangle', moves: 18, rotationOrder: 3, reflection: 'mirror', classes: 3, faces: 18 }, // on every third up triangle, an arc from each corner across to its neighbours: a Reuleaux triangle, chords intermitted (on every triangle, the bulges would meet in zero-angle cusps)
   // ⬡ hexagon
-  'hexagon.json': { lattice: 'hexagon', moves: 0, rotationOrder: 6, reflection: 'mirror', classes: 1, faces: 1 }, // the hexagon lattice as it stands
   'tumbling-blocks.json': { lattice: 'hexagon', moves: 3, rotationOrder: 6, reflection: 'mirror', classes: 1, faces: 3 }, // three spokes to alternate corners: three rhombi per hexagon
   'hex-pentagons.json': { lattice: 'hexagon', moves: 3, rotationOrder: 3, reflection: 'mirror', classes: 1, faces: 3 }, // spokes from the centre to alternate edge midpoints: each meets the next hexagon's edge square, three pentagons per hexagon
   'hex-penny.json': { lattice: 'hexagon', moves: 1, rotationOrder: 6, reflection: 'mirror', classes: 2, faces: 2 }, // a circle on the centre through the spoke snap half way to a corner: half an edge, the penny's radius

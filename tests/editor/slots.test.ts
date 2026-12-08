@@ -18,16 +18,16 @@ const own = (n: number, tab: OwnSlot['tab'] = 'square', name: string | null = nu
 const index = (o: OwnSlot[], open: SlotId = 'plain-square', nextOwn = 1 + o.length): SlotIndex => ({ version: 1, open, own: o, nextOwn });
 const withSnap = (r: Recipe, snapDensity: 2 | 3 | 4): Recipe => ({ ...r, snapDensity });
 
-test('builtins: three plains, then the 21 starters, each in its lattice tab', () => {
-  expect(entries).toHaveLength(21);
-  expect(builtins).toHaveLength(24);
+test('builtins: three plains, then the 20 starters, each in its lattice tab', () => {
+  expect(entries).toHaveLength(20);
+  expect(builtins).toHaveLength(23);
   expect(builtins.slice(0, 3).map(b => [b.id, b.kind, b.tab, b.name])).toEqual([
     ['plain-square', 'plain', 'square', 'plain'], ['plain-triangle', 'plain', 'triangle', 'plain'], ['plain-hexagon', 'plain', 'hexagon', 'plain'],
   ]);
   builtins.slice(3).forEach((b, i) => {
     expect(b).toEqual({ id: entries[i].file, kind: 'builtin', name: entries[i].name, tab: entries[i].lattice, recipe: entries[i].recipe });
   });
-  expect(new Set(builtins.map(b => b.id)).size).toBe(24);
+  expect(new Set(builtins.map(b => b.id)).size).toBe(23);
 });
 
 test('plainRecipe: the grey cube for square; triangle and hexagon change only the lattice', () => {

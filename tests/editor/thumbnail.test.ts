@@ -108,7 +108,6 @@ describe('thumbnailSvg', () => {
     const cases: [string, Geometry, 'face' | 'vertex'][] = [
       ['grey cube', GREY_CUBE.geometry, 'face'],
       ['plain hexagon', plainHex, 'face'],
-      ['Hexagon', geom('Hexagon'), 'face'],
       ['Hex and penny', geom('Hex and penny'), 'face'],
       ['Interlaced circles', geom('Interlaced circles'), 'face'],
       ['Tumbling blocks', geom('Tumbling blocks'), 'vertex'],
