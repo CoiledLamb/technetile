@@ -233,7 +233,10 @@ test('erasing passes over a guide other strokes hang on, so nothing lights up th
   const arr2 = buildArrangement(r2.geometry);
   const tr = createEraseTracker();
   const t = tr.target(arr2, r2.geometry, r2);
-  expect(tr.peek(t, [152, 150], 5)?.kind).not.toBe('guide');
+  expect(tr.peek(t, [152, 150], 5)).toBeNull(); // nothing else lies within reach there
+  expect(tr.take(t, [152, 150], 5, true)).toBeNull(); // a scrub or whole-line erase skips it too
+  expect(hitEdge(arr2, r2, [151, 4], 5)).toMatchObject({ kind: 'guide' }); // the guide is nearer here...
+  expect(tr.peek(t, [151, 4], 5)).toMatchObject({ kind: 'edge' }); // ...but erase offers the edge beyond it
   expect(hitEdge(arr2, r2, [152, 150], 5)).toMatchObject({ kind: 'guide', stroke: 'u1' }); // select still finds it
   // an unreferenced guide is still offered
   const t1 = tr.target(buildArrangement(r.geometry), r.geometry, r);
