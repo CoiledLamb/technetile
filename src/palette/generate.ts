@@ -3,7 +3,8 @@ import { accentInterval, assignChroma, pickAccents } from './chroma';
 import { deltaE, toSrgb8 } from './colour';
 import { enforceMinDE, type SlotLimits } from './distinct';
 import { pickGround } from './ground';
-import { assignHues, familyCentres, familyCount } from './hues';
+import { assignHues, circDist, familyCentres, familyCount, mod360 } from './hues';
+import { paletteDistance, rerollFloor } from './distance';
 import { assignLightness, findGaps, nearestBand } from './lightness';
 import { layerRng } from './rng';
 import { resolveRuleSet } from './ruleset';
@@ -114,6 +115,62 @@ export function generateOnce(rule: RuleSet, p: PlacementInfo, seed: number, opts
   return { colours, seed, ground, accents, report: { unmetGaps: findGaps(p, finalL, r), clamped, notes } };
 }
 
+const AVOID_TRIES = 8;
+
+/** generateOnce, re-seeded (seed + 1 … + 8) while the roll is closer than rerollFloor to a palette in `avoid` (spec §5.10). */
 export function generate(rule: RuleSet, p: PlacementInfo, seed: number, opts: Partial<GenerateOptions> = {}): PaletteResult {
-  return generateOnce(rule, p, seed, opts);
+  const first = generateOnce(rule, p, seed, opts);
+  const avoid = opts.avoid ?? [];
+  if (!avoid.length) return first;
+  const floor = rerollFloor(p.slots.length);
+  const gap = (res: PaletteResult) => Math.min(...avoid.map(a => paletteDistance(asOklch(res), a)));
+  let best = first, bestD = gap(first);
+  for (let i = 1; bestD < floor && i <= AVOID_TRIES; i++) {
+    const res = generateOnce(rule, p, seed + i, opts), d = gap(res);
+    if (d > bestD) { best = res; bestD = d; }
+  }
+  if (bestD < floor) best.report.notes.push('reroll stayed close to a recent palette');
+  return best;
+}
+
+const asOklch = (res: PaletteResult) => Object.fromEntries(Object.entries(res.colours).map(([k, v]) => [k, v.oklch]));
+
+/** The next colour for "add a colour" (spec §5.8). Through the gamut fit and clamp. */
+export function proposeColour(rule: RuleSet, current: Record<string, OKLCH>, p: PlacementInfo | undefined, seed: number, opts: Partial<GenerateOptions> & { far?: boolean } = {}): OKLCH {
+  const o = { ...DEFAULTS, ...opts };
+  const r = resolveRuleSet(rule, o.wildness);
+  const rng = layerRng(seed, 'propose');
+  const cur = Object.values(current);
+  // lightness: the candidate across the listed bands farthest from every existing L
+  const Ls = cur.map(c => c.L);
+  let L = 0.5, bestD = -1;
+  for (const [lo, hi] of Object.values(r.bands)) for (let i = 0; i <= 40; i++) {
+    const c = lo! + (hi! - lo!) * i / 40, d = Ls.length ? Math.min(...Ls.map(v => Math.abs(v - c))) : rng();
+    if (d > bestD + 1e-12) { bestD = d; L = c; }
+  }
+  // hue
+  const hs = cur.filter(c => c.C > 0.03).map(c => c.h);
+  const fam = hs.length ? hs : cur.map(c => c.h);
+  let h: number;
+  if (!fam.length) h = rng() * 360;
+  else if (o.far) {
+    let best = 0, bd = -1;
+    for (let i = 0; i < 360; i += 2) { const d = Math.min(...fam.map(f => circDist(f, i))); if (d > bd) { bd = d; best = i; } }
+    h = best;
+  } else if (o.hueGrowth) {
+    let best = fam[0], bd = -1;
+    for (const f of fam) for (let off = 30; off <= 70; off += 5) for (const sgn of [-1, 1]) {
+      const c = mod360(f + sgn * off), d = Math.min(...fam.map(x => circDist(x, c))) + rng() * 1e-6;
+      if (d > bd) { bd = d; best = c; }
+    }
+    h = best;
+  } else {
+    let best = rng() * 360, bd = -1;
+    for (let t = 0; t < 72; t++) { const c = rng() * 360, d = Math.min(...fam.map(x => circDist(x, c))); if (d > bd) { bd = d; best = c; } }
+    h = best;
+  }
+  if (r.hueRange && !o.far) { const [lo, hi] = r.hueRange; if (lo <= hi && (h < lo || h > hi)) h = circDist(h, lo) < circDist(h, hi) ? lo : hi; }
+  const C = r.body[0] + rng() * (r.body[1] - r.body[0]);
+  void p;
+  return toSrgb8({ L, C, h }).oklch;
 }
