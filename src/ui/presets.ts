@@ -21,7 +21,7 @@ export interface PresetsDeps {
 }
 export interface Presets {
   sync(): void;       // the slots, the open slot or the stored recipes changed: redraw (the tab stays)
-  setTab(t: Tab): void;
+  setTab(t: Tab): void; // another tab unfolds the grid; the current tab keeps the fold
 }
 
 const TABS: [Tab, string][] = [['square', '□'], ['triangle', '△'], ['hexagon', '⬡']];
@@ -157,5 +157,5 @@ export function createPresets(d: PresetsDeps): Presets {
   d.host.replaceChildren(tabRow, grid, actions);
   d.store.onExternalChange(render);
   render();
-  return { sync: render, setTab(t) { tab = t; folded = false; render(); } };
+  return { sync: render, setTab(t) { if (t !== tab) { tab = t; folded = false; } render(); } };
 }

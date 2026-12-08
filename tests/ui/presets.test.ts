@@ -256,4 +256,25 @@ describe('presets panel', () => {
     expect(s.tab('△').attrs['aria-pressed']).toBe('true');
     expect(s.opened).toEqual([]);
   });
+
+  test("save as new after a lattice change shows the new slot's tab with it pressed", () => {
+    const s = setup();
+    s.session.history().commit(plainRecipe('hexagon'));
+    s.presets.sync();
+    expect(s.tab('□').attrs['aria-pressed']).toBe('true'); // a lattice edit alone leaves the tab
+    const id = s.session.saveAsNew();
+    s.presets.setTab('hexagon'); // what main's shown() does for the open slot's home tab
+    expect(s.tab('⬡').attrs['aria-pressed']).toBe('true');
+    expect(s.tab('□').attrs['aria-pressed']).toBe('false');
+    expect(s.thumbBtns().find(b => b.attrs['aria-pressed'] === 'true')?.attrs['aria-label']).toBe(s.store.index().own.find(o => o.id === id)!.auto);
+  });
+
+  test('setTab to the current tab keeps the fold; to another tab unfolds', () => {
+    const s = setup();
+    s.tab('□').fire('click');
+    s.presets.setTab('square');
+    expect(s.host.has('folded')).toBe(true);
+    s.presets.setTab('triangle');
+    expect(s.host.has('folded')).toBe(false);
+  });
 });

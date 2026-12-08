@@ -152,7 +152,9 @@ async function start(): Promise<void> {
     statusbar.setFailure(null);
     kernel.request(r.geometry);
     sidebar?.sync(r);
-    presetsPanel?.sync();
+    // the tab follows a slot switch (never an in-place edit)
+    const open = sess.openId();
+    presetsPanel?.setTab(builtins.find(b => b.id === open)?.tab ?? store.index().own.find(o => o.id === open)?.tab ?? 'square');
     const fit = fitAfterStarter(r, latestBuilt);
     if (fit === 'now') view2d.fit(); else fitNext = fit;
     refreshHistory();
