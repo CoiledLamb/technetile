@@ -1,14 +1,13 @@
 // A preset's picture: the pattern's edges over a window of a few cells, as a self-contained SVG
 // string. Pure ES2022: the DOM only ever sees the string.
 
-import { fromLattice } from '../kernel/lattice';
 import type { Arrangement, Curve, Skeleton } from '../kernel/index';
 import { periodCopies } from './copies';
 import { sceneOf } from './scene';
 
 export interface ThumbnailOpts {
   sizePx?: number;    // rendered width and height, CSS px (default 48)
-  spanCells?: number; // window side, in the cell's larger extent (default 2)
+  spanPeriods?: number; // window side, in the period's longer side max(|A|, |B|) (default 2)
 }
 
 const TAU = 2 * Math.PI;
@@ -29,14 +28,20 @@ export function curveD(c: Curve, dx: number, dy: number): string {
   return `M${at(c.t0)}A${r} ${r} 0 ${c.t1 - c.t0 > Math.PI ? 1 : 0} 0 ${at(c.t1)}`;
 }
 
-export function thumbnailSvg(arr: Arrangement, skeleton: Skeleton, opts: ThumbnailOpts = {}): string {
+/**
+ * The pattern in a square window of `spanPeriods` periods (the repeating tile, not a lattice cell),
+ * centred on the middle of the period's parallelogram at the lattice origin: the repeat unit the user
+ * reads (sceneOf's outline), not F, which the kernel offsets off the nodes. `skeleton` is unused now
+ * that the frame comes from the period; it stays for the call sites.
+ */
+export function thumbnailSvg(arr: Arrangement, _skeleton: Skeleton, opts: ThumbnailOpts = {}): string {
   const sizePx = opts.sizePx ?? 48;
-  const spanCells = opts.spanCells ?? 2;
-  const side = spanCells * Math.max(skeleton.cellMm[0], skeleton.cellMm[1]);
-  const [cx, cy] = fromLattice(skeleton, [0.5, 0.5]); // centre of skeleton cell (0, 0)
+  const spanPeriods = opts.spanPeriods ?? 2;
+  const { A, B } = arr.period;
+  const side = spanPeriods * Math.max(Math.hypot(A[0], A[1]), Math.hypot(B[0], B[1]));
+  const cx = (A[0] + B[0]) / 2, cy = (A[1] + B[1]) / 2;
   const lo: [number, number] = [cx - side / 2, cy - side / 2];
   const hi: [number, number] = [cx + side / 2, cy + side / 2];
-  const { A, B } = arr.period;
 
   const curves = sceneOf(arr).edges.flatMap(e => e.curves);
   let d = '';

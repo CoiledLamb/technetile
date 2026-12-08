@@ -21,9 +21,9 @@ describe('thumbnailSvg', () => {
     expect(-(y + h / 2)).toBeCloseTo(150, 6);
   });
 
-  test('spanCells and sizePx are honoured', () => {
+  test('spanPeriods and sizePx are honoured', () => {
     const g = GREY_CUBE.geometry;
-    const svg = thumbnailSvg(buildArrangement(g), g.skeleton, { sizePx: 96, spanCells: 3 });
+    const svg = thumbnailSvg(buildArrangement(g), g.skeleton, { sizePx: 96, spanPeriods: 3 });
     expect(viewBoxOf(svg)[2]).toBeCloseTo(900, 6);
     expect(svg).toContain('width="96" height="96"');
   });
@@ -80,12 +80,13 @@ describe('thumbnailSvg', () => {
     }
   });
 
-  test.each<[string, Skeleton, number, number, number]>([
+  test.each<[string, Skeleton, number, number, number, [number, number]?]>([
     ['oblong 600x300', { lattice: 'square', cellMm: [600, 300], rotationDeg: 0, drop: [0, 1] }, 300, 150, 1200],
     ['rotated 45 degrees', { lattice: 'square', cellMm: [300, 300], rotationDeg: 45, drop: [0, 1] }, 0, 300 * Math.SQRT1_2, 600],
-    ['hexagon', { lattice: 'hexagon', cellMm: [300, 300], rotationDeg: 0, drop: [0, 1] }, 389.711432, 225, 600],
-  ])('%s: viewBox is centred on the middle of cell (0,0)', (_n, skeleton, cx, cy, side) => {
-    const g: Geometry = { ...GREY_CUBE.geometry, skeleton };
+    ['repeat 4x4 of a 100 mm cell (period 400)', { lattice: 'square', cellMm: [100, 100], rotationDeg: 0, drop: [0, 1] }, 200, 200, 800, [4, 4]],
+    ['hexagon', { lattice: 'hexagon', cellMm: [300, 300], rotationDeg: 0, drop: [0, 1] }, 389.711432, 225, 1039.230485],
+  ])('%s: viewBox is is centred on the middle of the period at the lattice origin, side 2 x its longer side', (_n, skeleton, cx, cy, side, repeat) => {
+    const g: Geometry = { ...GREY_CUBE.geometry, skeleton, repeat: repeat ?? [1, 1] };
     const [x, y, w, h] = viewBoxOf(thumbnailSvg(buildArrangement(g), skeleton));
     expect(w).toBeCloseTo(side, 6);
     expect(h).toBeCloseTo(side, 6);
