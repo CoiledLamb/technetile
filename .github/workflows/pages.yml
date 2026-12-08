@@ -1,0 +1,54 @@
+name: pages
+
+# Builds the app and publishes it to GitHub Pages at
+# https://coiledlamb.github.io/technetile/ on every push to main.
+# Tests stay in ci.yml; this workflow only builds and deploys.
+# One-time setup: Settings > Pages > Source = "GitHub Actions".
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Only one deploy at a time. A newer push queues behind a running deploy
+# instead of cancelling it, so a deploy is never cut off halfway.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - id: pages
+        uses: actions/configure-pages@v6
+      # The site lives under /<repo>/, so every asset, worker and favicon URL
+      # needs that prefix. Passed on the command line so `npm run dev` and
+      # local builds keep serving from /.
+      - run: npm run build -- --base "${{ steps.pages.outputs.base_path }}/"
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
