@@ -5,7 +5,7 @@ import { zipSync, strToU8, type Zippable } from 'fflate';
 import type { Recipe } from '../editor/recipe';
 import { encodePng } from './png';
 import { interleave, planesOf, type HeightRange, type MapReader } from './planes';
-import type { Preset } from './presets';
+import { pngName, type Preset } from './presets';
 
 export interface ExportInput {
   maps: MapReader & { extentMm: [number, number] };
@@ -16,6 +16,10 @@ export interface ExportInput {
   /** A link that opens this recipe, or null. */
   shareUrl: string | null;
   toolVersion: string;
+  /** Godot's res:// folder for the .tres paths; default `res://textures/{name}/`. */
+  folder?: string;
+  /** Set when the export was fitted to a square: how far the pixels stretch the real aspect (0.004 = 0.4%). */
+  stretch?: number;
 }
 
 export interface ExportResult { fileName: string; zip: Uint8Array; files: string[]; height: HeightRange }
@@ -40,9 +44,11 @@ export function exportZip(input: ExportInput): ExportResult {
   const files: Zippable = {};
   const pngs: string[] = [];
 
+  const byMap: Record<string, string> = {};
   for (const f of preset.files) {
     const data = interleave(planes, f.channels);
-    const file = `${base}_${f.map}_${res}.png`;
+    const file = pngName(preset, f, { base, res });
+    byMap[f.map] = file;
     // PNG is already deflated, so the zip stores it.
     files[file] = [encodePng({ w, h, channels: f.channels.length as 1 | 3 | 4, bits: f.bits, data }), { level: 0 }];
     pngs.push(file);
@@ -58,9 +64,12 @@ export function exportZip(input: ExportInput): ExportResult {
   const recipeFile = `${base}.technetile.json`;
   files[recipeFile] = strToU8(JSON.stringify({ technetile: 'presets', version: 1, presets: [{ name: input.name, recipe }] }, null, 1) + '\n');
 
+  const extras = preset.extras?.({ base, res, files: byMap, folder: input.folder ?? `res://textures/${base}/`, extentMm: maps.extentMm }) ?? [];
+  for (const x of extras) files[x.name] = strToU8(x.text);
+
   const [ex, ey] = maps.extentMm;
   const readme = [
-    `${input.name}: a floor texture made with technetile ${input.toolVersion}`,
+    `${input.name}: a floor texture made with technetile ${input.toolVersion} (${preset.label} export)`,
     '',
     'LICENCE',
     'These images are dedicated to the public domain under CC0 1.0 Universal:',
@@ -71,6 +80,7 @@ export function exportZip(input: ExportInput): ExportResult {
     'SIZE',
     `${w} × ${h} px covering ${fmt(ex)} × ${fmt(ey)} mm (${Math.round(res / (Math.max(ex, ey) / 1000))} px/m).`,
     'The texture tiles seamlessly on both axes. Scale it so one texture spans that many millimetres.',
+    ...(input.stretch !== undefined ? [`Fitted to a square: the pixels stretch the real aspect by ${(input.stretch * 100).toFixed(2)}%.`] : []),
     '',
     'HEIGHT',
     `Lowest point ${fmt(height.minMm)} mm, highest ${fmt(height.maxMm)} mm (range ${fmt(height.maxMm - height.minMm)} mm).`,
@@ -78,6 +88,7 @@ export function exportZip(input: ExportInput): ExportResult {
     '',
     'FILES',
     ...preset.files.map((f, i) => `${pngs[i]}  ${f.note}`),
+    ...extras.map(x => `${x.name}  ${x.name.endsWith('.tres') ? 'Godot ORMMaterial3D using the maps above' : ''}`),
     `${recipeFile}  the recipe; open technetile and use "load presets" to edit it`,
     '',
     'USING THEM',
@@ -88,7 +99,7 @@ export function exportZip(input: ExportInput): ExportResult {
   files['README.txt'] = strToU8(readme);
 
   return {
-    fileName: `${base}_${res}.zip`,
+    fileName: preset.id === 'generic' ? `${base}_${res}.zip` : `${base}_${preset.id}_${res}.zip`, // two engines' zips never collide
     zip: zipSync(files, { level: 6, mtime: new Date('2026-01-01T00:00:00Z') }),
     files: Object.keys(files),
     height,
