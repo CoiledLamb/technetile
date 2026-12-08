@@ -4,7 +4,7 @@
 
 import {
   fromLattice, gridSnapCandidates, latticeBasis, periodVectors, resolveGridSnap, toLattice,
-  type Rat, type SnapRef, type Stroke, type Vec2,
+  type Rat, type SnapDensity, type SnapRef, type Stroke, type Vec2,
 } from '../kernel/index';
 import type { Built } from './kernelClient';
 import { latticeCircleSteps, type Recipe } from './recipe';
@@ -20,11 +20,11 @@ type GRef = Extract<SnapRef, { k: 'g' }>;
 let gridCache: { key: string; base: { ref: GRef; p: Vec2 }[] } | null = null;
 
 /** The grid snaps of cell (0,0) with their points, cached per skeleton and density. */
-function baseGrid(r: Recipe): { ref: GRef; p: Vec2 }[] {
+function baseGrid(r: Recipe, density: SnapDensity | 1): { ref: GRef; p: Vec2 }[] {
   const sk = r.geometry.skeleton;
-  const key = `${JSON.stringify(sk)}|${r.snapDensity}`;
+  const key = `${JSON.stringify(sk)}|${density}`;
   if (gridCache?.key === key) return gridCache.base;
-  const base = gridSnapCandidates(sk, r.snapDensity, [0, 0]).map(ref => ({ ref, p: resolveGridSnap(sk, ref) }));
+  const base = gridSnapCandidates(sk, density, [0, 0]).map(ref => ({ ref, p: resolveGridSnap(sk, ref) }));
   gridCache = { key, base };
   return base;
 }
@@ -43,7 +43,27 @@ function periodOffsets(r: Recipe): { dA: [number, number]; dB: [number, number] 
   return { dA: [out[0], out[1]], dB: [out[2], out[3]] };
 }
 
-export function snapsNear(r: Recipe, built: Built, cursor: Vec2, radiusMm: number, opts?: { gridOnly?: boolean }): Snap[] {
+/**
+ * The grid density shown when grid points must sit at least `minSpacingMm` apart: the recipe's
+ * density, else its largest divisor that is far enough apart (so the points shown are always a
+ * subset of the full set), down to 1 (corners and centres). Zoomed out, ⅙ shows as ⅓, ½, then none.
+ */
+export function shownDensity(r: Recipe, minSpacingMm: number): SnapDensity | 1 {
+  const sk = r.geometry.skeleton;
+  const { a, b } = latticeBasis(sk);
+  // Grid spacing at density d: a d-th of the shortest cell side (a hexagon's side is its lattice step / √3).
+  const side = Math.min(Math.hypot(a[0], a[1]), Math.hypot(b[0], b[1])) / (sk.lattice === 'hexagon' ? Math.sqrt(3) : 1);
+  const d = r.snapDensity;
+  for (let k = d; k > 1; k--) if (d % k === 0 && side / k >= minSpacingMm) return k as SnapDensity;
+  return 1;
+}
+
+/**
+ * Snaps within radiusMm of the cursor. `minSpacingMm` thins the grid snaps to a coarser density
+ * when the recipe's would crowd closer than that (shownDensity); the draw tool passes the on-screen
+ * minimum, so what is shown is what a click can land on.
+ */
+export function snapsNear(r: Recipe, built: Built, cursor: Vec2, radiusMm: number, opts?: { gridOnly?: boolean; minSpacingMm?: number }): Snap[] {
   const sk = r.geometry.skeleton;
   const out: Snap[] = [];
   if (!(radiusMm > 0)) return out;
@@ -59,7 +79,7 @@ export function snapsNear(r: Recipe, built: Built, cursor: Vec2, radiusMm: numbe
   const i0 = Math.floor(c[0] - hu) - 1, i1 = Math.floor(c[0] + hu) + 1;
   const j0 = Math.floor(c[1] - hv) - 1, j1 = Math.floor(c[1] + hv) + 1;
   if ((i1 - i0 + 1) * (j1 - j0 + 1) <= MAX_GRID_CELLS) {
-    const base = baseGrid(r);
+    const base = baseGrid(r, opts?.minSpacingMm ? shownDensity(r, opts.minSpacingMm) : r.snapDensity);
     for (let i = i0; i <= i1; i++) {
       for (let j = j0; j <= j1; j++) {
         const ox = i * a[0] + j * b[0], oy = i * a[1] + j * b[1];

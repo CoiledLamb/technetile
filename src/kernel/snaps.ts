@@ -44,9 +44,43 @@ function ring(c: P[]): [P, P][] {
   return c.map((p, k) => [p, c[(k + 1) % c.length]] as [P, P]);
 }
 
-export function gridSnapCandidates(s: Skeleton, density: SnapDensity, cell: [number, number]): GSnap[] {
+/**
+ * The points inside the cell at the density: a d × d grid across a square cell (sheared by the
+ * drop), the triangular d-grid across a triangle cell's two triangles, and on a hexagon the
+ * triangular grid whose spacing is a d-th of the edge, clipped to the hexagon. Edges and corners
+ * come from cellShape; this adds what lies between them.
+ */
+function interior(s: Skeleton, d: number): P[] {
+  const out: P[] = [];
+  if (s.lattice === 'square') {
+    const dr = rat(s.drop[0], s.drop[1]);
+    for (let a = 1; a < d; a++) for (let b = 1; b < d; b++) {
+      const t = R(b, d);
+      out.push([ratSub(R(a, d), ratMul(dr, t)), t]);
+    }
+    return out;
+  }
+  if (s.lattice === 'triangle') {
+    for (let a = 1; a < d; a++) for (let b = 1; b < d; b++) out.push([R(a, d), R(b, d)]);
+    return out;
+  }
+  // Hexagon: m·e1 + n·e2 with e1 = (1/3, 1/3)/d and e2 = (2/3, −1/3)/d (two corner directions, 60°
+  // apart); the hexagon is |m|, |n|, |m + n| ≤ d.
+  for (let m = -d; m <= d; m++) for (let n = -d; n <= d; n++) {
+    if (Math.abs(m + n) > d) continue;
+    out.push([R(m + 2 * n, 3 * d), R(m - n, 3 * d)]);
+  }
+  return out;
+}
+
+/**
+ * Grid snaps of one cell at `density` (1: corners and centres only): corners, centres, each edge
+ * and spoke divided into `density` parts, and the grid inside the cell (interior; `interior: false`
+ * leaves it out, as the fuzzer does to keep its calibrated mix of structures).
+ */
+export function gridSnapCandidates(s: Skeleton, density: SnapDensity | 1, cell: [number, number], opts?: { interior?: boolean }): GSnap[] {
   const { corners, centres, edges, spokes } = cellShape(s);
-  const pts: P[] = [...corners, ...centres];
+  const pts: P[] = [...corners, ...centres, ...(density > 1 && opts?.interior !== false ? interior(s, density) : [])];
   for (const [p, q] of [...edges, ...spokes]) {
     for (let k = 1; k < density; k++) {
       const t = R(k, density);

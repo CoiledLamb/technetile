@@ -43,6 +43,7 @@ export interface Input { tool(): Tool; setTool(t: Tool): void; toggleGuide(): vo
 
 const FALLBACK_TOL_MM = 1e-3;
 const REACH_PX = 8; // erase hit reach
+const GRID_MIN_PX = 10; // grid snaps closer than this on screen thin to a coarser density
 const SELECT_REACH_PX = 4; // select: an edge within this wins over the face
 
 export function createInput(d: InputDeps): Input {
@@ -159,7 +160,7 @@ export function createInput(d: InputDeps): Input {
       const b = d.built();
       if (!b || !isDrawingTool(state.tool)) return []; // erase and select show no markers
       const r: Recipe = { ...d.recipe(), geometry: b.geometry };
-      const all = snapsNear(r, b, c, radiusMm);
+      const all = snapsNear(r, b, c, radiusMm, { minSpacingMm: GRID_MIN_PX / d.view.view().pxPerMm });
       // A line's second click: only the snaps it can repeat through.
       const first = state.tool === 'line' ? state.pending[0] : undefined;
       return first ? all.filter(s => lineThrough(r, first, s) !== null) : all;
