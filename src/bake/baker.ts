@@ -155,13 +155,11 @@ export function createBaker(renderer: WebGLRenderer): Baker {
   const marbleMat = material(MARBLE_FRAG, {
     ...baseMat.uniforms,
     uExtentMm: { value: new Vector2() },
-    uPEdges: { value: null }, uPSides: { value: null }, uPInst: { value: null }, uPStarts: { value: null }, uPItems: { value: null },
-    uPEdgesW: { value: 1 }, uPSidesW: { value: 1 }, uPInstW: { value: 1 }, uPStartsW: { value: 1 }, uPItemsW: { value: 1 }, uPCount: { value: 0 },
+    uPEdges: { value: null }, uPSides: { value: null }, uPInst: { value: null }, uPIdx: { value: null },
+    uPEdgesW: { value: 1 }, uPSidesW: { value: 1 }, uPInstW: { value: 1 }, uPIdxW: { value: 1 }, uPItemsOff: { value: 0 }, uPCount: { value: 0 },
     uPGrid: { value: new Vector2(1, 1) }, uFallback: { value: -1 }, uTie: { value: 1e-3 }, uHasInlay: { value: 0 },
-    uSlab: { value: new Vector2() }, uVSegs: { value: null }, uVStarts: { value: null }, uVItems: { value: null },
-    uVSegsW: { value: 1 }, uVStartsW: { value: 1 }, uVItemsW: { value: 1 }, uVGrid: { value: new Vector2(1, 1) },
-    uSlab1: { value: new Vector2() }, uVSegs1: { value: null }, uVStarts1: { value: null }, uVItems1: { value: null },
-    uVSegsW1: { value: 1 }, uVStartsW1: { value: 1 }, uVItemsW1: { value: 1 }, uVGrid1: { value: new Vector2(1, 1) },
+    uSlab: { value: new Vector2() }, uSlab1: { value: new Vector2() }, uVGrid: { value: new Vector2(1, 1) }, uVGrid1: { value: new Vector2(1, 1) },
+    uVSegs: { value: null }, uVIdx: { value: null }, uVSegsW: { value: 1 }, uVIdxW: { value: 1 }, uVSegOff1: { value: 0 }, uVOff: { value: new Vector3() },
     uBaseCol: { value: new Vector3() }, uVeinCol: { value: new Vector3() }, uFineCol: { value: new Vector3() },
     uCloud: { value: 0 }, uGrain: { value: 0 }, uContrast: { value: 0 }, uOne: { value: 1 }, uRough: { value: 0 }, uSeed: { value: 0 }, uDebug: { value: 0 },
     uFieldG: { value: null }, uFieldV: { value: null }, uFieldG1: { value: null }, uFieldV1: { value: null }, uFieldMm: { value: 1 },
@@ -226,24 +224,29 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     const pe = dataTexture(pk.edges, Math.max(2, 2 * pk.count), 4);
     const ps = dataTexture(pk.sides, Math.max(2, 2 * pk.count), 4);
     const pi = dataTexture(pk.instances, Math.max(2, 2 * pk.instanceCount), 4);
-    const pst = dataTexture(pk.grid.starts, pk.grid.starts.length, 1);
-    const pit = dataTexture(pk.grid.items, Math.max(1, pk.grid.items.length), 1);
-    const vs = dataTexture(vk.segs, Math.max(2, 2 * vk.count), 4);
-    const vst = dataTexture(vk.grid.starts, vk.grid.starts.length, 1);
-    const vit = dataTexture(vk.grid.items, Math.max(1, vk.grid.items.length), 1);
-    const vs1 = dataTexture(vk1.segs, Math.max(2, 2 * vk1.count), 4);
-    const vst1 = dataTexture(vk1.grid.starts, vk1.grid.starts.length, 1);
-    const vit1 = dataTexture(vk1.grid.items, Math.max(1, vk1.grid.items.length), 1);
-    u.uVSegs1.value = vs1.tex; u.uVSegsW1.value = vs1.w;
-    u.uVStarts1.value = vst1.tex; u.uVStartsW1.value = vst1.w;
-    u.uVItems1.value = vit1.tex; u.uVItemsW1.value = vit1.w;
+    const pIdx = new Int32Array(pk.grid.starts.length + pk.grid.items.length);
+    pIdx.set(pk.grid.starts); pIdx.set(pk.grid.items, pk.grid.starts.length);
+    const pid = dataTexture(pIdx, Math.max(1, pIdx.length), 1);
+    // Network 1 is network 0 when no piece wraps: its offsets then point at network 0's data.
+    const same = vk1 === vk;
+    const segs = new Float32Array(vk.segs.length + (same ? 0 : vk1.segs.length));
+    segs.set(vk.segs); if (!same) segs.set(vk1.segs, vk.segs.length);
+    const n0 = vk.grid.starts.length + vk.grid.items.length;
+    const vIdx = new Int32Array(n0 + (same ? 0 : vk1.grid.starts.length + vk1.grid.items.length));
+    vIdx.set(vk.grid.starts); vIdx.set(vk.grid.items, vk.grid.starts.length);
+    if (!same) { vIdx.set(vk1.grid.starts, n0); vIdx.set(vk1.grid.items, n0 + vk1.grid.starts.length); }
+    const vs = dataTexture(segs, Math.max(2, segs.length / 4), 4);
+    const vid = dataTexture(vIdx, Math.max(1, vIdx.length), 1);
+    u.uVSegs.value = vs.tex; u.uVSegsW.value = vs.w;
+    u.uVIdx.value = vid.tex; u.uVIdxW.value = vid.w;
+    u.uVSegOff1.value = same ? 0 : vk.segs.length / 4;
+    (u.uVOff.value as Vector3).set(vk.grid.starts.length, same ? 0 : n0, same ? vk.grid.starts.length : n0 + vk1.grid.starts.length);
     (u.uVGrid1.value as Vector2).set(vk1.grid.nx, vk1.grid.ny);
     (u.uSlab1.value as Vector2).set(vk1.slabMm[0], vk1.slabMm[1]);
     u.uPEdges.value = pe.tex; u.uPEdgesW.value = pe.w;
     u.uPSides.value = ps.tex; u.uPSidesW.value = ps.w;
     u.uPInst.value = pi.tex; u.uPInstW.value = pi.w;
-    u.uPStarts.value = pst.tex; u.uPStartsW.value = pst.w;
-    u.uPItems.value = pit.tex; u.uPItemsW.value = pit.w;
+    u.uPIdx.value = pid.tex; u.uPIdxW.value = pid.w; u.uPItemsOff.value = pk.grid.starts.length;
     u.uPCount.value = pk.count;
     (u.uPGrid.value as Vector2).set(pk.grid.nx, pk.grid.ny);
     u.uFallback.value = pk.fallback;
@@ -252,9 +255,6 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     for (let e = 0; e < pk.count && !inlay; e++) if (pk.edges[8 * e + 1] === 1) inlay = 1;
     u.uHasInlay.value = inlay;
     (u.uExtentMm.value as Vector2).set(pk.extentMm[0], pk.extentMm[1]);
-    u.uVSegs.value = vs.tex; u.uVSegsW.value = vs.w;
-    u.uVStarts.value = vst.tex; u.uVStartsW.value = vst.w;
-    u.uVItems.value = vit.tex; u.uVItemsW.value = vit.w;
     (u.uVGrid.value as Vector2).set(vk.grid.nx, vk.grid.ny);
     (u.uSlab.value as Vector2).set(vk.slabMm[0], vk.slabMm[1]);
     (u.uBaseCol.value as Vector3).set(...linearColour(m.colours.base));
@@ -267,7 +267,7 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     u.uSeed.value = m.seed >>> 0;
     u.uDebug.value = debug ? 1 : 0;
     albedoMarbleMat.uniforms.uDebug.value = debug ? 1 : 0;
-    return [pe.tex, ps.tex, pi.tex, pst.tex, pit.tex, vs.tex, vst.tex, vit.tex, vs1.tex, vst1.tex, vit1.tex];
+    return [pe.tex, ps.tex, pi.tex, pid.tex, vs.tex, vid.tex];
   }
 
   /** Draws `mat` into mip `level` of `rt`, restoring the renderer's own target. */
@@ -399,7 +399,7 @@ export function createBaker(renderer: WebGLRenderer): Baker {
       normalMat.uniforms.uHeight.value = aoMat.uniforms.uHeight.value = null;
       base.dispose();
       for (const t of marbleTex) t.dispose();
-      for (const k of ['uPEdges', 'uPSides', 'uPInst', 'uPStarts', 'uPItems', 'uVSegs', 'uVStarts', 'uVItems', 'uVSegs1', 'uVStarts1', 'uVItems1', 'uFieldG', 'uFieldV', 'uFieldG1', 'uFieldV1']) marbleMat.uniforms[k].value = null;
+      for (const k of ['uPEdges', 'uPSides', 'uPInst', 'uPIdx', 'uVSegs', 'uVIdx', 'uFieldG', 'uFieldV', 'uFieldG1', 'uFieldV1']) marbleMat.uniforms[k].value = null;
       albedoMarbleMat.uniforms.uMarble.value = surfaceMarbleMat.uniforms.uMarble.value = null;
       marble?.dispose();
     }

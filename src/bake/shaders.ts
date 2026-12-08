@@ -264,17 +264,21 @@ float cellGap(vec2 q, vec2 slab, float cellMm, uint sd) {
 export const MARBLE_FRAG = `${EDGE_LIB}${NOISE_LIB}
 uniform vec2 uExtentMm;
 uniform sampler2D uPEdges, uPSides, uPInst; // uPInst: two texels per instance
-uniform isampler2D uPStarts, uPItems;
-uniform int uPEdgesW, uPSidesW, uPInstW, uPStartsW, uPItemsW, uPCount;
+uniform isampler2D uPIdx;   // the piece grid's starts, then its items from uPItemsOff
+uniform int uPEdgesW, uPSidesW, uPInstW, uPIdxW, uPItemsOff, uPCount;
 uniform ivec2 uPGrid;
 uniform float uFallback, uTie;
 uniform int uHasInlay;      // any inlay edge: its strip reaches further than the grout
 
 // Two vein networks: 0 on the slab, 1 periodic on the extent (for pieces that wrap the texture).
 uniform vec2 uSlab, uSlab1;
-uniform sampler2D uVSegs, uVSegs1;
-uniform isampler2D uVStarts, uVItems, uVStarts1, uVItems1;
-uniform int uVSegsW, uVStartsW, uVItemsW, uVSegsW1, uVStartsW1, uVItemsW1;
+// Both networks share one segment texture (network 1's from uVSegOff1 texels) and one index texture: the
+// starts and items of network 0, then of network 1, from the offsets in uVOff (items 0, starts 1, items 1).
+// Fewer samplers: some GPUs allow a fragment shader only 16.
+uniform sampler2D uVSegs;
+uniform isampler2D uVIdx;
+uniform int uVSegsW, uVIdxW, uVSegOff1;
+uniform ivec3 uVOff;
 uniform ivec2 uVGrid, uVGrid1;
 
 uniform vec3 uBaseCol, uVeinCol, uFineCol;
@@ -338,11 +342,11 @@ vec4 instanceAt(vec2 p) {
   vec2 binSize = uExtentMm / vec2(uPGrid);
   ivec2 bin = clamp(ivec2(floor(p / binSize)), ivec2(0), uPGrid - 1);
   int b = bin.y * uPGrid.x + bin.x;
-  int q0 = texelFetch(uPStarts, at(b, uPStartsW), 0).r, q1 = texelFetch(uPStarts, at(b + 1, uPStartsW), 0).r;
+  int q0 = texelFetch(uPIdx, at(b, uPIdxW), 0).r, q1 = texelFetch(uPIdx, at(b + 1, uPIdxW), 0).r;
   float bd = 1e30, sd = 1e30;
   int be = -1;
   for (int q = q0; q < q1; q++) {
-    int e = texelFetch(uPItems, at(q, uPItemsW), 0).r;
+    int e = texelFetch(uPIdx, at(uPItemsOff + q, uPIdxW), 0).r;
     float d = edgeDS(e, p).x;
     if (d < bd) { sd = bd; bd = d; be = e; } else if (d < sd) sd = d;
   }
@@ -350,12 +354,12 @@ vec4 instanceAt(vec2 p) {
   if (sd <= bd + uTie) {
     float L = bd;
     for (int q = q0; q < q1; q++) {
-      int e = texelFetch(uPItems, at(q, uPItemsW), 0).r;
+      int e = texelFetch(uPIdx, at(uPItemsOff + q, uPIdxW), 0).r;
       if (edgeDS(e, p).x <= bd + uTie) L = min(L, edgeLen(e));
     }
     float bp = 1e30;
     for (int q = q0; q < q1; q++) {
-      int e = texelFetch(uPItems, at(q, uPItemsW), 0).r;
+      int e = texelFetch(uPIdx, at(uPItemsOff + q, uPIdxW), 0).r;
       if (edgeDS(e, p).x > bd + uTie) continue;
       float pd = probeDist(e, p, 0.5 * L);
       if (pd < bp) { bp = pd; be = e; }
@@ -376,9 +380,9 @@ float segReach(float w, float tier) { return tier > 0.5 ? veinNear(w) : max(vein
 // The strongest main-vein wash the vein loop found at q, read and cleared by finishVeins.
 float gWash = 0.0;
 
-int vStart(int b, bool w) { return w ? texelFetch(uVStarts1, at(b, uVStartsW1), 0).r : texelFetch(uVStarts, at(b, uVStartsW), 0).r; }
-int vItem(int k, bool w) { return w ? texelFetch(uVItems1, at(k, uVItemsW1), 0).r : texelFetch(uVItems, at(k, uVItemsW), 0).r; }
-vec4 vSeg(int i, bool w) { return w ? texelFetch(uVSegs1, at(i, uVSegsW1), 0) : texelFetch(uVSegs, at(i, uVSegsW), 0); }
+int vStart(int b, bool w) { return texelFetch(uVIdx, at((w ? uVOff.y : 0) + b, uVIdxW), 0).r; }
+int vItem(int k, bool w) { return texelFetch(uVIdx, at((w ? uVOff.z : uVOff.x) + k, uVIdxW), 0).r; }
+vec4 vSeg(int i, bool w) { return texelFetch(uVSegs, at((w ? uVSegOff1 : 0) + i, uVSegsW), 0); }
 int vBin(vec2 q, bool w) {
   vec2 slab = w ? uSlab1 : uSlab;
   ivec2 grid = w ? uVGrid1 : uVGrid;
