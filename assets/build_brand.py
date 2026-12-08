@@ -36,41 +36,49 @@ touch = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180">'
          f'<path d="M90,90 L{90+70*math.sqrt(3)/2:.3f},55 M90,90 V160" stroke="{LINE}" stroke-width="3" stroke-linecap="round"/>'
          '</svg>')
 
-# Banner: the mark tiled (tumbling blocks is the rhombille tiling) in faint shades of GitHub's own page background,
-# with the wordmark in teal over it. One file per GitHub theme; the README swaps them with <picture>.
-# Backgrounds are Primer's bgColor-default / bgColor-muted (@primer/primitives 11.10.1); the third shade is ours.
-THEMES = {
-    'dark': ('#0D1117', '#1A212B', '#151B23'),   # (page = shaded face, top face, left face)
-    'light': ('#E9EDF1', '#FFFFFF', '#F6F8FA'),
+# Banner: the mark tiled (tumbling blocks is the rhombille tiling) in faint shades of GitHub's own page background.
+# Three cubes of the field are lit in the real palette, in the app icon's arrangement (two over one), with the app's
+# glazed wordmark beside them. One file per GitHub theme; the README swaps them with <picture>.
+# Page colours are Primer's bgColor-default / bgColor-muted (@primer/primitives 11.10.1); the third shade is ours.
+THEMES = {   # (shaded face = page, top face, left face), wordmark ink
+    'dark': (('#0D1117', '#1A212B', '#151B23'), TEXT),
+    'light': (('#E9EDF1', '#FFFFFF', '#F6F8FA'), GROUND),   # the wordmark's light ink inverted
 }
 W, H, s = 1280, 320, 36
 hw = s * math.sqrt(3) / 2
-# The app's wordmark outlines (Modulotile Solid), lifted from src/ui/wordmark.ts, all in teal here.
+# The app's wordmark outlines (Modulotile Solid), lifted from src/ui/wordmark.ts: ink, then the teal glaze.
 wm = (repo / 'src/ui/wordmark.ts').read_text().split('const CUBE')[0]
 paths = re.findall(r' d="([^"]+)"', wm)
 assert len(paths) == 2, len(paths)
-wm_h = 96
+wm_h, gap = 84, 44
 k = wm_h / 822
 wm_w = 4907 * k
-wx, wy = (W - wm_w) / 2, (H - wm_h) / 2
+x_left = (W - (4 * hw + gap + wm_w)) / 2
+X, Y = x_left + hw, H / 2 - 0.75 * s            # the top-left lit cube; the lattice is pinned to it
+lit = {(0, 0), (1, 0), (0, 1)}                   # (column, row): two cubes on row 0, one centred under them
+wx, wy = x_left + 4 * hw + gap, (H - wm_h) / 2
 
-def banner(faces):
-    tiles = []
-    for r in range(-4, 5):   # the lattice is centred on the banner
-        y = H / 2 + r * 1.5 * s
-        for c in range(-12, 13):
-            tiles.append(cube(W / 2 + c * 2 * hw + (hw if r % 2 else 0), y, s, seam=0.8, faces=faces))
+def banner(faces, ink):
+    field, glow = [], []
+    for r in range(-4, 5):
+        for c in range(-int(X / (2 * hw)) - 2, int((W - X) / (2 * hw)) + 2):
+            x, y = X + c * 2 * hw + (hw if r % 2 else 0), Y + r * 1.5 * s
+            if -2 * hw < x < W + 2 * hw and -2 * s < y < H + 2 * s:
+                if (c, r) in lit:
+                    glow.append(cube(x, y, s, seam=0.8))
+                else:
+                    field.append(cube(x, y, s, seam=0.8, faces=faces))
     return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" width="%d" height="%d" role="img" aria-label="technetile">' % (W, H, W, H)
-            + f'<rect width="{W}" height="{H}" fill="{faces[0]}"/>' + ''.join(tiles)
-            + f'<g fill="{TEAL}" transform="translate({wx:.2f} {wy:.2f}) scale({k:.6f}) translate(-71 831)">'
-            + f'<path d="{paths[0]}"/><path d="{paths[1]}"/></g></svg>\n')
+            + f'<rect width="{W}" height="{H}" fill="{faces[0]}"/>' + ''.join(field) + ''.join(glow)
+            + f'<g transform="translate({wx:.2f} {wy:.2f}) scale({k:.6f}) translate(-71 831)">'
+            + f'<path fill="{ink}" d="{paths[0]}"/><path fill="{TEAL}" d="{paths[1]}"/></g></svg>\n')
 
 pub = repo / 'public'; pub.mkdir(exist_ok=True)
 assets = repo / 'assets'; assets.mkdir(exist_ok=True)
 (pub / 'favicon.svg').write_text(fav)
-for name, faces in THEMES.items():
-    (assets / f'banner-{name}.svg').write_text(banner(faces))
-    cairosvg.svg2png(bytestring=banner(faces).encode(), write_to=str(Path(tempfile.gettempdir()) / f'banner-{name}.png'))
+for name, (faces, ink) in THEMES.items():
+    (assets / f'banner-{name}.svg').write_text(banner(faces, ink))
+    cairosvg.svg2png(bytestring=banner(faces, ink).encode(), write_to=str(Path(tempfile.gettempdir()) / f'banner-{name}.png'))
 
 def png(svg, size):
     return Image.open(io.BytesIO(cairosvg.svg2png(bytestring=svg.encode(), output_width=size, output_height=size))).convert('RGBA')
