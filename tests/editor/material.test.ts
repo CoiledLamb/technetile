@@ -1,0 +1,67 @@
+import { describe, expect, test } from 'vitest';
+import { linearColour, MARBLE_DEFAULT, parseMaterial, sameMaterial, veinParams, type Marble } from '../../src/editor/material';
+import { srgbToLinear } from '../../src/editor/srgb';
+
+const ok = (m: unknown): Marble => {
+  const r = parseMaterial(m);
+  if ('error' in r || r.material === null) throw new Error('refused');
+  return r.material;
+};
+const refused = (m: unknown): boolean => 'error' in parseMaterial(m);
+const withField = (k: string, v: unknown): unknown => ({ ...MARBLE_DEFAULT, [k]: v });
+
+describe('parseMaterial', () => {
+  test('undefined is no material', () => expect(parseMaterial(undefined)).toEqual({ material: null }));
+  test('the default parses to itself', () => expect(ok(MARBLE_DEFAULT)).toEqual(MARBLE_DEFAULT));
+  test('default values are exact', () => {
+    expect(MARBLE_DEFAULT).toEqual({
+      type: 'marble', seed: 1, veins: 0.35, widthMm: 4, branching: 0.4, flowDeg: 30, alignment: 0.5, cloud: 0.4,
+      finish: 'polished', colours: { base: '#ece8e1', vein: '#8e9196', fine: '#b4b6b9' },
+    });
+  });
+  test.each([
+    ['seed', [0, 2 ** 32 - 1], [-1, 2 ** 32, 1.5]],
+    ['veins', [0, 1], [-0.01, 1.01]],
+    ['branching', [0, 1], [-0.01, 1.01]],
+    ['alignment', [0, 1], [-0.01, 1.01]],
+    ['cloud', [0, 1], [-0.01, 1.01]],
+    ['widthMm', [0.2, 40], [0.19, 40.1]],
+    ['flowDeg', [0, 179.99], [-0.01, 180]],
+  ] as const)('%s: ends accepted, just outside refused', (k, good, bad) => {
+    for (const v of good) expect(refused(withField(k, v))).toBe(false);
+    for (const v of bad) expect(refused(withField(k, v))).toBe(true);
+    expect(refused(withField(k, NaN))).toBe(true);
+    expect(refused(withField(k, '1'))).toBe(true);
+  });
+  test('colours must be # plus six hex digits; upper case is lowered', () => {
+    for (const c of ['#abc', 'abcdef', '#abcdeg', '#abcdef0', 7]) {
+      expect(refused({ ...MARBLE_DEFAULT, colours: { ...MARBLE_DEFAULT.colours, vein: c } })).toBe(true);
+    }
+    expect(ok({ ...MARBLE_DEFAULT, colours: { ...MARBLE_DEFAULT.colours, base: '#ABCDEF' } }).colours.base).toBe('#abcdef');
+  });
+  test('unknown type, bad finish, null, missing colours are refused', () => {
+    expect(refused({ ...MARBLE_DEFAULT, type: 'wood' })).toBe(true);
+    expect(refused({ ...MARBLE_DEFAULT, finish: 'matte' })).toBe(true);
+    expect(refused(null)).toBe(true);
+    const { colours: _c, ...rest } = MARBLE_DEFAULT;
+    expect(refused(rest)).toBe(true);
+  });
+});
+
+describe('helpers', () => {
+  test('linearColour clamps to 30–240 before linearising', () => {
+    const lo = srgbToLinear(30 / 255), hi = srgbToLinear(240 / 255);
+    expect(linearColour('#000000')).toEqual([lo, lo, lo]);
+    expect(linearColour('#ffffff')).toEqual([hi, hi, hi]);
+    expect(linearColour('#808080')[0]).toBeCloseTo(srgbToLinear(128 / 255), 12);
+  });
+  test('sameMaterial compares by value', () => {
+    expect(sameMaterial(null, null)).toBe(true);
+    expect(sameMaterial(MARBLE_DEFAULT, null)).toBe(false);
+    expect(sameMaterial(MARBLE_DEFAULT, structuredClone(MARBLE_DEFAULT))).toBe(true);
+    expect(sameMaterial(MARBLE_DEFAULT, { ...MARBLE_DEFAULT, colours: { ...MARBLE_DEFAULT.colours, fine: '#000000' } })).toBe(false);
+  });
+  test('veinParams picks the network fields', () => {
+    expect(veinParams(MARBLE_DEFAULT)).toEqual({ seed: 1, veins: 0.35, widthMm: 4, branching: 0.4 });
+  });
+});
