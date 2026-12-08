@@ -1,0 +1,63 @@
+// Packs a scene's exact edges, and their periodic copies over the texture rectangle, into flat arrays
+// plus a uniform bin grid, so the baker's shader reads only the edges near a texel. Pure ES2022.
+
+import { bbox, translate } from '../kernel/curves';
+import type { Vec2 } from '../kernel/index';
+import { periodCopies, curveOverflow } from './copies';
+import type { Built } from './kernelClient';
+import { sceneOf, type Scene } from './scene';
+
+export interface PackedEdges {
+  rect: { wMm: number; hMm: number };
+  edges: Float32Array;   // 8 floats per edge copy, in mm: seg [0, role, ax, ay, bx, by, 0, 0]; arc [1, role, cx, cy, r, t0, t1, 0]
+  count: number;         // edge copies
+  grid: { nx: number; ny: number; starts: Int32Array; items: Int32Array }; // bin (i,j) lists items[starts[j*nx+i] .. starts[j*nx+i+1])
+}
+
+const ROLE = { joint: 0, inlay: 1, groove: 2 } as const;
+const MAX_BINS = 256;
+
+/** Every edge copy within reachMm of any point of [0, w] × [0, h] is listed in each bin that point falls in. */
+export function packEdges(scene: Scene, period: { A: Vec2; B: Vec2 }, rect: { wMm: number; hMm: number }, reachMm: number): PackedEdges {
+  const { wMm: w, hMm: h } = rect;
+  const p = { A: period.A, B: period.B, O: [0, 0] as Vec2 };
+  const all = scene.edges.flatMap(e => e.curves.map(c => ({ c, role: ROLE[e.role] })));
+  // Curves are not clipped to F: copies whose parallelogram misses the box can still reach into it.
+  const pad = reachMm + curveOverflow(all.map(e => e.c), p);
+  const copies = periodCopies(p, [-pad, -pad], [w + pad, h + pad], Infinity);
+
+  const size = Math.max(reachMm, w / MAX_BINS, h / MAX_BINS, 1e-6);
+  const nx = Math.min(MAX_BINS, Math.max(1, Math.ceil(w / size)));
+  const ny = Math.min(MAX_BINS, Math.max(1, Math.ceil(h / size)));
+  const bw = w / nx, bh = h / ny;
+
+  const flat: number[] = [];
+  const bins: number[][] = Array.from({ length: nx * ny }, () => []);
+  let count = 0;
+  for (const [i, j] of copies) {
+    const v: Vec2 = [i * period.A[0] + j * period.B[0], i * period.A[1] + j * period.B[1]];
+    for (const { c, role } of all) {
+      const t = translate(c, v);
+      const [lo, hi] = bbox(t);
+      const x0 = Math.max(0, Math.floor((lo[0] - reachMm) / bw)), x1 = Math.min(nx - 1, Math.floor((hi[0] + reachMm) / bw));
+      const y0 = Math.max(0, Math.floor((lo[1] - reachMm) / bh)), y1 = Math.min(ny - 1, Math.floor((hi[1] + reachMm) / bh));
+      if (x0 > x1 || y0 > y1) continue;
+      const id = count++;
+      if (t.kind === 'seg') flat.push(0, role, t.a[0], t.a[1], t.b[0], t.b[1], 0, 0);
+      else flat.push(1, role, t.c[0], t.c[1], t.r, t.t0, t.t1, 0);
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) bins[y * nx + x].push(id);
+    }
+  }
+  const starts = new Int32Array(nx * ny + 1);
+  for (let b = 0; b < bins.length; b++) starts[b + 1] = starts[b] + bins[b].length;
+  const items = new Int32Array(starts[bins.length]);
+  for (let b = 0; b < bins.length; b++) items.set(bins[b], starts[b]);
+  return { rect: { wMm: w, hMm: h }, edges: Float32Array.from(flat), count, grid: { nx, ny, starts, items } };
+}
+
+/** The built arrangement's edges packed over its texture period; null when it has none (or a too large one). */
+export function packFor(built: Built, reachMm: number): PackedEdges | null {
+  const arr = built.arrangement;
+  if (arr.rect === null || arr.notices.some(n => /texture period/.test(n))) return null;
+  return packEdges(sceneOf(arr), arr.period, { wMm: arr.rect.wMm, hMm: arr.rect.hMm }, reachMm);
+}
