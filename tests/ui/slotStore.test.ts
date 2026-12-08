@@ -326,6 +326,26 @@ describe('slot store', () => {
     expect(store.index().own).toEqual([{ id, name: null, auto: 'Mine 1', tab: 'hexagon' }]);
   });
 
+  test('a delete in another tab reaches this tab even when the index event comes before the key removal', () => {
+    const s = new FakeStorage();
+    const evA = new FakeEvents(), evB = new FakeEvents();
+    const a = open(s, evA).store, b = open(s, evB).store;
+    const id = a.createOwn(edited(3), 'square', 'Mine 1');
+    evB.fire('technetile.slots');
+    expect(b.index().own.map(o => o.id)).toEqual([id]);
+    const key = `technetile.slot.${id}`;
+    const raw = s.getItem(key)!;
+    a.remove(id);
+    s.setItem(key, raw); // as B sees it: the index write landed, the key removal not yet
+    evB.fire('technetile.slots');
+    expect(b.index().own.map(o => o.id)).toEqual([id]);
+    s.removeItem(key);
+    evB.fire(key);
+    expect(b.index().own).toEqual([]);
+    b.setOpen('plain-hexagon');
+    expect(open(s).store.index().own).toEqual([]);
+  });
+
   test('restore of a broken slot on full storage keeps its raw text', () => {
     const s = new FakeStorage();
     s.setItem('technetile.slots', JSON.stringify({ version: 1, open: 'plain-square', own: [{ id: 'own-1', name: null, auto: 'Mine 1', tab: 'square' }], nextOwn: 2 }));

@@ -212,8 +212,10 @@ export function createSlotStore(
   events?.addEventListener('storage', e => {
     if (e.key === null) cache.clear();
     else if (e.key.startsWith(SLOT_PREFIX)) cache.delete(e.key.slice(SLOT_PREFIX.length));
-    if (e.key === null || e.key === INDEX_KEY) {
+    const ownKey = e.key !== null && /^own-\d+$/.test(e.key.slice(SLOT_PREFIX.length)) && e.key.startsWith(SLOT_PREFIX);
+    if (e.key === null || e.key === INDEX_KEY || ownKey) {
       if (storage) {
+        // an own recipe key's event re-runs this too: a delete elsewhere may have reached us index-first
         const d = readDiskIndex(storage);
         // our own slots the disk index lacks stay while their recipe key exists (their index write failed)
         const onDisk = new Set(d && 'index' in d ? d.index.own.map(o => o.id) : []);
