@@ -378,7 +378,7 @@ float veinNear(float w) { return 1.85 * (w + 0.8) + 0.75 * (0.6 * w + 0.3) + 0.5
 float washR(float w) { return 2.0 * w + 3.0; }
 float segReach(float w, float tier) { return tier > 0.5 ? veinNear(w) : max(veinNear(w), 1.85 * washR(w)); }
 // The strongest main-vein wash the vein loop found at q, read and cleared by finishVeins.
-float gWash = 0.0;
+float gWash = 0.0, gSwell = 0.0;
 
 int vStart(int b, bool w) { return texelFetch(uVIdx, at((w ? uVOff.y : 0) + b, uVIdxW), 0).r; }
 int vItem(int k, bool w) { return texelFetch(uVIdx, at((w ? uVOff.z : uVOff.x) + k, uVIdxW), 0).r; }
@@ -401,8 +401,8 @@ vec3 groundAt(vec2 q, bool w, out vec3 fv) {
   float luma = dot(uBaseCol, vec3(0.2126, 0.7152, 0.0722));
   vec3 col = (uBaseCol + (uBaseCol - luma) * tint * 0.6 * uCloud) * (1.0 + (0.9 * uCloud + 1.1 * uCloud * uCloud * uCloud) * cloud);
   // Dark specks are warmer than light ones: blue moves most, red least.
-  col *= 1.0 + (0.12 * uGrain + 0.35 * uGrain * uGrain * uGrain) * grain * vec3(0.8, 1.0, 1.35);
   col = mix(col, uFineCol, fv.r * mix(0.35, 1.0, uContrast));
+  col *= 1.0 + (0.12 * uGrain + 0.6 * uGrain * uGrain * uGrain) * grain * vec3(0.8, 1.0, 1.35);
   return mix(col, uVeinCol, fv.g * uContrast * 0.85);
 }
 
@@ -424,8 +424,14 @@ void veinSeg(vec2 q, int s, bool w, inout float bold, inout float fine, inout fl
     gWash = max(gWash, it0 * smoothstep(1.0, 10.0, vw) * exp(-(d * d) / (wr * wr)));
   }
   if (d > veinNear(max(s1.x, s1.y))) return;
-  if (disp > 9.0) disp = (pnoise(q, slab, 2.4, uSeed + 4u) - 0.5) + 0.5 * (pnoise(q, slab, 0.9, uSeed + 5u) - 0.5);
-  float it = mix(s1.z - 2.0 * tier, s1.w, t);
+  if (disp > 9.0) {
+    disp = (pnoise(q, slab, 2.4, uSeed + 4u) - 0.5) + 0.5 * (pnoise(q, slab, 0.9, uSeed + 5u) - 0.5);
+    gSwell = 0.6 * pnoise(q, slab, 30.0, uSeed + 8u) + 0.4 * pnoise(q, slab, 11.0, uSeed + 9u);
+  }
+  // Veins pinch along their run and now and then break off, thin ones more often (never wider than vw, so the
+  // reach above still holds).
+  vw *= 0.3 + 0.7 * smoothstep(0.2, 0.65, gSwell);
+  float it = mix(s1.z - 2.0 * tier, s1.w, t) * smoothstep(tier < 0.5 ? 0.1 : 0.2, tier < 0.5 ? 0.2 : 0.32, gSwell);
   float dd = d + disp * (0.6 * vw + 0.3);
   float core = stripBox(dd, min(uFoot, FOOT_CAP), 0.5 * vw);
   float hr = vw + 0.8;
@@ -561,21 +567,49 @@ uniform vec2 uSlab, uFieldN;
 uniform int uWhich;
 uniform float uFracture, uWash, uStreak, uWidthMm, uContrast, uFieldMm;
 
-// Cracks at q, 0–1: lightly warped cell borders, mostly straight runs meeting at angles. Density a runs from
-// a few thin cracks between plates a hand across (a ≈ 0.2) to small clasts in a thick fill (a ≈ 1); some
-// borders are left out, more so at low a, and the strength wanders along each. A finer net of cells a
-// third the size fills in between, fainter.
+// Cracks at q, 0–1: open hairlines that wander, mostly along the flow, and a few short dark gashes. Density
+// a runs from a sparse web (a ≈ 0.2) to a dense one (a ≈ 1). The web is warped cell borders, stretched along
+// the flow and broken into strokes by a gate a third of a cell across, so cells rarely close; its strength
+// wanders along each line. The gashes are thin lenses along the flow, from thresholded stretched noise.
 float crackNet(vec2 q, vec2 slab, float cell, float th, float vis, uint s) {
-  vec2 qw = q + 0.3 * cell * warp(q, slab, vec2(cell), s);
-  float aa = max(0.35, 0.5 * uFieldMm);
-  float line = 1.0 - smoothstep(th - aa, th + aa, cellGap(qw, slab, cell, s + 3u));
-  return line * smoothstep(vis, vis + 0.15, pnoise(qw, slab, 0.8 * cell, s + 5u)) * (0.4 + 0.6 * pnoise(q, slab, 0.25 * cell, s + 7u));
+  vec2 sq = vec2(1.0 + 2.0 * uStreak, 1.0);
+  vec2 qw = q + 0.55 * cell * warp(q, slab, vec2(1.3 * cell), s);
+  float aa = max(0.35, 1.0 * uFieldMm);
+  float line = 1.0 - smoothstep(th - aa, th + aa, cellGap(qw / sq, slab / sq, cell, s + 3u));
+  float gate = smoothstep(vis, vis + 0.1, pnoise(qw, slab, 0.3 * cell, s + 5u)) * smoothstep(vis - 0.3, vis - 0.1, pnoise(q, slab, 1.5 * cell, s + 9u));
+  return line * gate * (0.35 + 0.65 * pnoise(q, slab, 0.2 * cell, s + 7u));
+}
+// Gashes: a few thin dark lenses along the flow, 8–30 mm long and up to ~2 mm thick, one at most per cell of
+// a 70 mm grid, more of the cells holding one as a rises. Each tapers to points at its ends.
+float gashAt(vec2 q, vec2 slab, float a) {
+  float cell = 70.0;
+  vec2 n = max(vec2(1.0), floor(slab / cell + 0.5));
+  vec2 x = q / slab * n, i = floor(x), f = x - i, mm = slab / n;
+  float aa = max(0.35, 1.0 * uFieldMm), best = 0.0;
+  for (int dy = -uOne; dy <= uOne; dy++) for (int dx = -uOne; dx <= uOne; dx++) {
+    vec2 c = mod(i + vec2(dx, dy), n);
+    uint h = hash3(uint(c.x), uint(c.y), uSeed + 46u), h2 = hash3(uint(c.x), uint(c.y), uSeed + 47u);
+    if (float(h >> 24) / 255.0 > min(0.9, 4.8 * a * a)) continue;
+    vec2 jit = vec2(float(h & 0xfffu), float((h >> 12) & 0xfffu)) / 4095.0;
+    float r1 = float(h2 & 0xffu) / 255.0, r2 = float((h2 >> 8) & 0xffu) / 255.0, r3 = float((h2 >> 16) & 0xffu) / 255.0;
+    float L = mix(5.0, 22.0, r1 * r1), T = mix(0.4, 1.6, r2) * (0.5 + 0.5 * r1);
+    float ang = (r3 - 0.5) * mix(1.6, 0.5, uStreak);
+    vec2 d = (vec2(dx, dy) + jit - f) * mm;
+    d += 2.0 * (pnoise(q, slab, 9.0, uSeed + 49u) - 0.5) * vec2(0.0, 1.0);
+    vec2 r = vec2(cos(ang) * d.x + sin(ang) * d.y, -sin(ang) * d.x + cos(ang) * d.y);
+    float u = r.x / L;
+    if (abs(u) > 1.0) continue;
+    float half_ = T * (1.0 - u * u);
+    best = max(best, 1.0 - smoothstep(half_ - aa, half_ + aa, abs(r.y)));
+  }
+  return best;
 }
 float cracksAt(vec2 q, vec2 slab, float a) {
-  float cell = mix(260.0, 18.0, sqrt(a));
-  float big = crackNet(q, slab, cell, 0.2 + 8.0 * a * a * a, 0.62 - 0.7 * a, uSeed + 12u);
-  float small = crackNet(q, slab, 0.35 * cell, 0.15 + 2.0 * a * a, 0.62 - 0.5 * a, uSeed + 40u);
-  return max(big, (0.25 + 0.45 * a) * small);
+  float cell = mix(150.0, 20.0, sqrt(a));
+  float big = crackNet(q, slab, cell, 0.3 + 3.0 * a * a * a, 0.5 - 0.3 * a, uSeed + 12u);
+  float small = crackNet(q, slab, 0.4 * cell, 0.25 + 1.0 * a * a, 0.45 - 0.25 * a, uSeed + 40u);
+  float web = max(0.7 * big, 0.45 * small);
+  return max(web, gashAt(q, slab, a));
 }
 
 
@@ -584,7 +618,7 @@ void main() {
   vec2 slab = uSlab;
   if (uWhich == 0) {
     vec2 st = vec2(1.0 + 2.0 * uStreak, 1.0);
-    float cloud = 0.35 * (pnoise(q, slab, 420.0 * st, uSeed) - 0.5) + 0.3 * (pnoise(q, slab, 160.0 * st, uSeed + 1u) - 0.5) + 0.2 * (pnoise(q, slab, 55.0 * st, uSeed + 2u) - 0.5) + 0.15 * (pnoise(q, slab, 20.0 * st, uSeed + 18u) - 0.5);
+    float cloud = 0.35 * (pnoise(q, slab, 420.0 * st, uSeed) - 0.5) + 0.3 * (pnoise(q, slab, 160.0 * st, uSeed + 1u) - 0.5) + 0.2 * (pnoise(q, slab, 55.0 * st, uSeed + 2u) - 0.5) + 0.15 * (pnoise(q, slab, 20.0 * st, uSeed + 18u) - 0.5) + 0.2 * (pnoise(q, slab, 14.0, uSeed + 19u) - 0.5) + 0.18 * (pnoise(q, slab, 6.0, uSeed + 21u) - 0.5);
     float tint = pnoise(q, slab, 300.0, uSeed + 3u) - 0.5;
     // Grain: speckle about 2 mm across (and a softer 6 mm octave), sharpened so it reads as specks, not haze.
     float g1 = pnoise(q, slab, 2.0, uSeed + 6u) - 0.5;
@@ -594,29 +628,42 @@ void main() {
     return;
   }
   float p = 0.0, seamAll = 0.0, crack = 0.0;
-  // Wash: large warped patches, stretched along the flow, their size following the vein width; soft at low
-  // contrast, crisp at high.
+  // Wash: large warped zones, stretched along the flow, their size following the vein width, with streaky
+  // shading inside. With fracture they break into chunks: pale angular cells in grey bands that widen
+  // into the zones, a dark line along the chunk edges. Without, soft blotches with a seam on part of the edge.
   if (uWash > 0.0) {
     vec2 cp = vec2(1.0 + 5.0 * uStreak, 1.0) * (14.0 + 7.0 * uWidthMm);
     vec2 qw = q + 0.9 * cp.y * warp(q, slab, cp, uSeed + 20u);
     float f = fbm(qw, slab, cp, uSeed + 22u, 5, 0.62);
-    float thr = mix(0.66, 0.4, uWash);
-    float soft = mix(0.12, 0.015, uContrast);
-    p = smoothstep(thr, thr + soft, f);
-    p *= (0.45 + 0.55 * fbm(qw, slab, vec2(0.5, 0.12) * cp, uSeed + 24u, 3, 0.6)) * (0.6 + 0.4 * smoothstep(thr, thr + 0.18, f));
-    // Streak lines inside the patches, along the flow.
-    float sl = fbm(qw, slab, vec2(0.6, 0.08) * cp, uSeed + 32u, 2, 0.5);
-    float streakLine = p * (1.0 - smoothstep(0.006, 0.02, abs(sl - 0.5))) * smoothstep(0.4, 0.7, pnoise(qw, slab, 0.4 * cp, uSeed + 34u));
-    // Clasts: pale islands of every size inside the patches, some outlined.
-    vec2 cc = vec2(1.0 + 1.5 * uStreak, 1.0) * (6.0 + 3.0 * uWidthMm);
-    vec2 qh = qw + 0.6 * cc.y * warp(qw, slab, cc, uSeed + 28u);
-    float h = fbm(qh, slab, cc, uSeed + 30u, 3, 0.55);
-    float rim = p * (1.0 - smoothstep(0.004, 0.012, abs(h - 0.58)));
-    p *= 1.0 - 0.85 * smoothstep(0.56, 0.6, h);
-    // A seam along part of the patch edges.
+    // Zones cluster: the threshold wanders on a scale a few zones across.
+    float thr = mix(0.66, 0.4, uWash) + 0.16 * (pnoise(q, slab, 4.0 * cp, uSeed + 23u) - 0.5);
+    float soft = mix(0.2, 0.05, uContrast);
+    float aa = max(0.3, 0.5 * uFieldMm);
+    float blot = smoothstep(thr - 0.5 * soft, thr + soft, f);
+    float zone = smoothstep(thr - 0.12, thr + 0.08, f);
+    // Shading inside: streaks along the flow over a softer mottle.
+    float shade = 0.6 * fbm(qw, slab, vec2(0.55, mix(0.4, 0.1, uStreak)) * cp, uSeed + 24u, 4, 0.7) + 0.4 * fbm(qw, slab, vec2(0.25) * cp, uSeed + 25u, 3, 0.6);
+    shade = clamp(0.35 + 1.6 * (shade - 0.5) + 0.5, 0.15, 1.0);
+    float k = clamp(2.5 * uFracture, 0.0, 1.0);
+    // Chunks: warped cells about half a zone across, stretched a little along the flow.
+    vec2 sq = vec2(1.0 + 3.0 * uStreak, 1.0);
+    // Two nets, one twice the size of the other, blended region by region so chunk sizes vary.
+    float C = 1.0 * cp.y;
+    vec2 qc = qw + 0.3 * C * warp(qw, slab, vec2(1.5 * C), uSeed + 36u);
+    float m = smoothstep(0.4, 0.6, pnoise(q, slab, 2.5 * C, uSeed + 54u));
+    float vary = 0.3 + 1.4 * pnoise(qc, slab, 1.2 * C, uSeed + 40u);
+    float g1 = cellGap(qc / sq, slab / sq, C, uSeed + 38u), g2 = cellGap(qc / sq, slab / sq, 0.45 * C, uSeed + 39u);
+    float bw1 = C * 0.5 * zone * zone * uWash * vary, bw2 = 0.45 * bw1;
+    float band = mix(1.0 - smoothstep(bw1 - aa, bw1 + aa, g1), 1.0 - smoothstep(bw2 - aa, bw2 + aa, g2), m);
+    float eg = mix(abs(g1 - bw1), abs(g2 - bw2), m);
+    float edge = (1.0 - smoothstep(0.6 * aa, 2.0 * aa + 0.3, eg)) * smoothstep(0.25, 0.4, pnoise(qc, slab, 0.5 * C, uSeed + 42u));
+    // Small chips inside the bands: a finer cell net, pale.
+    float chip = 1.0 - smoothstep(0.08 * C - aa, 0.08 * C + aa, cellGap(qc / sq, slab / sq, 0.25 * C, uSeed + 50u));
+    float pc = band * max(0.0, 1.0 - 0.8 * (1.0 - chip) * zone * smoothstep(0.55, 0.7, pnoise(qc, slab, 0.4 * C, uSeed + 52u)));
+    p = mix(blot, max(pc, 0.6 * blot * zone), k) * shade;
     float e = abs(f - thr) / (0.006 + 0.004 * soft / 0.12);
     float seam = (1.0 - smoothstep(0.6, 1.4, e)) * smoothstep(0.25, 0.55, pnoise(qw, slab, 0.6 * cp, uSeed + 26u));
-    seamAll = max(max(seam, 0.7 * rim), 0.6 * streakLine);
+    seamAll = mix(0.7 * seam, edge * smoothstep(0.05, 0.4, zone), k);
   }
   if (uFracture > 0.0) crack = cracksAt(q, slab, clamp(uFracture * (0.55 + 0.45 * pnoise(q, slab, 400.0, uSeed + 17u)), 0.0, 1.0));
   pc_fragColor = vec4(p, seamAll, crack, 1.0);

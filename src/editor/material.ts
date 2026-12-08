@@ -50,13 +50,13 @@ export const MARBLE_DEFAULT: Marble = {
 export type PresetName = 'crema' | 'thassos' | 'carrara' | 'bianco' | 'calacatta' | 'arabescato' | 'grigio';
 export type MarblePreset = Omit<Marble, 'type' | 'seed' | 'flowDeg'>;
 export const MARBLE_PRESETS: Record<PresetName, MarblePreset> = {
-  crema: { veins: 0.03, widthMm: 2, branching: 0.15, alignment: 0.5, cloud: 0.12, grain: 0.75, contrast: 0.3, fracture: 0, wash: 0, streak: 0, finish: 'honed', colours: { base: '#cec2b2', vein: '#a99a85', fine: '#bdb1a0' } },
+  crema: { veins: 0.03, widthMm: 2, branching: 0.15, alignment: 0.5, cloud: 0.12, grain: 0.6, contrast: 0.3, fracture: 0, wash: 0, streak: 0, finish: 'honed', colours: { base: '#cec2b2', vein: '#a99a85', fine: '#bdb1a0' } },
   thassos: { veins: 0, widthMm: 2, branching: 0, alignment: 0.5, cloud: 0.15, grain: 0.15, contrast: 0.3, fracture: 0, wash: 0, streak: 0.3, finish: 'polished', colours: { base: '#ebeae6', vein: '#b9b9b6', fine: '#d0d0cd' } },
   carrara: { veins: 0.4, widthMm: 2.5, branching: 0.6, alignment: 0.4, cloud: 0.5, grain: 0.3, contrast: 0.5, fracture: 0.15, wash: 0.3, streak: 0.5, finish: 'polished', colours: { base: '#d5d5d3', vein: '#7f8081', fine: '#b3b4b5' } },
   bianco: { veins: 0.1, widthMm: 1.2, branching: 0.7, alignment: 0.4, cloud: 0.1, grain: 0.1, contrast: 0.85, fracture: 0.3, wash: 0, streak: 0.2, finish: 'polished', colours: { base: '#d0d0d1', vein: '#4f5052', fine: '#9a9b9d' } },
-  calacatta: { veins: 0.45, widthMm: 8, branching: 0.4, alignment: 0.6, cloud: 0.3, grain: 0.2, contrast: 0.85, fracture: 0, wash: 0.08, streak: 0.6, finish: 'polished', colours: { base: '#e6e3dc', vein: '#6f6a62', fine: '#b0a796' } },
-  arabescato: { veins: 0.08, widthMm: 8, branching: 0.4, alignment: 0.6, cloud: 0.5, grain: 0.15, contrast: 0.75, fracture: 0.15, wash: 0.62, streak: 0.55, finish: 'polished', colours: { base: '#d6d5d1', vein: '#55544f', fine: '#9d9c98' } },
-  grigio: { veins: 0.15, widthMm: 1, branching: 0.6, alignment: 0.3, cloud: 1, grain: 1, contrast: 0.9, fracture: 0.2, wash: 0.5, streak: 0.1, finish: 'honed', colours: { base: '#6b6862', vein: '#f3f0ea', fine: '#ebe7df' } },
+  calacatta: { veins: 0.45, widthMm: 8, branching: 0.4, alignment: 0.6, cloud: 0.3, grain: 0.2, contrast: 0.85, fracture: 0, wash: 0, streak: 0.6, finish: 'polished', colours: { base: '#e6e3dc', vein: '#6f6a62', fine: '#b0a796' } },
+  arabescato: { veins: 0.14, widthMm: 8, branching: 0.4, alignment: 0.6, cloud: 0.5, grain: 0.15, contrast: 0.75, fracture: 0.4, wash: 0.62, streak: 0.55, finish: 'polished', colours: { base: '#d6d5d1', vein: '#55544f', fine: '#9d9c98' } },
+  grigio: { veins: 0.15, widthMm: 0.6, branching: 0.6, alignment: 0.3, cloud: 1, grain: 1, contrast: 0.55, fracture: 0, wash: 0.4, streak: 0.1, finish: 'honed', colours: { base: '#6b6862', vein: '#f3f0ea', fine: '#ebe7df' } },
 };
 
 /** The preset m matches exactly (seed and flow aside), if any. */
