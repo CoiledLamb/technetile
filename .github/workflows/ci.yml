@@ -58,11 +58,15 @@ jobs:
       - run: npm ci
       - id: pw
         run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      - id: pw-cache
+        uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-shell
       # Headless runs use chromium-headless-shell only; skip the full browser
-      # and ffmpeg. On a cache hit this only installs the apt deps.
-      - run: npx playwright install --with-deps --only-shell chromium
+      # and ffmpeg. No --with-deps: the runner image already has every library
+      # the shell needs, and --with-deps only added fonts and lib upgrades
+      # through apt, which took 11 s to 3.5 min depending on the mirror.
+      - if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --only-shell chromium
       - run: npm run test:gpu -- ${{ matrix.args }}
