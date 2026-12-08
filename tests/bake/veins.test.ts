@@ -59,6 +59,11 @@ describe('growVeins', () => {
     }
     expect(sum / 8).toBeGreaterThanOrEqual(2);
   });
+  test('counts scale with the slab area', () => {
+    const big = growVeins({ ...P, veins: 1, branching: 1 }, [6400, 3200]), small = growVeins({ ...P, veins: 1, branching: 1 }, SLAB);
+    expect(tier(big, 0).length).toBe(4 * tier(small, 0).length);
+    expect(tier(growVeins(P, [800, 800]), 0).length).toBeLessThan(tier(grow(), 0).length);
+  });
   test('slabSize is the smallest whole multiple of the extent ≥ 3200 × 1600', () => {
     expect(slabSize([1500, 1200])).toEqual([4500, 2400]);
     expect(slabSize([3200, 1600])).toEqual([3200, 1600]);

@@ -16,6 +16,8 @@ export interface Vein { tier: 0 | 1 | 2; pts: Float64Array } // 4 per vertex: x,
 export interface VeinNetwork { slabMm: [number, number]; veins: Vein[] }
 
 const SLAB_MM: [number, number] = [3200, 1600];
+/** Vein counts are per real slab's area, so a smaller or larger torus keeps the density. */
+const SLAB_AREA = SLAB_MM[0] * SLAB_MM[1];
 
 /** Per axis, the smallest whole multiple of the texture extent that is at least a real slab's size. */
 export function slabSize(extentMm: [number, number]): [number, number] {
@@ -96,14 +98,15 @@ export function growVeins(p: VeinParams, slabMm: [number, number]): VeinNetwork 
   const mains: Float64Array[] = [];
 
   // Main veins: start points drawn where the slab is busy.
-  const nMain = Math.round(Math.pow(p.veins, 1.15) * MAX_MAIN);
+  const area = (W * H) / SLAB_AREA;
+  const nMain = Math.round(Math.pow(p.veins, 1.15) * MAX_MAIN * area);
   for (let i = 0; i < nMain; i++) {
     const rng = mulberry32(hash32(seed, 0, i));
     let x = rng() * W, y = rng() * H;
     for (let tries = 0; tries < 8 && rng() > 0.15 + 0.85 * busy(x, y); tries++) { x = rng() * W; y = rng() * H; }
     const wn = noise1(hash32(seed, 10, i));
     const pinch = noise1(hash32(seed, 11, i));
-    const lengthMm = W * (0.55 + 0.7 * rng());
+    const lengthMm = Math.min(W, SLAB_MM[0]) * (0.55 + 0.7 * rng());
     const heading = (rng() - 0.5) * 0.5;
     const pts = walk(rng, { x, y, heading, lengthMm, step: STEP_MM, wander: 0.09, turn: 0.06 },
       (s, t) => p.widthMm * (0.45 + 0.9 * wn(s / 260)) * (0.55 + 0.45 * smooth(clamp(pinch(s / 90) * 1.6, 0, 1))) * (0.25 + 0.75 * taper(t, 0.08, 0.08)),
@@ -132,7 +135,7 @@ export function growVeins(p: VeinParams, slabMm: [number, number]): VeinNetwork 
   });
 
   // Hairlines: half beside a main vein and roughly along it, half in busy ground.
-  const nHair = Math.floor(Math.pow(p.branching, 1.3) * MAX_HAIR);
+  const nHair = Math.floor(Math.pow(p.branching, 1.3) * MAX_HAIR * area);
   const hairW = Math.min(0.15 + 0.06 * p.widthMm, 0.6);
   for (let i = 0; i < nHair; i++) {
     const rng = mulberry32(hash32(seed, 2, i));

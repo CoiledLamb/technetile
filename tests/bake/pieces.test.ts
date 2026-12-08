@@ -91,20 +91,20 @@ describe('packPieces', () => {
     const pk = pack(buildArrangement(GREY_CUBE.geometry), [2, 2]);
     expect(pk.instanceCount).toBe(4);
     const offs = new Set<string>();
-    for (let i = 0; i < 4; i++) offs.add(`${pk.instances[4 * i]},${pk.instances[4 * i + 1]}`);
+    for (let i = 0; i < 4; i++) offs.add(`${pk.instances[8 * i]},${pk.instances[8 * i + 1]}`);
     expect(offs.size).toBe(4);
   });
 
   test('alignment 0 keeps every window at flow', () => {
     const arr = buildArrangement(library.find(s => s.name === 'herringbone')!.recipe.geometry);
     const pk = pack(arr, [2, 2], { ...MARBLE_DEFAULT, alignment: 0, flowDeg: 50 });
-    for (let i = 0; i < pk.instanceCount; i++) expect(pk.instances[4 * i + 2]).toBeCloseTo(50 * Math.PI / 180, 6);
+    for (let i = 0; i < pk.instanceCount; i++) expect(pk.instances[8 * i + 2]).toBeCloseTo(50 * Math.PI / 180, 6);
   });
 
   test('alignment 1 spreads windows over 180°', () => {
     const arr = buildArrangement(library.find(s => s.name === 'herringbone')!.recipe.geometry);
     const pk = pack(arr, [2, 2], { ...MARBLE_DEFAULT, alignment: 1, flowDeg: 0 });
-    const rots = Array.from({ length: pk.instanceCount }, (_, i) => pk.instances[4 * i + 2]);
+    const rots = Array.from({ length: pk.instanceCount }, (_, i) => pk.instances[8 * i + 2]);
     expect(Math.max(...rots) - Math.min(...rots)).toBeGreaterThan(2);
     for (const r of rots) expect(Math.abs(r)).toBeLessThanOrEqual(Math.PI / 2 + 1e-6);
   });
@@ -116,8 +116,9 @@ describe('packPieces', () => {
     expect(arr.classified.physicalPieces[0].wraps.length).toBe(1);
     const pk = pack(arr, [2, 2]);
     expect(pk.instanceCount).toBe(2);
-    expect([pk.instances[0], pk.instances[1], pk.instances[2]]).toEqual([pk.instances[4], pk.instances[5], pk.instances[6]]);
-    expect(pk.instances[3]).not.toBe(pk.instances[7]);
+    expect([pk.instances[0], pk.instances[1], pk.instances[2]]).toEqual([pk.instances[8], pk.instances[9], pk.instances[10]]);
+    expect(pk.instances[3]).not.toBe(pk.instances[11]);
+    expect([pk.instances[4], pk.instances[12]]).toEqual([1, 1]);
     const hit = instanceAt(pk, [10, 150]);
     expect(hit?.ref).toEqual([0, 0]);
   });

@@ -11,11 +11,11 @@ export const QUAD_VERT = /* glsl */ `void main() { gl_Position = vec4(position.x
 export const PROFILE = { square: 0, chamfer: 1, round: 2, pillow: 3, cove: 4, ogee: 5, step: 6 } as const;
 
 /**
- * The base pass. Each texel averages uS × uS sub-samples; each sub-sample box-filters every nearby
- * edge's cross-section over its footprint along d, then combines them: the lowest height, the most
- * grout, the most inlay. Out: R mean height (mm), G grout weight, B inlay weight (grout wins).
+ * The base pass's declarations and edge helpers: its uniforms (edge bins over the texture period),
+ * distances to segments and arcs, and the box-filtered cross-sections. The marble pass shares them, so
+ * its grout and inlay weights per sub-sample are the base pass's own.
  */
-export const BASE_FRAG = /* glsl */ `
+const EDGE_LIB = /* glsl */ `
 precision highp float;
 precision highp int;
 precision highp sampler2D;
@@ -138,7 +138,14 @@ float stripBox(float d, float w, float hw) {
   return (sign(a) * min(abs(a), hw) - sign(b) * min(abs(b), hw)) / w;
 }
 
-void main() {
+`;
+
+/**
+ * The base pass. Each texel averages uS × uS sub-samples; each sub-sample box-filters every nearby
+ * edge's cross-section over its footprint along d, then combines them: the lowest height, the most
+ * grout, the most inlay. Out: R mean height (mm), G grout weight, B inlay weight (grout wins).
+ */
+export const BASE_FRAG = `${EDGE_LIB}void main() {
   ivec2 texel = ivec2(gl_FragCoord.xy);
   vec2 binSize = uRect / vec2(uGrid);
   float n = float(uS * uS);
@@ -176,6 +183,235 @@ void main() {
 }
 `;
 
+/**
+ * The marble pass (plan 4a §5.4). Per sub-sample, the base pass's grout and inlay weights give the
+ * piece weight w; the piece instance is found by the nearest-edge rule over the extent (pieces.ts
+ * holds its CPU twin); the point is turned into that instance's window on the slab and shaded there:
+ * a cloudy ground, then veins as a crisp core box-filtered over the sub-sample footprint plus a soft
+ * halo, their distance broken up by fine noise. Out: (Σ w·rgb, Σ w·roughness) / n, linear.
+ * With uDebug, R is the instance index at the texel centre (−1 where it lies in a joint's grout).
+ */
+export const MARBLE_FRAG = `${EDGE_LIB}
+uniform vec2 uExtentMm;
+uniform sampler2D uPEdges, uPSides, uPInst; // uPInst: two texels per instance
+uniform isampler2D uPStarts, uPItems;
+uniform int uPEdgesW, uPSidesW, uPInstW, uPStartsW, uPItemsW, uPCount;
+uniform ivec2 uPGrid;
+uniform float uFallback, uTie;
+
+// Two vein networks: 0 on the slab, 1 periodic on the extent (for pieces that wrap the texture).
+uniform vec2 uSlab, uSlab1;
+uniform sampler2D uVSegs, uVSegs1;
+uniform isampler2D uVStarts, uVItems, uVStarts1, uVItems1;
+uniform int uVSegsW, uVStartsW, uVItemsW, uVSegsW1, uVStartsW1, uVItemsW1;
+uniform ivec2 uVGrid, uVGrid1;
+uniform float uVReach;
+
+uniform vec3 uBaseCol, uVeinCol, uFineCol;
+uniform float uCloud, uRough;
+uniform uint uSeed;
+uniform int uDebug;
+
+// --- Piece instances -------------------------------------------------------------------------
+
+// (distance, side score): + on the left. Arcs are CCW; past an arc's end the side is its tangent's there.
+vec2 edgeDS(int e, vec2 p) {
+  vec4 e0 = texelFetch(uPEdges, at(2 * e, uPEdgesW), 0), e1 = texelFetch(uPEdges, at(2 * e + 1, uPEdgesW), 0);
+  if (e0.x < 0.5) {
+    vec2 a = e0.zw, ab = e1.xy - a;
+    float l2 = dot(ab, ab), l = sqrt(l2);
+    float t = l2 > 0.0 ? clamp(dot(p - a, ab) / l2, 0.0, 1.0) : 0.0;
+    return vec2(length(p - a - t * ab), l > 0.0 ? (ab.x * (p.y - a.y) - ab.y * (p.x - a.x)) / l : 0.0);
+  }
+  vec2 c = e0.zw, q = p - c;
+  float r = e1.x, t0 = e1.y, t1 = e1.z, ql = length(q);
+  float u = mod(atan(q.y, q.x) - t0, 2.0 * PI);
+  if (u <= t1 - t0) return vec2(abs(ql - r), r - ql);
+  vec2 va = c + r * vec2(cos(t0), sin(t0)), vb = c + r * vec2(cos(t1), sin(t1));
+  float da = length(p - va), db = length(p - vb);
+  float t = da <= db ? t0 : t1;
+  vec2 v = da <= db ? va : vb;
+  return vec2(min(da, db), -sin(t) * (p.y - v.y) - cos(t) * (p.x - v.x));
+}
+
+float edgeLen(int e) {
+  vec4 e0 = texelFetch(uPEdges, at(2 * e, uPEdgesW), 0), e1 = texelFetch(uPEdges, at(2 * e + 1, uPEdgesW), 0);
+  return e0.x < 0.5 ? length(e1.xy - e0.zw) : e1.x * (e1.z - e1.y);
+}
+
+// Distance from p to the point an arc length L along the edge from its end nearer p (pieces.ts probeDist).
+float probeDist(int e, vec2 p, float L) {
+  vec4 e0 = texelFetch(uPEdges, at(2 * e, uPEdgesW), 0), e1 = texelFetch(uPEdges, at(2 * e + 1, uPEdgesW), 0);
+  if (e0.x < 0.5) {
+    vec2 a = e0.zw, b = e1.xy;
+    float len = length(b - a), t = len > 0.0 ? min(1.0, L / len) : 0.0;
+    vec2 q = length(p - a) <= length(p - b) ? a + t * (b - a) : b + t * (a - b);
+    return length(p - q);
+  }
+  vec2 c = e0.zw;
+  float r = e1.x, t0 = e1.y, t1 = e1.z;
+  float da = length(p - c - r * vec2(cos(t0), sin(t0))), db = length(p - c - r * vec2(cos(t1), sin(t1)));
+  float dt = min(t1 - t0, L / r);
+  float t = da <= db ? t0 + dt : t1 - dt;
+  return length(p - c - r * vec2(cos(t), sin(t)));
+}
+
+// (instance, ref x, ref y): the piece instance at p (mm in [0, extent)); instance −1 in none.
+vec3 instanceAt(vec2 p) {
+  if (uPCount == 0) return vec3(uFallback, 0.0, 0.0);
+  vec2 binSize = uExtentMm / vec2(uPGrid);
+  ivec2 bin = clamp(ivec2(floor(p / binSize)), ivec2(0), uPGrid - 1);
+  int b = bin.y * uPGrid.x + bin.x;
+  int q0 = texelFetch(uPStarts, at(b, uPStartsW), 0).r, q1 = texelFetch(uPStarts, at(b + 1, uPStartsW), 0).r;
+  float bd = 1e30, sd = 1e30;
+  int be = -1;
+  for (int q = q0; q < q1; q++) {
+    int e = texelFetch(uPItems, at(q, uPItemsW), 0).r;
+    float d = edgeDS(e, p).x;
+    if (d < bd) { sd = bd; bd = d; be = e; } else if (d < sd) sd = d;
+  }
+  if (be < 0) return vec3(-1.0, 0.0, 0.0);
+  if (sd <= bd + uTie) {
+    float L = bd;
+    for (int q = q0; q < q1; q++) {
+      int e = texelFetch(uPItems, at(q, uPItemsW), 0).r;
+      if (edgeDS(e, p).x <= bd + uTie) L = min(L, edgeLen(e));
+    }
+    float bp = 1e30;
+    for (int q = q0; q < q1; q++) {
+      int e = texelFetch(uPItems, at(q, uPItemsW), 0).r;
+      if (edgeDS(e, p).x > bd + uTie) continue;
+      float pd = probeDist(e, p, 0.5 * L);
+      if (pd < bp) { bp = pd; be = e; }
+    }
+  }
+  float s = edgeDS(be, p).y;
+  return texelFetch(uPSides, at(2 * be + (s >= 0.0 ? 0 : 1), uPSidesW), 0).xyz;
+}
+
+// --- Noise, periodic on the slab ----------------------------------------------------------------
+
+uint hash3(uint x, uint y, uint z) {
+  uint h = x * 0x8da6b343u ^ y * 0xd8163841u ^ z * 0xcb1ab31fu;
+  h ^= h >> 16; h *= 0x7feb352du; h ^= h >> 15; h *= 0x846ca68bu; h ^= h >> 16;
+  return h;
+}
+float lattice(vec2 i, uint s) { return float(hash3(uint(i.x), uint(i.y), s) >> 8) / 16777216.0; }
+
+// Value noise in 0–1 with cells of about cellMm, a whole number of them across the slab.
+float pnoise(vec2 q, vec2 slab, float cellMm, uint s) {
+  vec2 n = max(vec2(1.0), floor(slab / cellMm + 0.5));
+  vec2 x = q / slab * n, i = floor(x), f = x - i;
+  f = f * f * (3.0 - 2.0 * f);
+  vec2 a = mod(i, n), b = mod(i + 1.0, n);
+  return mix(mix(lattice(a, s), lattice(vec2(b.x, a.y), s), f.x), mix(lattice(vec2(a.x, b.y), s), lattice(b, s), f.x), f.y);
+}
+
+// --- Shading -------------------------------------------------------------------------------------
+
+int vStart(int b, bool w) { return w ? texelFetch(uVStarts1, at(b, uVStartsW1), 0).r : texelFetch(uVStarts, at(b, uVStartsW), 0).r; }
+int vItem(int k, bool w) { return w ? texelFetch(uVItems1, at(k, uVItemsW1), 0).r : texelFetch(uVItems, at(k, uVItemsW), 0).r; }
+vec4 vSeg(int i, bool w) { return w ? texelFetch(uVSegs1, at(i, uVSegsW1), 0) : texelFetch(uVSegs, at(i, uVSegsW), 0); }
+
+// (linear rgb, roughness) at point q of the slab, or of the extent when w.
+vec4 shade(vec2 q, bool w) {
+  vec2 slab = w ? uSlab1 : uSlab;
+  ivec2 grid = w ? uVGrid1 : uVGrid;
+  // Ground: value mottles at three scales; saturation follows the base's own hue, never the vein's.
+  float cloud = 0.5 * (pnoise(q, slab, 420.0, uSeed) - 0.5) + 0.3 * (pnoise(q, slab, 160.0, uSeed + 1u) - 0.5) + 0.2 * (pnoise(q, slab, 55.0, uSeed + 2u) - 0.5);
+  float tint = pnoise(q, slab, 300.0, uSeed + 3u) - 0.5;
+  float luma = dot(uBaseCol, vec3(0.2126, 0.7152, 0.0722));
+  vec3 ground = (uBaseCol + (uBaseCol - luma) * tint * 0.6 * uCloud) * (1.0 + uCloud * 0.48 * cloud);
+
+  // Veins.
+  float disp = (pnoise(q, slab, 2.4, uSeed + 4u) - 0.5) + 0.5 * (pnoise(q, slab, 0.9, uSeed + 5u) - 0.5);
+  vec2 vbin = slab / vec2(grid);
+  ivec2 bin = clamp(ivec2(floor(q / vbin)), ivec2(0), grid - 1);
+  int b = bin.y * grid.x + bin.x;
+  int q0 = vStart(b, w), q1 = vStart(b + 1, w);
+  float bold = 0.0, fine = 0.0;
+  for (int k = q0; k < q1; k++) {
+    int s = vItem(k, w);
+    vec4 s0 = vSeg(2 * s, w), s1 = vSeg(2 * s + 1, w);
+    vec2 a = s0.xy, ab = s0.zw - a;
+    float l2 = dot(ab, ab);
+    float t = l2 > 0.0 ? clamp(dot(q - a, ab) / l2, 0.0, 1.0) : 0.0;
+    float d = length(q - a - t * ab);
+    if (d > uVReach) continue;
+    float vw = mix(s1.x, s1.y, t);
+    float tier = floor(s1.z * 0.5);
+    float it = mix(s1.z - 2.0 * tier, s1.w, t);
+    float dd = d + disp * (0.6 * vw + 0.3);
+    float core = stripBox(dd, uFoot, 0.5 * vw);
+    float hr = 1.5 * vw + 1.0;
+    float halo = 0.3 * exp(-(dd * dd) / (hr * hr));
+    float v = it * (core + (1.0 - core) * halo);
+    if (tier < 1.5) bold = max(bold, v); else fine = max(fine, v);
+  }
+  vec3 col = mix(ground, uVeinCol, bold);
+  col = mix(col, uFineCol, fine * (1.0 - bold));
+  return vec4(col, uRough + 0.05 * max(bold, fine));
+}
+
+void main() {
+  ivec2 texel = ivec2(gl_FragCoord.xy);
+  vec2 binSize = uRect / vec2(uGrid);
+  float n = float(uS * uS);
+  if (uDebug == 1) {
+    vec2 p = mod((vec2(texel) + 0.5) * uTexel, uExtentMm);
+    vec2 pr = mod(p, uRect);
+    ivec2 bin = clamp(ivec2(floor(pr / binSize)), ivec2(0), uGrid - 1);
+    int b = bin.y * uGrid.x + bin.x;
+    float grout = 0.0;
+    for (int q = texelFetch(uStarts, at(b, uStartsW), 0).r; q < texelFetch(uStarts, at(b + 1, uStartsW), 0).r; q++) {
+      int e = texelFetch(uItems, at(q, uItemsW), 0).r;
+      vec4 e0 = texelFetch(uEdges, at(2 * e, uEdgesW), 0), e1 = texelFetch(uEdges, at(2 * e + 1, uEdgesW), 0);
+      float d = e0.x < 0.5 ? distSeg(pr, e0.zw, e1.xy) : distArc(pr, e0.zw, e1.x, e1.y, e1.z);
+      if (int(e0.y + 0.5) == 0 && d < uGroutHalf) grout = 1.0;
+    }
+    pc_fragColor = vec4(grout > 0.0 ? -1.0 : instanceAt(p).x, 0.0, 0.0, 1.0);
+    return;
+  }
+  vec4 sum = vec4(0.0);
+  for (int sy = 0; sy < uS; sy++) {
+    for (int sx = 0; sx < uS; sx++) {
+      vec2 p = (vec2(texel) + (vec2(sx, sy) + 0.5) / float(uS)) * uTexel;
+      vec2 pr = mod(p, uRect);
+      ivec2 bin = clamp(ivec2(floor(pr / binSize)), ivec2(0), uGrid - 1);
+      int b = bin.y * uGrid.x + bin.x;
+      int q0 = texelFetch(uStarts, at(b, uStartsW), 0).r;
+      int q1 = texelFetch(uStarts, at(b + 1, uStartsW), 0).r;
+      float grout = 0.0, inlay = 0.0;
+      for (int q = q0; q < q1; q++) {
+        int e = texelFetch(uItems, at(q, uItemsW), 0).r;
+        vec4 e0 = texelFetch(uEdges, at(2 * e, uEdgesW), 0);
+        vec4 e1 = texelFetch(uEdges, at(2 * e + 1, uEdgesW), 0);
+        float d = e0.x < 0.5 ? distSeg(pr, e0.zw, e1.xy) : distArc(pr, e0.zw, e1.x, e1.y, e1.z);
+        int role = int(e0.y + 0.5);
+        if (role == 0) grout = max(grout, stripBox(d, uFoot, uGroutHalf));
+        else if (role == 1) inlay = max(inlay, stripBox(d, uFoot, INLAY_HALF));
+      }
+      float w = 1.0 - grout - inlay * (1.0 - grout);
+      if (w <= 0.0) continue;
+      vec2 pe = mod(p, uExtentMm);
+      vec3 ii = instanceAt(pe);
+      if (ii.x < 0.0) continue;
+      int ix = int(ii.x + 0.5);
+      vec4 inst = texelFetch(uPInst, at(2 * ix, uPInstW), 0);
+      bool wraps = texelFetch(uPInst, at(2 * ix + 1, uPInstW), 0).x > 0.5;
+      float c = cos(inst.z), s = sin(inst.z);
+      vec2 d = pe - ii.yz;
+      vec2 q = mod(vec2(c * d.x - s * d.y, s * d.x + c * d.y) + inst.xy, wraps ? uSlab1 : uSlab);
+      vec4 m = shade(q, wraps);
+      m.rgb *= 1.0 + 0.06 * inst.w;
+      m.a = clamp(m.a + 0.03 * inst.w, 0.0, 1.0);
+      sum += w * m;
+    }
+  }
+  pc_fragColor = sum / n;
+}
+`;
+
 const FETCH = /* glsl */ `
 precision highp float;
 precision highp sampler2D;
@@ -189,16 +425,33 @@ void main() { pc_fragColor = vec4(base().r, 0.0, 0.0, 1.0); }`;
 /** Albedo (linear RGB) and surface (G roughness, B metal) from the base pass's material weights. */
 export const ALBEDO_FRAG = `${FETCH}
 uniform vec3 uPiece, uGrout, uInlay;
+#ifdef MARBLE
+uniform sampler2D uMarble;
+uniform int uDebug;
+#endif
 void main() {
   vec4 b = base();
+#ifdef MARBLE
+  vec4 m = texelFetch(uMarble, ivec2(gl_FragCoord.xy), 0);
+  if (uDebug == 1) { pc_fragColor = vec4(m.r, 0.0, 0.0, 1.0); return; }
+  pc_fragColor = vec4(m.rgb + b.g * uGrout + b.b * uInlay, 1.0);
+#else
   pc_fragColor = vec4((1.0 - b.g - b.b) * uPiece + b.g * uGrout + b.b * uInlay, 1.0);
+#endif
 }`;
 
 export const SURFACE_FRAG = `${FETCH}
 uniform vec2 uPiece, uGrout, uInlay; // roughness, metal
+#ifdef MARBLE
+uniform sampler2D uMarble;
+#endif
 void main() {
   vec4 b = base();
+#ifdef MARBLE
+  vec2 rm = vec2(texelFetch(uMarble, ivec2(gl_FragCoord.xy), 0).a, 0.0) + b.g * uGrout + b.b * uInlay; // marble is not metal
+#else
   vec2 rm = (1.0 - b.g - b.b) * uPiece + b.g * uGrout + b.b * uInlay;
+#endif
   pc_fragColor = vec4(0.0, rm, 1.0);
 }`;
 

@@ -29,7 +29,10 @@ export interface PackedPieces {
   /** 8 floats per edge copy: [leftInst, leftRefX, leftRefY, 0, rightInst, rightRefX, rightRefY, 0]; −1 for no instance. */
   sides: Float32Array;
   count: number;
-  /** 4 floats per instance: [slabX, slabY, rotationRad, tone in −1…1]. */
+  /**
+   * 8 floats per instance: [slabX, slabY, rotationRad, tone in −1…1, wraps, 0, 0, 0]. A wrapping
+   * instance (wraps 1) reads the extent-periodic network, at an offset within the extent; others read the slab.
+   */
   instances: Float32Array;
   instanceCount: number;
   /** Each instance's physical piece (classified.physicalPieces index). */
@@ -232,7 +235,7 @@ export function packPieces(arr: Arrangement, extentMm: [number, number], m: Marb
     return [mod(roundTo(x, 0.01), Rx), mod(roundTo(y, 0.01), Ry)];
   };
   const rot0 = m.flowDeg * Math.PI / 180;
-  const verticalOk = Math.abs(slabMm[0] / Ey - Math.round(slabMm[0] / Ey)) < 1e-6;
+  const squareExtent = Math.abs(Ex - Ey) <= 1e-9 * Ex;
   function instanceOf(piece: number, k: IVec): { id: number; ref: Vec2 } {
     const P = pieces[piece];
     const h = lattices[piece];
@@ -242,15 +245,16 @@ export function packPieces(arr: Arrangement, extentMm: [number, number], m: Marb
     const ref: Vec2 = wraps ? [0, 0] : [P.ref[0] + k[0] * A[0] + k[1] * B[0], P.ref[1] + k[0] * A[1] + k[1] * B[1]];
     let id = index.get(name);
     if (id === undefined) {
-      id = inst.length / 4;
+      id = inst.length / 8;
       index.set(name, id);
       let slabX: number, slabY: number, rot: number, tone: number;
       if (wraps) {
-        // One window for the whole piece, so it has no seam; only tone is per copy.
+        // One window for the whole piece, into a network periodic on the extent itself: a slab window
+        // would not repeat with the texture, so the texture's own wrap would show a seam. Only tone is per copy.
         const rng = mulberry32(hash32(m.seed, P.key));
-        slabX = rng() * slabMm[0]; slabY = rng() * slabMm[1];
+        slabX = rng() * Ex; slabY = rng() * Ey;
         const alongY = P.wraps.length === 1 && Math.abs(P.wraps[0][0] * A[0] + P.wraps[0][1] * B[0]) < 1e-6;
-        rot = alongY && verticalOk ? Math.PI / 2 : 0;
+        rot = alongY && squareExtent ? Math.PI / 2 : 0; // a quarter turn repeats with the extent only when it is square
         tone = mulberry32(hash32(m.seed, P.key, kc[0], kc[1], 7))() * 2 - 1;
       } else {
         const [wx, wy] = wrappedRef(P.ref[0] + kc[0] * A[0] + kc[1] * B[0], P.ref[1] + kc[0] * A[1] + kc[1] * B[1]);
@@ -259,7 +263,7 @@ export function packPieces(arr: Arrangement, extentMm: [number, number], m: Marb
         rot = rot0 + m.alignment * (rng() - 0.5) * Math.PI;
         tone = rng() * 2 - 1;
       }
-      inst.push(slabX, slabY, rot, tone);
+      inst.push(slabX, slabY, rot, tone, wraps ? 1 : 0, 0, 0, 0);
       pieceOfInstance.push(piece);
     }
     return { id, ref };
@@ -283,7 +287,7 @@ export function packPieces(arr: Arrangement, extentMm: [number, number], m: Marb
     if (pieces.length > 0) instanceOf(0, [0, 0]);
     return {
       extentMm: [Ex, Ey], edges: new Float32Array(0), sides: new Float32Array(0), count: 0,
-      instances: Float32Array.from(inst), instanceCount: inst.length / 4, pieceOfInstance, fallback: inst.length > 0 ? 0 : -1,
+      instances: Float32Array.from(inst), instanceCount: inst.length / 8, pieceOfInstance, fallback: inst.length > 0 ? 0 : -1,
       grid: { nx: 1, ny: 1, starts: new Int32Array(2), items: new Int32Array(0) },
     };
   }
@@ -382,7 +386,7 @@ export function packPieces(arr: Arrangement, extentMm: [number, number], m: Marb
     if (maxR > pad) continue; // an edge copy beyond the pad could be some bin's candidate
     return {
       extentMm: [Ex, Ey], edges: Float32Array.from(ecopy), sides: Float32Array.from(side), count,
-      instances: Float32Array.from(inst), instanceCount: inst.length / 4, pieceOfInstance, fallback: -1,
+      instances: Float32Array.from(inst), instanceCount: inst.length / 8, pieceOfInstance, fallback: -1,
       grid: { nx, ny, starts, items: Int32Array.from(items) },
     };
   }

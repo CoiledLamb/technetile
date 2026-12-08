@@ -37,10 +37,19 @@ import type { Built } from '../editor/kernelClient';
 import { sceneOf } from '../editor/scene';
 import { srgbToLinear } from '../editor/srgb';
 import { extentOf, PLACEHOLDER, previewSize, reachMm, type Surface } from '../editor/surface';
-import { ALBEDO_FRAG, AO_FRAG, BASE_FRAG, HEIGHT_FRAG, NORMAL_FRAG, PROFILE, QUAD_VERT, READ_FRAG, SURFACE_FRAG } from './shaders';
+import { linearColour, veinParams, type Marble } from '../editor/material';
+import { packPieces, tieMm, type PackedPieces } from './pieces';
+import { ALBEDO_FRAG, AO_FRAG, BASE_FRAG, HEIGHT_FRAG, MARBLE_FRAG, NORMAL_FRAG, PROFILE, QUAD_VERT, READ_FRAG, SURFACE_FRAG } from './shaders';
+import { packVeins, type PackedVeins } from './veinPack';
+import { growVeins, slabSize } from './veins';
 
 export type MapName = 'height' | 'albedo' | 'surface' | 'normal' | 'ao'; // surface: G roughness, B metal (three.js's own channels)
-export interface BakeRequest { built: Built; surface: Surface; sizePx?: [number, number] } // default previewSize
+/**
+ * sizePx defaults to previewSize. material: absent or null bakes the grey placeholder, bit-identical to
+ * the bake before materials existed. debugInstances (tests only): albedo R holds, at each level-0
+ * texel centre, the index of the piece instance there (−1 in a joint's grout).
+ */
+export interface BakeRequest { built: Built; surface: Surface; sizePx?: [number, number]; material?: Marble | null; debugInstances?: true }
 export interface BakedMaps {
   size: [number, number]; levels: number; extentMm: [number, number];
   textures: Record<MapName, Texture>;           // RepeatWrapping, LinearMipmapLinearFilter and max anisotropy (height: nearest), our own levels
@@ -70,6 +79,12 @@ const MAPS: { name: MapName; format: PixelFormat; type: TextureDataType; nearest
   { name: 'normal', format: RGBAFormat, type: HalfFloatType },
   { name: 'ao', format: RedFormat, type: HalfFloatType },
 ];
+
+/** Polished and honed ground roughness; veins add VEIN_ROUGH (plan 4a, Global Constraints). */
+const FINISH_ROUGH = { polished: 0.08, honed: 0.4 } as const;
+
+/** How far a vein reaches: its halo out to 2 × (1.5 w + 1), the edge noise, half a footprint, at w = 2 × widthMm. */
+const veinReach = (widthMm: number, footMm: number): number => { const w = 2 * widthMm; return 3 * w + 2 + 0.75 * (0.6 * w + 0.3) + footMm / 2; };
 
 const levelSize = (size: [number, number], k: number): [number, number] => [Math.max(1, size[0] >> k), Math.max(1, size[1] >> k)];
 
@@ -130,13 +145,87 @@ export function createBaker(renderer: WebGLRenderer): Baker {
   const heightMat = material(HEIGHT_FRAG, { uBase: { value: null } });
   const albedoMat = material(ALBEDO_FRAG, { uBase: { value: null }, uPiece: { value: lin(PLACEHOLDER.piece) }, uGrout: { value: lin(PLACEHOLDER.grout) }, uInlay: { value: lin(PLACEHOLDER.inlay) } });
   const surfaceMat = material(SURFACE_FRAG, { uBase: { value: null }, uPiece: { value: rm(PLACEHOLDER.piece) }, uGrout: { value: rm(PLACEHOLDER.grout) }, uInlay: { value: rm(PLACEHOLDER.inlay) } });
+  // With a material: the marble pass, and albedo and surface compiled with MARBLE (the same uniforms plus uMarble).
+  const marbleMat = material(MARBLE_FRAG, {
+    ...baseMat.uniforms,
+    uExtentMm: { value: new Vector2() },
+    uPEdges: { value: null }, uPSides: { value: null }, uPInst: { value: null }, uPStarts: { value: null }, uPItems: { value: null },
+    uPEdgesW: { value: 1 }, uPSidesW: { value: 1 }, uPInstW: { value: 1 }, uPStartsW: { value: 1 }, uPItemsW: { value: 1 }, uPCount: { value: 0 },
+    uPGrid: { value: new Vector2(1, 1) }, uFallback: { value: -1 }, uTie: { value: 1e-3 },
+    uSlab: { value: new Vector2() }, uVSegs: { value: null }, uVStarts: { value: null }, uVItems: { value: null },
+    uVSegsW: { value: 1 }, uVStartsW: { value: 1 }, uVItemsW: { value: 1 }, uVGrid: { value: new Vector2(1, 1) }, uVReach: { value: 0 },
+    uSlab1: { value: new Vector2() }, uVSegs1: { value: null }, uVStarts1: { value: null }, uVItems1: { value: null },
+    uVSegsW1: { value: 1 }, uVStartsW1: { value: 1 }, uVItemsW1: { value: 1 }, uVGrid1: { value: new Vector2(1, 1) },
+    uBaseCol: { value: new Vector3() }, uVeinCol: { value: new Vector3() }, uFineCol: { value: new Vector3() },
+    uCloud: { value: 0 }, uRough: { value: 0 }, uSeed: { value: 0 }, uDebug: { value: 0 },
+  });
+  const albedoMarbleMat = material(ALBEDO_FRAG, { ...albedoMat.uniforms, uMarble: { value: null }, uDebug: { value: 0 } });
+  albedoMarbleMat.defines = { MARBLE: '' };
+  const surfaceMarbleMat = material(SURFACE_FRAG, { ...surfaceMat.uniforms, uMarble: { value: null } });
+  surfaceMarbleMat.defines = { MARBLE: '' };
   const levelUniforms = (): Record<string, IUniform> => ({
     uHeight: { value: null }, uLevel: { value: 0 }, uSize: { value: new Vector2() }, uTexel: { value: new Vector2() },
   });
   const normalMat = material(NORMAL_FRAG, levelUniforms());
   const aoMat = material(AO_FRAG, { ...levelUniforms(), uExtent: { value: new Vector2() } });
   const readMat = material(READ_FRAG, { uMap: { value: null }, uLevel: { value: 0 } });
-  const mats = [baseMat, heightMat, albedoMat, surfaceMat, normalMat, aoMat, readMat];
+  const mats = [baseMat, heightMat, albedoMat, surfaceMat, normalMat, aoMat, readMat, marbleMat, albedoMarbleMat, surfaceMarbleMat];
+
+  // A vein network and its bins depend only on veinParams, the torus they grow on and the reach: the
+  // last two (slab and extent) are kept across bakes.
+  let veinCache: { key: string; pack: PackedVeins }[] = [];
+  function veinsFor(m: Marble, slab: [number, number], reach: number): PackedVeins {
+    const key = JSON.stringify([veinParams(m), slab, reach]);
+    let hit = veinCache.find(c => c.key === key);
+    if (!hit) { hit = { key, pack: packVeins(growVeins(veinParams(m), slab), reach) }; veinCache = [hit, ...veinCache].slice(0, 2); }
+    return hit.pack;
+  }
+
+  /** Uploads the pieces and veins for the marble pass; returns the textures to dispose. */
+  function uploadMarble(m: Marble, pk: PackedPieces, vk: PackedVeins, vk1: PackedVeins, reach: number, debug: boolean): DataTexture[] {
+    const u = marbleMat.uniforms;
+    const pe = dataTexture(pk.edges, Math.max(2, 2 * pk.count), 4);
+    const ps = dataTexture(pk.sides, Math.max(2, 2 * pk.count), 4);
+    const pi = dataTexture(pk.instances, Math.max(2, 2 * pk.instanceCount), 4);
+    const pst = dataTexture(pk.grid.starts, pk.grid.starts.length, 1);
+    const pit = dataTexture(pk.grid.items, Math.max(1, pk.grid.items.length), 1);
+    const vs = dataTexture(vk.segs, Math.max(2, 2 * vk.count), 4);
+    const vst = dataTexture(vk.grid.starts, vk.grid.starts.length, 1);
+    const vit = dataTexture(vk.grid.items, Math.max(1, vk.grid.items.length), 1);
+    const vs1 = dataTexture(vk1.segs, Math.max(2, 2 * vk1.count), 4);
+    const vst1 = dataTexture(vk1.grid.starts, vk1.grid.starts.length, 1);
+    const vit1 = dataTexture(vk1.grid.items, Math.max(1, vk1.grid.items.length), 1);
+    u.uVSegs1.value = vs1.tex; u.uVSegsW1.value = vs1.w;
+    u.uVStarts1.value = vst1.tex; u.uVStartsW1.value = vst1.w;
+    u.uVItems1.value = vit1.tex; u.uVItemsW1.value = vit1.w;
+    (u.uVGrid1.value as Vector2).set(vk1.grid.nx, vk1.grid.ny);
+    (u.uSlab1.value as Vector2).set(vk1.slabMm[0], vk1.slabMm[1]);
+    u.uPEdges.value = pe.tex; u.uPEdgesW.value = pe.w;
+    u.uPSides.value = ps.tex; u.uPSidesW.value = ps.w;
+    u.uPInst.value = pi.tex; u.uPInstW.value = pi.w;
+    u.uPStarts.value = pst.tex; u.uPStartsW.value = pst.w;
+    u.uPItems.value = pit.tex; u.uPItemsW.value = pit.w;
+    u.uPCount.value = pk.count;
+    (u.uPGrid.value as Vector2).set(pk.grid.nx, pk.grid.ny);
+    u.uFallback.value = pk.fallback;
+    u.uTie.value = tieMm(pk.extentMm);
+    (u.uExtentMm.value as Vector2).set(pk.extentMm[0], pk.extentMm[1]);
+    u.uVSegs.value = vs.tex; u.uVSegsW.value = vs.w;
+    u.uVStarts.value = vst.tex; u.uVStartsW.value = vst.w;
+    u.uVItems.value = vit.tex; u.uVItemsW.value = vit.w;
+    (u.uVGrid.value as Vector2).set(vk.grid.nx, vk.grid.ny);
+    (u.uSlab.value as Vector2).set(vk.slabMm[0], vk.slabMm[1]);
+    u.uVReach.value = reach;
+    (u.uBaseCol.value as Vector3).set(...linearColour(m.colours.base));
+    (u.uVeinCol.value as Vector3).set(...linearColour(m.colours.vein));
+    (u.uFineCol.value as Vector3).set(...linearColour(m.colours.fine));
+    u.uCloud.value = m.cloud;
+    u.uRough.value = FINISH_ROUGH[m.finish];
+    u.uSeed.value = m.seed >>> 0;
+    u.uDebug.value = debug ? 1 : 0;
+    albedoMarbleMat.uniforms.uDebug.value = debug ? 1 : 0;
+    return [pe.tex, ps.tex, pi.tex, pst.tex, pit.tex, vs.tex, vst.tex, vit.tex, vs1.tex, vst1.tex, vit1.tex];
+  }
 
   /** Draws `mat` into mip `level` of `rt`, restoring the renderer's own target. */
   function draw(mat: ShaderMaterial, rt: WebGLRenderTarget, level: number): void {
@@ -192,6 +281,34 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     }
     const base = new WebGLRenderTarget(size[0], size[1], { type: FloatType, format: RGBAFormat, depthBuffer: false, generateMipmaps: false, minFilter: NearestFilter, magFilter: NearestFilter });
 
+    // The marble: pieces once per bake, veins cached; the pass draws into its own target per level.
+    const mt = req.material ?? null;
+    let marble: WebGLRenderTarget | null = null;
+    let marbleTex: DataTexture[] = [];
+    const albedoPass = mt ? albedoMarbleMat : albedoMat, surfacePass = mt ? surfaceMarbleMat : surfaceMat;
+    if (mt) {
+      try {
+        const slab = slabSize(extentMm);
+        let maxFoot = 0;
+        for (let k = 0; k < levels; k++) maxFoot = Math.max(maxFoot, footprint(k));
+        const vReach = veinReach(mt.widthMm, maxFoot);
+        const pk = packPieces(arr, extentMm, mt, slab);
+        let wraps = false;
+        for (let i = 0; i < pk.instanceCount; i++) wraps ||= pk.instances[8 * i + 4] > 0.5;
+        // Pieces that wrap the texture read a network periodic on the extent; grown only when there are some.
+        const vk = veinsFor(mt, slab, vReach);
+        const vk1 = wraps ? veinsFor(mt, extentMm, vReach) : vk;
+        marbleTex = uploadMarble(mt, pk, vk, vk1, vReach, req.debugInstances === true);
+        marble = new WebGLRenderTarget(size[0], size[1], { type: HalfFloatType, format: RGBAFormat, depthBuffer: false, generateMipmaps: false, minFilter: NearestFilter, magFilter: NearestFilter });
+        albedoMarbleMat.uniforms.uMarble.value = surfaceMarbleMat.uniforms.uMarble.value = marble.texture;
+      } catch (e) {
+        for (const t of marbleTex) t.dispose();
+        for (const { name } of MAPS) targets[name].dispose();
+        base.dispose();
+        throw e;
+      }
+    }
+
     const cut = profileCut(surface);
     const u = baseMat.uniforms;
     u.uGroutHalf.value = surface.groutMm / 2; u.uDepth.value = surface.groutDepthMm; u.uBevel.value = surface.bevelMm;
@@ -208,11 +325,14 @@ export function createBaker(renderer: WebGLRenderer): Baker {
         u.uFoot.value = footprint(k);
         u.uS.value = subs(k);
         base.viewport.set(0, 0, w, h);
-        try { draw(baseMat, base, 0); } finally { for (const t of data.textures) t.dispose(); }
+        try {
+          draw(baseMat, base, 0);
+          if (marble) { marble.viewport.set(0, 0, w, h); draw(marbleMat, marble, 0); }
+        } finally { for (const t of data.textures) t.dispose(); }
         for (const { name } of MAPS) targets[name].viewport.set(0, 0, w, h);
         draw(heightMat, targets.height, k);
-        draw(albedoMat, targets.albedo, k);
-        draw(surfaceMat, targets.surface, k);
+        draw(albedoPass, targets.albedo, k);
+        draw(surfacePass, targets.surface, k);
         for (const m of [normalMat, aoMat]) {
           m.uniforms.uLevel.value = k;
           (m.uniforms.uSize.value as Vector2).set(w, h);
@@ -230,6 +350,10 @@ export function createBaker(renderer: WebGLRenderer): Baker {
       heightMat.uniforms.uBase.value = albedoMat.uniforms.uBase.value = surfaceMat.uniforms.uBase.value = null;
       normalMat.uniforms.uHeight.value = aoMat.uniforms.uHeight.value = null;
       base.dispose();
+      for (const t of marbleTex) t.dispose();
+      for (const k of ['uPEdges', 'uPSides', 'uPInst', 'uPStarts', 'uPItems', 'uVSegs', 'uVStarts', 'uVItems', 'uVSegs1', 'uVStarts1', 'uVItems1']) marbleMat.uniforms[k].value = null;
+      albedoMarbleMat.uniforms.uMarble.value = surfaceMarbleMat.uniforms.uMarble.value = null;
+      marble?.dispose();
     }
 
     const textures = {} as Record<MapName, Texture>;
