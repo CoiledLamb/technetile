@@ -111,6 +111,24 @@ test('the bevel picker: one glyph per profile, named only in title and aria-labe
   expect(pressed()).toEqual(['cove']);
 });
 
+test('auto toggles: clicked while on, it keeps the auto counts as fixed ones', () => {
+  const { auto, commits } = setup({ wMm: 300, hMm: 150 }); // auto: 5 x 10
+  expect(auto.attrs['aria-pressed']).toBe('true');
+  auto.fire('click');
+  expect(commits.map(r => r.surface.extent)).toEqual([[5, 10]]);
+  expect(auto.attrs['aria-pressed']).toBe('false');
+  auto.fire('click');
+  expect(commits[1].surface.extent).toBeUndefined();
+  expect(auto.attrs['aria-pressed']).toBe('true');
+});
+
+test('auto with no rectangular period has no counts to keep: a click while on changes nothing', () => {
+  const { auto, commits } = setup(null);
+  auto.fire('click');
+  expect(commits).toHaveLength(0);
+  expect(auto.attrs['aria-pressed']).toBe('true');
+});
+
 test('auto sits in a seg, like the other toggles', () => {
   const { auto, host } = setup();
   expect(host.all().find(e => e.children.includes(auto))!.className).toBe('seg');

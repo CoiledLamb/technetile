@@ -171,7 +171,13 @@ export function createSidebar(d: SidebarDeps): Sidebar {
     el.addEventListener('input', () => surfaceEdit(f, false));
     el.addEventListener('change', () => surfaceEdit(f, true));
   }
-  autoBtn.addEventListener('click', () => { apply(setSurface(d.recipe(), { extent: null }), surfErr); d.focusCanvas(); });
+  // A toggle: off keeps the counts auto chose as fixed ones (none to keep without a period).
+  autoBtn.addEventListener('click', () => {
+    const r = d.recipe(), sf = r.surface ?? DEFAULT_SURFACE, rect = d.rect();
+    if (sf.extent) apply(setSurface(r, { extent: null }), surfErr);
+    else if (rect) apply(setSurface(r, { extent: extentOf(sf, rect) }), surfErr);
+    d.focusCanvas();
+  });
 
   const presetsHost = mk('section', 'grp presets');
 
