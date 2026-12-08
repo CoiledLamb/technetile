@@ -589,26 +589,47 @@ float gashAt(vec2 q, vec2 slab, float a) {
   for (int dy = -uOne; dy <= uOne; dy++) for (int dx = -uOne; dx <= uOne; dx++) {
     vec2 c = mod(i + vec2(dx, dy), n);
     uint h = hash3(uint(c.x), uint(c.y), uSeed + 46u), h2 = hash3(uint(c.x), uint(c.y), uSeed + 47u);
-    if (float(h >> 24) / 255.0 > min(0.9, 4.8 * a * a)) continue;
+    if (float(h >> 24) / 255.0 > min(0.9, 8.0 * a * a)) continue;
     vec2 jit = vec2(float(h & 0xfffu), float((h >> 12) & 0xfffu)) / 4095.0;
     float r1 = float(h2 & 0xffu) / 255.0, r2 = float((h2 >> 8) & 0xffu) / 255.0, r3 = float((h2 >> 16) & 0xffu) / 255.0;
-    float L = mix(5.0, 22.0, r1 * r1), T = mix(0.4, 1.6, r2) * (0.5 + 0.5 * r1);
+    float L = mix(2.5, 12.0, r1 * r1 * r1), T = mix(0.4, 1.6, r2) * (0.5 + 0.5 * r1);
     float ang = (r3 - 0.5) * mix(1.6, 0.5, uStreak);
     vec2 d = (vec2(dx, dy) + jit - f) * mm;
     d += 2.0 * (pnoise(q, slab, 9.0, uSeed + 49u) - 0.5) * vec2(0.0, 1.0);
     vec2 r = vec2(cos(ang) * d.x + sin(ang) * d.y, -sin(ang) * d.x + cos(ang) * d.y);
+    // A ragged slot, in a chain of two or three along its axis, trailing a hairline past its ends.
     float u = r.x / L;
-    if (abs(u) > 1.0) continue;
-    float half_ = T * (1.0 - u * u);
-    best = max(best, 1.0 - smoothstep(half_ - aa, half_ + aa, abs(r.y)));
+    if (abs(u) > 3.0) continue;
+    float uc = abs(u) < 1.0 ? u : (r3 > 0.5 && abs(u) > 1.4 && abs(u) < 2.4 ? (abs(u) - 1.9) / 0.5 : 9.0);
+    float rag = 0.55 + 0.9 * pnoise(q, slab, 1.2, uSeed + 45u);
+    float half_ = abs(uc) < 1.0 ? T * (1.0 - uc * uc) * rag * (abs(u) < 1.0 ? 1.0 : 0.6) : 0.0;
+    float slot = 1.0 - smoothstep(half_ - aa, half_ + aa, abs(r.y));
+    float tail = 0.35 * (1.0 - smoothstep(0.1, 0.1 + aa, abs(r.y))) * (1.0 - smoothstep(1.5, 3.0, abs(u)));
+    best = max(best, max(half_ > 0.0 ? slot : 0.0, tail));
   }
   return best;
 }
+// A faint hairline web: contour lines of a warped noise, K of them per unit, drawn at a constant width in
+// mm (the contour distance over the gradient) and box-filtered over aa, gated into short wandering strokes.
+float hairWeb(vec2 q, vec2 slab, float a, vec2 aspect, uint s) {
+  float cell = mix(80.0, 30.0, a);
+  vec2 st = cell * aspect;
+  vec2 qw = q + 0.5 * cell * warp(q, slab, vec2(1.5 * cell), s);
+  float n = fbm(qw, slab, st, s + 2u, 3, 0.55);
+  float hx = fbm(qw + vec2(0.4, 0.0), slab, st, s + 2u, 3, 0.55), hy = fbm(qw + vec2(0.0, 0.4), slab, st, s + 2u, 3, 0.55);
+  float K = 6.0 + 20.0 * a;
+  float g = max(1e-5, K * length(vec2(hx - n, hy - n)) / 0.4);
+  float d = abs(fract(n * K + 0.5) - 0.5) / g;
+  float aa = max(0.35, 1.0 * uFieldMm), hw = 0.18;
+  float cov = max(0.0, min(d + 0.5 * aa, hw) - max(d - 0.5 * aa, -hw)) / aa;
+  float gate = smoothstep(0.3, 0.45, pnoise(qw, slab, 0.15 * cell, s + 5u)) * smoothstep(0.1, 0.35, pnoise(q, slab, 0.7 * cell, s + 6u));
+  return cov * gate * (0.4 + 0.6 * pnoise(q, slab, 0.1 * cell, s + 7u));
+}
 float cracksAt(vec2 q, vec2 slab, float a) {
   float cell = mix(150.0, 20.0, sqrt(a));
-  float big = crackNet(q, slab, cell, 0.3 + 3.0 * a * a * a, 0.5 - 0.3 * a, uSeed + 12u);
-  float small = crackNet(q, slab, 0.4 * cell, 0.25 + 1.0 * a * a, 0.45 - 0.25 * a, uSeed + 40u);
-  float web = max(0.7 * big, 0.45 * small);
+  float big = crackNet(q, slab, cell, 0.3 + 3.0 * a * a * a, 0.7 - 0.3 * a, uSeed + 12u);
+  float hw = max(max(hairWeb(q, slab, a, vec2(2.0 + 1.5 * uStreak, 0.8), uSeed + 60u), hairWeb(q, slab, a, vec2(0.8, 1.8), uSeed + 70u)), 0.7 * hairWeb(q, slab, a, vec2(0.45), uSeed + 80u));
+  float web = max(0.5 * big, 0.26 * hw);
   return max(web, gashAt(q, slab, a));
 }
 

@@ -128,6 +128,22 @@ describe('baker: marble', () => {
     });
   }, T);
 
+  test('wash and fracture mark the stone and stay within its colours', () => {
+    // Guards the field pass: if its program fails to build, the fields read 0 and the stone goes dark.
+    const built = builtOf(GREY_CUBE);
+    const meanOf = (mt: Marble): number => withMaps(baker.bake({ built, surface: surf({ extent: [2, 2] }), sizePx: [128, 128], material: mt }), m => {
+      const l = m.read('albedo', 0);
+      let s = 0;
+      for (let q = 0; q < l.w * l.h; q++) s += l.data[4 * q];
+      return s / (l.w * l.h);
+    });
+    const off = meanOf(plain), on = meanOf({ ...plain, wash: 0.6, fracture: 0.4 });
+    const lum = [plain.colours.base, plain.colours.vein, plain.colours.fine].map(c => linearColour(c)[0]);
+    expect(Math.abs(on - off)).toBeGreaterThan(0.005);
+    expect(on).toBeGreaterThanOrEqual(Math.min(...lum));
+    expect(on).toBeLessThanOrEqual(Math.max(...lum));
+  }, T);
+
   const planks: Geometry = { ...GREY_CUBE.geometry, erasures: [{ stroke: 'sk.v.0.0', near: [0, 0.5] }] };
   const poured: Geometry = { ...planks, erasures: [...planks.erasures, { stroke: 'sk.h.0.0', near: [0.5, 0] }] };
   test.each([['endless planks', planks], ['poured', poured]] as const)('maps wrap without a seam: %s', (_n, g) => {
