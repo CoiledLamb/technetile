@@ -80,29 +80,28 @@ function storedOwnNumbers(storage: Storage): number[] {
   const out: number[] = [];
   try {
     for (let i = 0; i < storage.length; i++) {
-      const m = /^own-(\d+)$/.exec((storage.key(i) ?? '').slice(SLOT_PREFIX.length));
-      if ((storage.key(i) ?? '').startsWith(SLOT_PREFIX) && m) out.push(Number(m[1]));
+      const k = storage.key(i) ?? '';
+      const m = k.startsWith(SLOT_PREFIX) ? /^own-(\d+)$/.exec(k.slice(SLOT_PREFIX.length)) : null;
+      if (m) out.push(Number(m[1]));
     }
   } catch { /* unreadable storage: nothing to scan */ }
   return out.sort((a, b) => a - b);
 }
 
-/** Never hand out an own number whose recipe key exists; with `recover`, list own recipes the index lost
- *  (auto name "Mine k", tab from the recipe's own lattice, "square" when unparseable). */
-function reconcile(storage: Storage, ix: SlotIndex, recover: boolean, deleted: Set<SlotId>): SlotIndex {
+/** Never hand out an own number whose recipe key exists, and adopt every own recipe key the index does not
+ *  list (except this tab's deleted ids): auto name "Mine k" (smallest free k), tab from the recipe's own
+ *  lattice ("square" when unparseable). */
+function reconcile(storage: Storage, ix: SlotIndex, deleted: Set<SlotId>): SlotIndex {
   const nums = storedOwnNumbers(storage);
-  let own = ix.own;
-  if (recover) {
-    own = [...own];
-    for (const n of nums) {
-      const id = `own-${n}`;
-      if (own.some(o => o.id === id) || deleted.has(id)) continue;
-      let raw: string | null = null;
-      try { raw = storage.getItem(SLOT_PREFIX + id); } catch { /* skip */ }
-      if (raw === null) continue;
-      const e = makeEntry(raw);
-      own.push({ id, name: null, auto: autoName('Mine', own.map(o => o.auto), 'migrated'), tab: e.recipe?.geometry.skeleton.lattice ?? 'square' });
-    }
+  const own = [...ix.own];
+  for (const n of nums) {
+    const id = `own-${n}`;
+    if (own.some(o => o.id === id) || deleted.has(id)) continue;
+    let raw: string | null = null;
+    try { raw = storage.getItem(SLOT_PREFIX + id); } catch { /* skip */ }
+    if (raw === null) continue;
+    const e = makeEntry(raw);
+    own.push({ id, name: null, auto: autoName('Mine', own.map(o => o.auto), 'migrated'), tab: e.recipe?.geometry.skeleton.lattice ?? 'square' });
   }
   return { ...ix, own, nextOwn: Math.max(ix.nextOwn, ...nums.map(n => n + 1)) };
 }
@@ -110,9 +109,9 @@ function reconcile(storage: Storage, ix: SlotIndex, recover: boolean, deleted: S
 /** The index on disk (a bad or missing one is rebuilt from the own recipe keys), without writing. */
 function loadIndex(storage: Storage, onNotice: (line: string) => void): SlotIndex {
   const d = readDiskIndex(storage);
-  if (d && 'index' in d) return reconcile(storage, d.index, false, new Set());
+  if (d && 'index' in d) return reconcile(storage, d.index, new Set());
   if (d) onNotice('slots: bad payload');
-  return reconcile(storage, emptyIndex(), true, new Set());
+  return reconcile(storage, emptyIndex(), new Set());
 }
 
 /** Writes the index; a bad one on disk is first copied to a backup key. Throws when storage refuses. */
@@ -205,7 +204,7 @@ export function createSlotStore(
   /** Disk and ours combined; a bad or missing disk index is rebuilt from the own recipe keys. */
   function merged(s: Storage, mine: SlotIndex): SlotIndex {
     const d = readDiskIndex(s);
-    return d && 'index' in d ? reconcile(s, mergeIndex(d.index, mine, deleted), false, deleted) : reconcile(s, mine, true, deleted);
+    return reconcile(s, d && 'index' in d ? mergeIndex(d.index, mine, deleted) : mine, deleted);
   }
   /** The index as it would be if written now, for numbering. */
   function fresh(): SlotIndex { return storage ? merged(storage, idx) : idx; }
@@ -216,9 +215,12 @@ export function createSlotStore(
     if (e.key === null || e.key === INDEX_KEY) {
       if (storage) {
         const d = readDiskIndex(storage);
-        const keep = { ...emptyIndex(), open: idx.open, nextOwn: idx.nextOwn };
+        // our own slots the disk index lacks stay while their recipe key exists (their index write failed)
+        const onDisk = new Set(d && 'index' in d ? d.index.own.map(o => o.id) : []);
+        const live = new Set(storedOwnNumbers(storage).map(n => `own-${n}`));
+        const keep = { ...emptyIndex(), open: idx.open, nextOwn: idx.nextOwn, own: idx.own.filter(o => !onDisk.has(o.id) && live.has(o.id)) };
         deleted = new Set();
-        idx = d && 'index' in d ? reconcile(storage, mergeIndex(d.index, keep, deleted), false, deleted) : reconcile(storage, keep, true, deleted);
+        idx = reconcile(storage, d && 'index' in d ? mergeIndex(d.index, keep, deleted) : keep, deleted);
       }
     } else if (!e.key.startsWith(SLOT_PREFIX)) return;
     for (const cb of listeners) cb();

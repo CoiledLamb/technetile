@@ -278,6 +278,54 @@ describe('slot store', () => {
     expect(store.recipe('own-2')).toEqual(edited(4));
   });
 
+  const validIndex = (own: unknown[] = [], nextOwn = 1) => JSON.stringify({ version: 1, open: 'plain-square', own, nextOwn });
+
+  test('a valid index that misses an own key on disk adopts it', () => {
+    const s = new FakeStorage();
+    s.setItem('technetile.slots', validIndex());
+    s.setItem('technetile.slot.own-3', JSON.stringify(edited(3)));
+    const { store } = open(s);
+    expect(store.index().own.map(o => [o.id, o.auto])).toEqual([['own-3', 'Mine 1']]);
+    expect(store.index().nextOwn).toBe(4);
+    expect(store.yours().has('own-3')).toBe(true);
+  });
+
+  test('migration: index write fails over a valid index - next start adopts own-1 and makes no duplicate', () => {
+    const s = new FakeStorage();
+    s.setItem('technetile.slots', validIndex());
+    s.setItem('technetile.recipe', JSON.stringify(edited(3)));
+    s.failKey = 'technetile.slots';
+    open(s);
+    s.failKey = null;
+    const { store } = open(s);
+    expect(store.index().own.map(o => o.id)).toEqual(['own-1']);
+    expect(s.getItem('technetile.slot.own-2')).toBeNull();
+    expect(s.getItem('technetile.recipe')).toBeNull();
+  });
+
+  test('createOwn whose index write fails survives the next load', () => {
+    const s = new FakeStorage();
+    s.setItem('technetile.slots', validIndex());
+    const { store } = open(s);
+    s.failKey = 'technetile.slots';
+    const id = store.createOwn(edited(3), 'hexagon', 'Mine 1');
+    s.failKey = null;
+    const next = open(s).store;
+    expect(next.index().own).toEqual([{ id, name: null, auto: 'Mine 1', tab: 'square' }]);
+    expect(next.recipe(id)).toEqual(edited(3));
+  });
+
+  test("a storage event keeps this tab's own slot whose index write failed", () => {
+    const s = new FakeStorage();
+    s.setItem('technetile.slots', validIndex());
+    const { store, ev } = open(s);
+    s.failKey = 'technetile.slots';
+    const id = store.createOwn(edited(3), 'hexagon', 'Mine 1');
+    s.failKey = null;
+    ev.fire('technetile.slots');
+    expect(store.index().own).toEqual([{ id, name: null, auto: 'Mine 1', tab: 'hexagon' }]);
+  });
+
   test('restore of a broken slot on full storage keeps its raw text', () => {
     const s = new FakeStorage();
     s.setItem('technetile.slots', JSON.stringify({ version: 1, open: 'plain-square', own: [{ id: 'own-1', name: null, auto: 'Mine 1', tab: 'square' }], nextOwn: 2 }));
