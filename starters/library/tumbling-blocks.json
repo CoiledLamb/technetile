@@ -1,6 +1,5 @@
 {
   "name": "Tumbling blocks",
-  "group": "trihex",
   "recipe": {
     "version": 1,
     "snapDensity": 2,

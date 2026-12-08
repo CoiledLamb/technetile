@@ -2,11 +2,12 @@
 // `{ name, group, recipe }`, and index.json lists the file names in menu order. Adding a starter
 // takes a file and an index line, no code. Pure ES2022: the UI does the file loading.
 
+import type { LatticeType } from '../kernel/index';
 import { parseRecipe, type Recipe } from './recipe';
 
-export const GROUPS = ['square', 'trihex', 'arcs'] as const;
-export type Group = typeof GROUPS[number];
-export interface LibraryEntry { file: string; name: string; group: Group; recipe: Recipe }
+/** The menu's groups in order, each with the glyph the sidebar's lattice control uses. */
+export const LATTICE_GLYPHS: readonly (readonly [LatticeType, string])[] = [['square', '□'], ['triangle', '△'], ['hexagon', '⬡']];
+export interface LibraryEntry { file: string; name: string; lattice: LatticeType; recipe: Recipe }
 
 const isObject = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === 'object' && !Array.isArray(x);
 
@@ -28,14 +29,13 @@ export function validateLibrary(index: unknown, files: Record<string, unknown>):
     if (!Object.prototype.hasOwnProperty.call(files, file)) { errors.push(`${file}: missing`); continue; }
     const raw = files[file];
     if (!isObject(raw)) { errors.push(`${file}: bad shape`); continue; }
-    const { name, group } = raw;
+    const { name } = raw;
     if (typeof name !== 'string' || name.length === 0) { errors.push(`${file}: bad name`); continue; }
-    if (!GROUPS.includes(group as Group)) { errors.push(`${file}: bad group`); continue; }
     if (names.has(name)) { errors.push(`${file}: name ${name} repeated`); continue; }
     const parsed = parseRecipe(raw.recipe);
     if ('error' in parsed) { errors.push(`${file}: ${parsed.error}`); continue; }
     names.add(name);
-    entries.push({ file, name, group: group as Group, recipe: parsed.recipe });
+    entries.push({ file, name, lattice: parsed.recipe.geometry.skeleton.lattice, recipe: parsed.recipe });
   }
   for (const file of Object.keys(files)) if (!listed.has(file)) errors.push(`${file}: not in index`);
   return { entries, errors };

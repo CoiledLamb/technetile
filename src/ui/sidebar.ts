@@ -9,6 +9,7 @@ import {
   failedRepeat, presentRepeat, requestRepeat, retryRepeat, setSkeleton, setSnapDensity, type PendingRepeat,
 } from '../editor/skeletonEdits';
 import type { LatticeType, Rat, Skeleton } from '../kernel/index';
+import { LATTICE_GLYPHS } from '../editor/library';
 import { loadLibrary, menuSections } from './library';
 
 export interface SidebarDeps {
@@ -25,7 +26,7 @@ export interface Sidebar {
   setFailed(f: Failed): void;      // a build failed
 }
 
-const LATTICES: [LatticeType, string][] = [['square', '□'], ['triangle', '△'], ['hexagon', '⬡']];
+const LATTICES = LATTICE_GLYPHS as [LatticeType, string][];
 const DROPS: [Rat, string][] = [[[0, 1], '0'], [[1, 2], '½'], [[1, 3], '⅓']];
 const SNAPS: [2 | 3 | 4, string][] = [[2, '½'], [3, '⅓'], [4, '¼']];
 const SPLITS: [Rat | null, string][] = [[null, '–'], [[1, 4], '¼'], [[1, 3], '⅓'], [[1, 2], '½'], [[2, 3], '⅔'], [[3, 4], '¾']];

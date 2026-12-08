@@ -4,14 +4,14 @@
   "basketweave.json",
   "octagon-dot.json",
   "modular-stone.json",
-  "hexagon.json",
-  "hexagram-stars.json",
   "centre-triangle.json",
-  "tumbling-blocks.json",
-  "trihex.json",
-  "fish-scale.json",
-  "interlaced-circles.json",
   "quatrefoil.json",
   "circles-diagonals.json",
-  "wave-bond.json"
+  "wave-bond.json",
+  "hexagram-stars.json",
+  "trihex.json",
+  "fish-scale.json",
+  "hexagon.json",
+  "tumbling-blocks.json",
+  "interlaced-circles.json"
 ]

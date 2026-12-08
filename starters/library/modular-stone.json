@@ -1,6 +1,5 @@
 {
   "name": "Modular stone",
-  "group": "square",
   "recipe": {
     "version": 1,
     "snapDensity": 3,

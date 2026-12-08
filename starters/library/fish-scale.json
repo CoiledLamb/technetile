@@ -1,6 +1,5 @@
 {
   "name": "Fish scale",
-  "group": "arcs",
   "recipe": {
     "version": 1,
     "snapDensity": 2,

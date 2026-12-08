@@ -1,6 +1,5 @@
 {
   "name": "Octagon and dot",
-  "group": "square",
   "recipe": {
     "version": 1,
     "snapDensity": 2,

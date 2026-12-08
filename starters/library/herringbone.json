@@ -1,6 +1,5 @@
 {
   "name": "Herringbone",
-  "group": "square",
   "recipe": {
     "version": 1,
     "snapDensity": 2,

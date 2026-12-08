@@ -7,10 +7,10 @@ import { describe, expect, test } from 'vitest';
 import { GREY_CUBE } from '../../src/editor/recipe';
 import { validateLibrary } from '../../src/editor/library';
 import { sceneOf } from '../../src/editor/scene';
-import { buildArrangement } from '../../src/kernel/index';
+import { buildArrangement, type LatticeType } from '../../src/kernel/index';
 
 interface Row {
-  group: 'square' | 'trihex' | 'arcs';
+  lattice: LatticeType;
   /** strokes + erasures: the number of edits the construction takes. */
   moves: number;
   rotationOrder: number;
@@ -25,24 +25,24 @@ interface Row {
 
 // One row per file, keyed by file name. The comment is the construction's Day move.
 const contract: Record<string, Row> = {
-  // square / oblong
-  'running-bond.json': { group: 'square', moves: 0, rotationOrder: 2, reflection: 'mirror', classes: 1, faces: 1 }, // drop the oblong lattice by half a cell
-  'herringbone.json': { group: 'square', moves: 8, rotationOrder: 2, reflection: 'glide', classes: 1, faces: 8 }, // intermit a square grid in a stepped diagonal
-  'basketweave.json': { group: 'square', moves: 8, rotationOrder: 4, reflection: 'mirror', classes: 1, faces: 8 }, // intermit a square grid in alternating pairs
-  'octagon-dot.json': { group: 'square', moves: 9, rotationOrder: 4, reflection: 'mirror', classes: 2, faces: 2 }, // guide arc through the centre gives the 45° cut; intermit the corners
-  'modular-stone.json': { group: 'square', moves: 0, rotationOrder: 4, reflection: 'mirror', classes: 3, faces: 4 }, // split every cell at 2/3 both ways (intervals)
-  // triangle / hex
-  'hexagon.json': { group: 'trihex', moves: 0, rotationOrder: 6, reflection: 'mirror', classes: 1, faces: 1 }, // the hexagon lattice as it stands
-  'hexagram-stars.json': { group: 'trihex', moves: 3, rotationOrder: 6, reflection: 'mirror', classes: 3, faces: 10 }, // a second triangle net through the cell centre: stars on a rhombus ground
-  'centre-triangle.json': { group: 'trihex', moves: 2, rotationOrder: 1, reflection: 'mirror', classes: 2, faces: 3 }, // two cuts from the top midpoint leave two acute leftovers
-  'tumbling-blocks.json': { group: 'trihex', moves: 3, rotationOrder: 6, reflection: 'mirror', classes: 1, faces: 3 }, // three spokes to alternate corners: three rhombi per hexagon
-  'trihex.json': { group: 'trihex', moves: 6, rotationOrder: 6, reflection: 'mirror', classes: 2, faces: 3 }, // intermit the six spokes round every other lattice point
-  // arcs / circles
-  'fish-scale.json': { group: 'arcs', moves: 4, rotationOrder: 1, reflection: 'mirror', classes: 1, faces: 1, hash: '182765bf' }, // on the 30° triangle lattice, an arc from one corner through its neighbours, top third kept: scales cross at 60°
-  'interlaced-circles.json': { group: 'arcs', moves: 4, rotationOrder: 6, reflection: 'mirror', classes: 2, faces: 4 }, // each hexagon's circumcircle; neighbours interlace into petals, intermit the hexagon
-  'quatrefoil.json': { group: 'arcs', moves: 12, rotationOrder: 4, reflection: 'mirror', classes: 2, faces: 5, hash: '76ee580d' }, // four guide circles round every other grid crossing; lobe arcs from cusp to cusp; intermit the grid inside
-  'circles-diagonals.json': { group: 'arcs', moves: 3, rotationOrder: 4, reflection: 'mirror', classes: 2, faces: 12 }, // a circle on every crossing, cut by both diagonals
-  'wave-bond.json': { group: 'arcs', moves: 4, rotationOrder: 1, reflection: 'mirror', classes: 1, faces: 1 }, // running bond whose bed joints swing as crest and trough arcs
+  // □ square
+  'running-bond.json': { lattice: 'square', moves: 0, rotationOrder: 2, reflection: 'mirror', classes: 1, faces: 1 }, // drop the oblong lattice by half a cell
+  'herringbone.json': { lattice: 'square', moves: 8, rotationOrder: 2, reflection: 'glide', classes: 1, faces: 8 }, // intermit a square grid in a stepped diagonal
+  'basketweave.json': { lattice: 'square', moves: 8, rotationOrder: 4, reflection: 'mirror', classes: 1, faces: 8 }, // intermit a square grid in alternating pairs
+  'octagon-dot.json': { lattice: 'square', moves: 9, rotationOrder: 4, reflection: 'mirror', classes: 2, faces: 2 }, // guide arc through the centre gives the 45° cut; intermit the corners
+  'modular-stone.json': { lattice: 'square', moves: 0, rotationOrder: 4, reflection: 'mirror', classes: 3, faces: 4 }, // split every cell at 2/3 both ways (intervals)
+  'centre-triangle.json': { lattice: 'square', moves: 2, rotationOrder: 1, reflection: 'mirror', classes: 2, faces: 3 }, // two cuts from the top midpoint leave two acute leftovers
+  'quatrefoil.json': { lattice: 'square', moves: 12, rotationOrder: 4, reflection: 'mirror', classes: 2, faces: 5, hash: '76ee580d' }, // four guide circles round every other grid crossing; lobe arcs from cusp to cusp; intermit the grid inside
+  'circles-diagonals.json': { lattice: 'square', moves: 3, rotationOrder: 4, reflection: 'mirror', classes: 2, faces: 12 }, // a circle on every crossing, cut by both diagonals
+  'wave-bond.json': { lattice: 'square', moves: 4, rotationOrder: 1, reflection: 'mirror', classes: 1, faces: 1 }, // running bond whose bed joints swing as crest and trough arcs
+  // △ triangle
+  'hexagram-stars.json': { lattice: 'triangle', moves: 3, rotationOrder: 6, reflection: 'mirror', classes: 3, faces: 10 }, // a second triangle net through the cell centre: stars on a rhombus ground
+  'trihex.json': { lattice: 'triangle', moves: 6, rotationOrder: 6, reflection: 'mirror', classes: 2, faces: 3 }, // intermit the six spokes round every other lattice point
+  'fish-scale.json': { lattice: 'triangle', moves: 4, rotationOrder: 1, reflection: 'mirror', classes: 1, faces: 1, hash: '182765bf' }, // on the 30° triangle lattice, an arc from one corner through its neighbours, top third kept: scales cross at 60°
+  // ⬡ hexagon
+  'hexagon.json': { lattice: 'hexagon', moves: 0, rotationOrder: 6, reflection: 'mirror', classes: 1, faces: 1 }, // the hexagon lattice as it stands
+  'tumbling-blocks.json': { lattice: 'hexagon', moves: 3, rotationOrder: 6, reflection: 'mirror', classes: 1, faces: 3 }, // three spokes to alternate corners: three rhombi per hexagon
+  'interlaced-circles.json': { lattice: 'hexagon', moves: 4, rotationOrder: 6, reflection: 'mirror', classes: 2, faces: 4 }, // each hexagon's circumcircle; neighbours interlace into petals, intermit the hexagon
 };
 
 const DIR = new URL('../../starters/library/', import.meta.url);
@@ -61,9 +61,18 @@ test('the index lists every file once and every file parses as a Recipe', () => 
   expect(entries.map(e => e.file).sort()).toEqual(onDisk);
 });
 
-test('the groups balance 5/5/5', () => {
-  const count = (g: string): number => entries.filter(e => e.group === g).length;
-  expect([count('square'), count('trihex'), count('arcs')]).toEqual([5, 5, 5]);
+test('every lattice has a group of at least 3, and each group has a curved starter (spec §5.8, amended 2026-12-08)', () => {
+  for (const lattice of ['square', 'triangle', 'hexagon'] as const) {
+    const group = entries.filter(e => e.lattice === lattice);
+    expect(group.length, lattice).toBeGreaterThanOrEqual(3);
+    expect(group.some(e => e.recipe.geometry.strokes.some(s => !s.guide && s.kind === 'arc')), lattice).toBe(true);
+  }
+});
+
+test('the index lists the starters grouped by lattice: square, then triangle, then hexagon', () => {
+  const order = ['square', 'triangle', 'hexagon'];
+  const ranks = entries.map(e => order.indexOf(e.lattice));
+  expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
 });
 
 test('every hash is distinct, and none is the grey cube', () => {
@@ -77,7 +86,7 @@ describe.each(entries.map(e => [e.file, e] as const))('starter %s', (file, entry
 
   test('matches its contract row', () => {
     expect(row, `no contract row for ${file}`).toBeDefined();
-    expect(entry.group).toBe(row.group);
+    expect(entry.lattice).toBe(row.lattice);
     const g = entry.recipe.geometry;
     expect(g.strokes.length + g.erasures.length).toBe(row.moves);
     const a = buildArrangement(g);
@@ -97,7 +106,7 @@ describe.each(entries.map(e => [e.file, e] as const))('starter %s', (file, entry
 });
 
 describe('validateLibrary', () => {
-  const ok = { name: 'A', group: 'arcs', recipe: GREY_CUBE };
+  const ok = { name: 'A', recipe: GREY_CUBE };
   test('a valid library loads in index order', () => {
     const r = validateLibrary(['b.json', 'a.json'], { 'a.json': ok, 'b.json': { ...ok, name: 'B' } });
     expect(r.errors).toEqual([]);
@@ -108,7 +117,6 @@ describe('validateLibrary', () => {
     ['listed file missing', ['a.json'], {}, 'a.json: missing'],
     ['file not in index', [], { 'a.json': ok }, 'a.json: not in index'],
     ['listed twice', ['a.json', 'a.json'], { 'a.json': ok }, 'a.json: listed twice'],
-    ['bad group', ['a.json'], { 'a.json': { ...ok, group: 'stars' } }, 'a.json: bad group'],
     ['no name', ['a.json'], { 'a.json': { ...ok, name: '' } }, 'a.json: bad name'],
     ['bad recipe', ['a.json'], { 'a.json': { ...ok, recipe: { version: 1, geometry: {} } } }, 'a.json: bad geometry: recipe-invalid'],
     ['repeated name', ['a.json', 'b.json'], { 'a.json': ok, 'b.json': ok }, 'b.json: name A repeated'],

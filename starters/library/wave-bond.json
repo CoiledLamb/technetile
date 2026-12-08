@@ -1,6 +1,5 @@
 {
   "name": "Wave bond",
-  "group": "arcs",
   "recipe": {
     "version": 1,
     "snapDensity": 4,

@@ -1,6 +1,5 @@
 {
   "name": "Running bond",
-  "group": "square",
   "recipe": {
     "version": 1,
     "snapDensity": 2,

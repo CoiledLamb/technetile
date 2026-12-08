@@ -1,6 +1,5 @@
 {
   "name": "Quatrefoil",
-  "group": "arcs",
   "recipe": {
     "version": 1,
     "snapDensity": 3,
