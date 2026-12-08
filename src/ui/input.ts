@@ -26,6 +26,7 @@ export interface InputDeps {
   stage: HTMLElement;     // positioned parent of the canvas: the popover goes in it
   view3d: HTMLElement;    // the 3D floor's host: the channel keys also work while it has focus
   onChannel(c: Channel): void; // a digit key picked a map
+  onFit3d(): void;        // F while the 3D floor has focus: its camera back to the start view
   recipe(): Recipe;       // the present recipe
   built(): Built | null;  // the latest build: its snaps and tolerance
   commit(r: Recipe): void; // one finished stroke = one commit
@@ -241,9 +242,9 @@ export function createInput(d: InputDeps): Input {
     }
     const cmd = commandOf(e, isMac);
     const in3d = d.view3d.contains(document.activeElement);
-    if (!cmd || (needsFocus(cmd) && !focused && !(cmd.kind === 'channel' && in3d))) return;
+    if (!cmd || (needsFocus(cmd) && !focused && !((cmd.kind === 'channel' || cmd.kind === 'fit') && in3d))) return;
     if (d.view.spaceHeld() && blockedBySpace(cmd)) { if (cmd.kind === 'erase') e.preventDefault(); return; }
-    if (cmd.kind === 'fit') { e.preventDefault(); d.view.fit(); return; } // also view-only
+    if (cmd.kind === 'fit') { e.preventDefault(); if (in3d) d.onFit3d(); else d.view.fit(); return; } // also view-only
     if (cmd.kind === 'channel') { e.preventDefault(); d.onChannel(cmd.ch); return; } // also view-only
     if (isViewOnly()) return;
     switch (cmd.kind) {

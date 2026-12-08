@@ -61,7 +61,7 @@ const statusbar = createStatusbar({
   onSym: () => input?.cycleSym(),
   onUndo: () => input?.undo(),
   onRedo: () => input?.redo(),
-  onFit: () => view2d.fit(),
+  onFit: () => { if (layout.only3d()) floor3d?.floor.resetView(); else view2d.fit(); },
   onChannel: c => setChannel(c),
   onWarning: (w, b) => { // the class selects through Task 10's selection (one mechanism), then the view centres on it
     input?.clearPick();
@@ -74,8 +74,7 @@ const statusbar = createStatusbar({
 
 /** Focus back to the stage that has the keys: the 2D canvas, or the 3D floor while it is the only stage showing. */
 function focusStage(): void {
-  const only3d = layout.stage.getClientRects().length === 0; // the 2D stage is display: none
-  (only3d ? layout.view3d : layout.canvas).focus({ preventScroll: true });
+  (layout.only3d() ? layout.view3d : layout.canvas).focus({ preventScroll: true });
 }
 
 // The 3D floor and its baker: three.js loads after the first 2D draw, and the editor never waits for it.
@@ -337,6 +336,7 @@ async function start(): Promise<void> {
     stage: layout.stage,
     view3d: layout.view3d,
     onChannel: c => setChannel(c),
+    onFit3d: () => floor3d?.floor.resetView(),
     recipe: () => hist().present(),
     built: () => latestBuilt,
     commit,

@@ -30,6 +30,7 @@ export interface Floor {
   setMaps(m: BakedMaps | null, heightRange: [number, number]): void; // null hides the floor; the old maps are disposed
   setChannel(c: Channel): void;
   onRestored(fn: () => void): void;   // the context came back: the caller re-bakes
+  resetView(): void;                  // the camera back to where it starts
   resize(): void; dispose(): void;
   debug: { topDown(centreMm: Vec2, widthMm: number): void; light(azDeg: number, elDeg: number): void; envIntensity(v: number): void; read(): Uint8Array };
 }
@@ -39,6 +40,11 @@ const CLEAR = 0x1e1e1e; // the page ground
 const FOV = 50, NEAR = 0.05, FAR = 200;
 const DEG_PER_PX = 0.5; // shift-drag: light azimuth per px of dx, elevation per px of dy
 const EL_MIN = 2, EL_MAX = 90;
+// The start view, and how far orbiting may take the camera from it: never under the floor, never out
+// of the far plane's reach, the target within 15 m of mm (0, 0).
+const START_POS = [0, 1.7, 6] as const, START_TARGET = [0, 0, -6] as const;
+const DIST_MIN = 0.3, DIST_MAX = 30, TARGET_MAX = 15;
+const POLAR_MAX = Math.PI / 2 - 0.05;
 
 /** What each unlit channel samples, and how its shader reads it. */
 const UNLIT: Record<Exclude<Channel, 'lit'>, { map: MapName; mode: number }> = {
@@ -133,7 +139,7 @@ export function createFloor(host: HTMLElement): Floor | { error: 'no-float' } {
   scene.add(plane);
 
   const camera = new PerspectiveCamera(FOV, 1, NEAR, FAR);
-  camera.position.set(0, 1.7, 6);
+  camera.position.set(...START_POS);
 
   // Registered before OrbitControls' own pointerdown so a shift-drag turns orbiting off first.
   let drag: { id: number; x: number; y: number } | null = null;
@@ -163,7 +169,12 @@ export function createFloor(host: HTMLElement): Floor | { error: 'no-float' } {
   canvas.addEventListener('pointercancel', onUp);
 
   const controls = new OrbitControls(camera, canvas);
-  controls.target.set(0, 0, -6);
+  controls.minDistance = DIST_MIN;
+  controls.maxDistance = DIST_MAX;
+  controls.maxPolarAngle = POLAR_MAX;
+  controls.screenSpacePanning = false; // pans along the floor
+  controls.maxTargetRadius = TARGET_MAX; // around controls.cursor, the origin
+  controls.target.set(...START_TARGET);
   controls.update();
   controls.addEventListener('change', () => request());
 
@@ -222,6 +233,15 @@ export function createFloor(host: HTMLElement): Floor | { error: 'no-float' } {
     request();
   }
 
+  function resetView(): void {
+    camera.near = NEAR;
+    camera.updateProjectionMatrix();
+    camera.position.set(...START_POS);
+    controls.target.set(...START_TARGET);
+    controls.update();
+    request();
+  }
+
   function resize(): void {
     const w = host.clientWidth, h = host.clientHeight;
     if (w === 0 || h === 0) return;
@@ -250,7 +270,7 @@ export function createFloor(host: HTMLElement): Floor | { error: 'no-float' } {
   canvas.addEventListener('webglcontextrestored', onRestore);
 
   return {
-    renderer, canvas, setMaps, resize,
+    renderer, canvas, setMaps, resize, resetView,
     setChannel(c) { channel = c; bind(); request(); },
     onRestored(fn) { restoredFns.push(fn); },
     dispose() {

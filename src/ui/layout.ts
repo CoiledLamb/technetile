@@ -12,6 +12,7 @@ export interface Layout {
   view3d: HTMLElement;  // the 3D floor's host
   tabs: HTMLElement;    // the 2D and 3D buttons, shown below WIDE_QUERY
   showStage(which: '2d' | '3d'): void;
+  only3d(): boolean;    // the 3D stage is the only one showing (the 2D one is hidden)
   setNote3d(text: string | null): void; // a short note in the 3D pane; null hides it
   canvas: HTMLCanvasElement;
   bar: HTMLElement;     // the tool bar and the status readout
@@ -47,11 +48,13 @@ export function buildLayout(host: HTMLElement): Layout {
   pane3d.append(view3d, note);
   const tabs = el('div', 'stage-tabs');
   const tabBtns = new Map<'2d' | '3d', HTMLButtonElement>();
+  const wide = (): boolean => window.matchMedia(WIDE_QUERY).matches;
+  const only3d = (): boolean => !wide() && stages.dataset.show === '3d';
   /** Below WIDE_QUERY the shown stage is the only one, so it takes focus and its keys (channels 1–6) keep working. */
   const showStage = (which: '2d' | '3d'): void => {
     stages.dataset.show = which;
     for (const [w, b] of tabBtns) b.setAttribute('aria-pressed', String(w === which));
-    if (!window.matchMedia(WIDE_QUERY).matches) (which === '3d' ? view3d : canvas).focus({ preventScroll: true });
+    if (!wide()) (only3d() ? view3d : canvas).focus({ preventScroll: true });
   };
   for (const w of ['2d', '3d'] as const) {
     const b = el('button', '');
@@ -66,7 +69,7 @@ export function buildLayout(host: HTMLElement): Layout {
   root.append(side, stages, bar);
   host.replaceChildren(root);
   const setNote3d = (text: string | null): void => { note.textContent = text ?? ''; note.hidden = text === null; };
-  return { root, sidebar, stage, view3d, tabs, showStage, setNote3d, canvas, bar };
+  return { root, sidebar, stage, view3d, tabs, showStage, only3d, setNote3d, canvas, bar };
 }
 
 /** True while the sidebar is hidden and the canvas must not edit. */

@@ -132,6 +132,24 @@ describe('3D floor', () => {
     expect(a.px).toEqual(b.px);
   }, T);
 
+  test('the camera stays near the floor, and resetView brings back the start view', () => {
+    // Pinch zoom is a ctrl-wheel at ten times the step: hundreds of them, out and then in.
+    const floor = make();
+    const clear = clearRgb(floor);
+    floor.setMaps(bake(floor), [-2, 0]);
+    const start = frame(floor);
+    const wheel = (deltaY: number): void => {
+      for (let i = 0; i < 200; i++) floor.canvas.dispatchEvent(new WheelEvent('wheel', { deltaY, ctrlKey: true, cancelable: true }));
+    };
+    wheel(100);
+    expect(leftHalfOff(frame(floor), clear), 'zoomed out').toBeGreaterThan(10);
+    wheel(-100);
+    expect(leftHalfOff(frame(floor), clear), 'zoomed in').toBeGreaterThan(10);
+    floor.debug.topDown([300, 150], 30); // moves the near plane in too
+    floor.resetView();
+    expect(frame(floor).px).toEqual(start.px);
+  }, T);
+
   test('setMaps(null) hides the floor', () => {
     const floor = make();
     const clear = clearRgb(floor);
