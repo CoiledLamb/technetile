@@ -86,9 +86,9 @@ const FINISH_ROUGH = { polished: 0.08, honed: 0.4 } as const;
 /** How far a vein of width w reaches (the shader's veinNear): its halo to 1.85 × (w + 0.8), the edge noise, half a capped footprint. */
 const veinNear = (w: number): number => 1.85 * (w + 0.8) + 0.75 * (0.6 * w + 0.3) + VEIN_FOOT_CAP_MM / 2;
 /** A vein's bin reach: as far as it reaches from any point within VEIN_FAST_MM of a bin, where the shader gathers. */
-/** A main vein's breccia band reaches 1.3 × its half-width plus a seam (the shader's segReach). */
-const veinReach = (w: number, tier: number, breccia: number): number =>
-  veinNear(w) + (tier === 0 && breccia > 0 ? 1.3 * breccia * (10 + 2.5 * w) + 3 : 0) + VEIN_FAST_MM;
+/** A main vein also reaches out with its wash and the zone where it gathers fractures (the shader's segReach). */
+const veinReach = (w: number, tier: number, fracture: number): number =>
+  Math.max(veinNear(w), tier === 0 ? 1.85 * (2 * w + 3) : 0, tier === 0 && fracture > 0 ? fracture * (12 + 3 * w) * 1.3 : 0) + VEIN_FAST_MM;
 /** Vein bins this size (mm): small, since each vein is listed only as far as its own width reaches. */
 const VEIN_BIN_MM = 12;
 
@@ -163,7 +163,7 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     uSlab1: { value: new Vector2() }, uVSegs1: { value: null }, uVStarts1: { value: null }, uVItems1: { value: null },
     uVSegsW1: { value: 1 }, uVStartsW1: { value: 1 }, uVItemsW1: { value: 1 }, uVGrid1: { value: new Vector2(1, 1) },
     uBaseCol: { value: new Vector3() }, uVeinCol: { value: new Vector3() }, uFineCol: { value: new Vector3() },
-    uCloud: { value: 0 }, uGrain: { value: 0 }, uContrast: { value: 0 }, uBreccia: { value: 0 }, uRough: { value: 0 }, uSeed: { value: 0 }, uDebug: { value: 0 },
+    uCloud: { value: 0 }, uGrain: { value: 0 }, uContrast: { value: 0 }, uFracture: { value: 0 }, uWash: { value: 0 }, uStreak: { value: 0 }, uWidthMm: { value: 0 }, uRough: { value: 0 }, uSeed: { value: 0 }, uDebug: { value: 0 },
   });
   const albedoMarbleMat = material(ALBEDO_FRAG, { ...albedoMat.uniforms, uMarble: { value: null }, uDebug: { value: 0 } });
   albedoMarbleMat.defines = { MARBLE: '' };
@@ -181,9 +181,9 @@ export function createBaker(renderer: WebGLRenderer): Baker {
   // (slab and extent) are kept across bakes.
   let veinCache: { key: string; pack: PackedVeins }[] = [];
   function veinsFor(m: Marble, slab: [number, number]): PackedVeins {
-    const key = JSON.stringify([veinParams(m), slab]);
+    const key = JSON.stringify([veinParams(m), m.fracture > 0, m.fracture, slab]);
     let hit = veinCache.find(c => c.key === key);
-    if (!hit) { hit = { key, pack: packVeins(growVeins(veinParams(m), slab), (w, t) => veinReach(w, t, m.breccia), VEIN_BIN_MM) }; veinCache = [hit, ...veinCache].slice(0, 2); }
+    if (!hit) { hit = { key, pack: packVeins(growVeins(veinParams(m), slab), (w, t) => veinReach(w, t, m.fracture), VEIN_BIN_MM) }; veinCache = [hit, ...veinCache].slice(0, 2); }
     return hit.pack;
   }
 
@@ -230,7 +230,10 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     u.uCloud.value = m.cloud;
     u.uGrain.value = m.grain;
     u.uContrast.value = m.contrast;
-    u.uBreccia.value = m.breccia;
+    u.uFracture.value = m.fracture;
+    u.uWash.value = m.wash;
+    u.uStreak.value = m.streak;
+    u.uWidthMm.value = m.widthMm;
     u.uRough.value = FINISH_ROUGH[m.finish];
     u.uSeed.value = m.seed >>> 0;
     u.uDebug.value = debug ? 1 : 0;

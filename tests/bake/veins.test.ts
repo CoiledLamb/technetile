@@ -32,14 +32,6 @@ describe('growVeins', () => {
     expect(r).toBeGreaterThan(1.6);
     expect(r).toBeLessThan(2.4);
   });
-  test('breccia adds sibling veins and hairlines and leaves the rest where it was', () => {
-    const a = grow(), b = grow({ breccia: 1 });
-    expect(tier(b, 0)).toEqual(tier(a, 0));
-    const branchesOf = (n: VeinNetwork): Vein[] => tier(n, 1);
-    expect(branchesOf(b).length).toBeGreaterThan(branchesOf(a).length);
-    for (const v of branchesOf(a)) expect(branchesOf(b)).toContainEqual(v);
-    expect(tier(b, 2).length).toBeGreaterThan(tier(a, 2).length);
-  });
   test('branching 0 gives no branches or hairlines; more branching gives more length', () => {
     const n0 = grow({ branching: 0 });
     expect(tier(n0, 1).length + tier(n0, 2).length).toBe(0);

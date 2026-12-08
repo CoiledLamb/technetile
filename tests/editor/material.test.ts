@@ -16,7 +16,7 @@ describe('parseMaterial', () => {
   test('default values are exact', () => {
     expect(MARBLE_DEFAULT).toEqual({
       type: 'marble', seed: 1, veins: 0.35, widthMm: 4, branching: 0.4, flowDeg: 30, alignment: 0.5, cloud: 0.4,
-      grain: 0.3, contrast: 0.5, breccia: 0, finish: 'polished', colours: { base: '#dcd9d3', vein: '#82807d', fine: '#a9a8a5' },
+      grain: 0.3, contrast: 0.5, fracture: 0, wash: 0, streak: 0.3, finish: 'polished', colours: { base: '#dcd9d3', vein: '#82807d', fine: '#a9a8a5' },
     });
   });
   test.each([
@@ -27,7 +27,9 @@ describe('parseMaterial', () => {
     ['cloud', [0, 1], [-0.01, 1.01]],
     ['grain', [0, 1], [-0.01, 1.01]],
     ['contrast', [0, 1], [-0.01, 1.01]],
-    ['breccia', [0, 1], [-0.01, 1.01]],
+    ['fracture', [0, 1], [-0.01, 1.01]],
+    ['wash', [0, 1], [-0.01, 1.01]],
+    ['streak', [0, 1], [-0.01, 1.01]],
     ['widthMm', [0.2, 40], [0.19, 40.1]],
     ['flowDeg', [0, 179.99], [-0.01, 180]],
   ] as const)('%s: ends accepted, just outside refused', (k, good, bad) => {
@@ -36,8 +38,8 @@ describe('parseMaterial', () => {
     expect(refused(withField(k, NaN))).toBe(true);
     expect(refused(withField(k, '1'))).toBe(true);
   });
-  test('grain, contrast and breccia may be absent, reading as the default', () => {
-    const { grain: _g, contrast: _c, breccia: _b, ...old } = MARBLE_DEFAULT;
+  test('grain, contrast and fracture may be absent, reading as the default', () => {
+    const { grain: _g, contrast: _c, fracture: _b, wash: _w, streak: _s, ...old } = MARBLE_DEFAULT;
     expect(ok({ ...old, grain: undefined })).toEqual(MARBLE_DEFAULT);
     expect(ok(old)).toEqual(MARBLE_DEFAULT);
   });
@@ -70,7 +72,7 @@ describe('helpers', () => {
     expect(sameMaterial(MARBLE_DEFAULT, { ...MARBLE_DEFAULT, colours: { ...MARBLE_DEFAULT.colours, fine: '#000000' } })).toBe(false);
   });
   test('veinParams picks the network fields', () => {
-    expect(veinParams(MARBLE_DEFAULT)).toEqual({ seed: 1, veins: 0.35, widthMm: 4, branching: 0.4, breccia: 0 });
+    expect(veinParams(MARBLE_DEFAULT)).toEqual({ seed: 1, veins: 0.35, widthMm: 4, branching: 0.4 });
   });
 });
 

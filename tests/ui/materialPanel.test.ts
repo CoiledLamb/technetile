@@ -143,7 +143,7 @@ test('a preset sets every look field, keeps seed and flow, and shows until an ed
   type(byLabel('preset'), 'arabescato', 'change');
   expect(commits.at(-1)!.material).toEqual({ ...MARBLE_PRESETS.arabescato, type: 'marble', seed: 7, flowDeg: 100 });
   expect(byLabel('preset').value).toBe('arabescato');
-  type(byLabel('breccia'), '0.5', 'change');
-  expect(commits.at(-1)!.material!.breccia).toBe(0.5);
+  type(byLabel('fracture'), '0.5', 'change');
+  expect(commits.at(-1)!.material!.fracture).toBe(0.5);
   expect(byLabel('preset').value).toBe('');
 });

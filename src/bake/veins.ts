@@ -5,8 +5,6 @@
 // - 0, main veins: a few long meandering curves along +x, width varying slowly along the vein.
 // - 1, branches: fork off main veins at 15–60° and taper out.
 // - 2, hairlines: short, thin, many; half follow a main vein, half lie in busy ground.
-// With breccia, each main vein also gets siblings (tier 1): partial copies running beside it at a
-// wandering offset, so veins come in braided bundles, and the hairlines multiply.
 // A periodic low-frequency density field over the slab places all three, so the slab has calm and
 // busy regions (spec §5.1). Every vein and every candidate branch draws from its own PRNG stream,
 // so raising `veins` or `branching` adds veins and leaves the existing ones where they were.
@@ -136,34 +134,8 @@ export function growVeins(p: VeinParams, slabMm: [number, number]): VeinNetwork 
     }
   });
 
-  // Siblings: up to 2 per main vein with breccia 1, each along 30–80% of it at 10–50 mm to one side.
-  const nSib = p.breccia * 2;
-  mains.forEach((m, i) => {
-    const n = m.length / 4;
-    for (let c = 0; c < Math.ceil(nSib); c++) {
-      const rng = mulberry32(hash32(seed, 3, i, c));
-      if (rng() >= nSib - c) continue;
-      const span = Math.max(3, Math.round(n * (0.3 + 0.5 * rng())));
-      const k0 = Math.floor(rng() * Math.max(1, n - span));
-      const side = rng() < 0.5 ? -1 : 1;
-      const off = noise1(hash32(seed, 12, i, c));
-      const wf = 0.35 + 0.45 * rng();
-      const pts = new Float64Array(4 * span);
-      for (let j = 0; j < span; j++) {
-        const k = Math.min(n - 2, k0 + j);
-        const hx = m[4 * k + 4] - m[4 * k], hy = m[4 * k + 5] - m[4 * k + 1], hl = Math.hypot(hx, hy) || 1;
-        const t = j / (span - 1);
-        const o = side * (10 + 40 * off(j * STEP_MM / 150));
-        pts[4 * j] = m[4 * k] - hy / hl * o; pts[4 * j + 1] = m[4 * k + 1] + hx / hl * o;
-        pts[4 * j + 2] = m[4 * k + 2] * wf * (0.3 + 0.7 * taper(t, 0.15, 0.15));
-        pts[4 * j + 3] = m[4 * k + 3] * 0.85 * taper(t, 0.1, 0.1);
-      }
-      veins.push({ tier: 1, pts });
-    }
-  });
-
   // Hairlines: half beside a main vein and roughly along it, half in busy ground.
-  const nHair = Math.floor(Math.pow(p.branching, 1.3) * (1 + p.breccia) * MAX_HAIR * area);
+  const nHair = Math.floor(Math.pow(p.branching, 1.3) * MAX_HAIR * area);
   const hairW = Math.min(0.15 + 0.06 * p.widthMm, 0.6);
   for (let i = 0; i < nHair; i++) {
     const rng = mulberry32(hash32(seed, 2, i));
