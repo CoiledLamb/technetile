@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "id": "one-ink",
   "name": "one ink",
   "about": "light ground and a single ink: two bands, one hue family",
@@ -12,11 +12,11 @@
     "chroma": {
       "strict": [
         0,
-        0.02
+        0.008
       ],
       "loose": [
         0,
-        0.04
+        0.02
       ]
     }
   },
@@ -67,17 +67,18 @@
     "familyWidth": {
       "strict": 8,
       "loose": 20
-    }
+    },
+    "wells": 0.8
   },
   "chroma": {
     "body": {
       "strict": [
-        0.08,
-        0.14
+        0.1,
+        0.16
       ],
       "loose": [
-        0.04,
-        0.18
+        0.06,
+        0.2
       ]
     }
   },

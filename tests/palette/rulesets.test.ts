@@ -10,7 +10,7 @@ import { FIXTURES, runningBond3, star } from './fixtures';
 const DIR = new URL('../../src/palette/rulesets/', import.meta.url);
 const GOLDEN = new URL('golden.json', import.meta.url);
 /** Frozen 2026-12-08 from the first passing run: measured minimum ÷ 1.25 (see commit message). */
-const RULESET_FLOOR = 0.044; // 0.0550 (ink-and-kin ~ bimodal-mosaic) ÷ 1.25
+const RULESET_FLOOR = 0.053; // 0.0672 (ink-and-kin ~ bimodal-mosaic) ÷ 1.25, after the colour tuning pass
 const pal = (r: PaletteResult): Record<string, OKLCH> => Object.fromEntries(Object.entries(r.colours).map(([k, v]) => [k, v.oklch]));
 
 const vector = (r: RuleSet) => JSON.stringify([r.ground.band, Object.keys(r.bands).sort(), r.mids?.strict, r.hues.families.strict, r.hues.spacing,

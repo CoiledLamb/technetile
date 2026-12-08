@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "id": "bimodal-mosaic",
   "name": "bimodal mosaic",
   "about": "very light ground, dark pieces with no mids, one small loud light accent",
@@ -12,11 +12,11 @@
     "chroma": {
       "strict": [
         0,
-        0.02
+        0.008
       ],
       "loose": [
         0,
-        0.05
+        0.02
       ]
     }
   },
@@ -67,17 +67,18 @@
     "familyWidth": {
       "strict": 12,
       "loose": 30
-    }
+    },
+    "wells": 0.8
   },
   "chroma": {
     "body": {
       "strict": [
-        0.06,
-        0.12
+        0.09,
+        0.15
       ],
       "loose": [
-        0.02,
-        0.18
+        0.04,
+        0.19
       ]
     }
   },
@@ -94,8 +95,8 @@
     },
     "band": "mid-light",
     "chroma": [
-      0.12,
-      0.2
+      0.14,
+      0.22
     ]
   },
   "neighbours": {
@@ -104,5 +105,6 @@
       "loose": 0.12
     }
   },
-  "separator": "ground-like"
+  "separator": "ground-like",
+  "neutralDark": 1
 }

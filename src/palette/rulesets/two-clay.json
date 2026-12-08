@@ -1,8 +1,8 @@
 {
-  "version": 1,
+  "version": 2,
   "id": "two-clay",
   "name": "two clay",
-  "about": "a mid body and one inlay across a single lightness gap, low chroma",
+  "about": "a warm clay body and one paler inlay across a single lightness gap",
   "evidence": [
     "research \u00a71.4"
   ],
@@ -10,12 +10,12 @@
     "band": "mid-dark",
     "chroma": {
       "strict": [
-        0.02,
-        0.06
+        0.06,
+        0.11
       ],
       "loose": [
-        0.01,
-        0.08
+        0.04,
+        0.13
       ]
     }
   },
@@ -62,21 +62,25 @@
         2
       ]
     },
-    "spacing": "opposed",
+    "spacing": "analogous",
     "familyWidth": {
       "strict": 8,
       "loose": 16
-    }
+    },
+    "range": [
+      20,
+      85
+    ]
   },
   "chroma": {
     "body": {
       "strict": [
-        0.02,
-        0.06
+        0.04,
+        0.08
       ],
       "loose": [
-        0.01,
-        0.09
+        0.02,
+        0.11
       ]
     }
   },

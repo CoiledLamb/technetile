@@ -29,21 +29,24 @@ export interface RuleSet {
   bands: Partial<Record<Band, Loosen<Range>>>;
   mids?: Loosen<Range>;
   caps?: Partial<Record<CapKey, number>>;
-  hues: { families: Loosen<Range>; spacing: Spacing; familyWidth: Loosen<number>; range?: Range };
+  hues: { families: Loosen<Range>; spacing: Spacing; familyWidth: Loosen<number>; range?: Range; wells?: number };
   chroma: { body: Loosen<Range> };
   accent?: { count: Loosen<Range>; band: Band; chroma: Range; hueRange?: Range };
   neighbours: { minDL: Loosen<number>; smallPiece?: { belowMm: number; factor: number } };
   minDE?: number;
   separator?: SeparatorMode;
+  /** Up to this many slots in the darkest band become near-black and near-neutral (research §1.3: black pieces). */
+  neutralDark?: number;
 }
 
 export interface Resolved {
   groundBand: Band; groundChroma: Range;
   bands: Partial<Record<Band, Range>>; midsMax: number; caps: Partial<Record<CapKey, number>>;
-  families: Range; familiesLoose: Range; spacing: Spacing; familyWidth: number; hueRange?: Range;
+  families: Range; familiesLoose: Range; spacing: Spacing; familyWidth: number; hueRange?: Range; wells: number;
   body: Range; accentCount: Range; accentBand?: Band; accentChroma: Range; accentHueRange?: Range;
   minDL: number; smallPiece: { belowMm: number; factor: number }; minDE: number;
   separator: SeparatorMode;
+  neutralDark: number;
 }
 
 export type Layer = 'ground' | 'lightness' | 'hue' | 'chroma' | 'contrast';
@@ -56,6 +59,8 @@ export interface GenerateOptions {
   hueFamilies?: number;
   accent: boolean;
   accentLoudness: number;
+  /** Pull hue families toward the historical colourants (research §1.1). Default on; the rule-set sets the strength. */
+  pigmentWells?: boolean;
   locked?: Record<string, OKLCH>;
   avoid?: Record<string, OKLCH>[];
 }

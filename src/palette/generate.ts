@@ -5,8 +5,12 @@ import { enforceMinDE, type SlotLimits } from './distinct';
 import { pickGround } from './ground';
 import { assignHues, circDist, familyCentres, familyCount, mod360 } from './hues';
 import { paletteDistance, rerollFloor } from './distance';
-import { assignLightness, findGaps, nearestBand } from './lightness';
+import { assignLightness, findGaps, listedBands, nearestBand } from './lightness';
+
+/** OKLab L for near-black pieces: just above the 30/255 floor, so they stay neutral, not clamped. */
+const NEAR_BLACK: [number, number] = [0.26, 0.3];
 import { layerRng } from './rng';
+import { pullToWells } from './wells';
 import { resolveRuleSet } from './ruleset';
 import type { GenerateOptions, OKLCH, PaletteResult, PlacementInfo, Range, RuleSet } from './types';
 
@@ -72,7 +76,8 @@ export function generateOnce(rule: RuleSet, p: PlacementInfo, seed: number, opts
     const c = lockedMap[id];
     if (c.C >= 0.03 && existing.every(h => circDist(h, c.h) > r.familyWidth)) existing.push(c.h);
   }
-  const centres = familyCentres(Math.max(k, existing.length), r, o.hueGrowth, existing, hrng);
+  const wells = o.pigmentWells === false ? 0 : r.wells;
+  const centres = pullToWells(familyCentres(Math.max(k, existing.length), r, o.hueGrowth, existing, hrng), existing.length, wells, layerRng(seed, 'wells'));
   const free = p.slots.filter(s => !locked.has(s.id) && s.id !== ground && !isSep(s.id)).sort((a, b) => b.area - a.area).map(s => s.id);
   const hues = assignHues(free, centres, r.familyWidth, hrng);
   const farIdx = (r.spacing === 'opposed' || r.spacing === 'split') && centres.length >= r.families[1] && centres.length >= 2 ? centres.length - 1 : -1;
@@ -84,6 +89,17 @@ export function generateOnce(rule: RuleSet, p: PlacementInfo, seed: number, opts
 
   // chroma
   const chroma = assignChroma(p.slots.map(s => s.id), r, ground, accents, o.accentLoudness, layerRng(seed, 'chroma'));
+
+  // near-black, near-neutral darks: the smallest unlocked non-accent slots in the darkest band
+  if (r.neutralDark > 0) {
+    const darkest = listedBands(r).at(-1)!;
+    const nrng = layerRng(seed, 'neutralDark');
+    const chromatic = p.slots.filter(s => s.id !== ground && !isSep(s.id) && !accents.includes(s.id));
+    // never take the last chromatic slot: a near-black only works beside colour
+    const n = Math.min(r.neutralDark, chromatic.length - 1);
+    const picks = chromatic.filter(s => !locked.has(s.id) && bandL[s.id]?.band === darkest).sort((a, b) => a.area - b.area).slice(0, Math.max(0, n));
+    for (const s of picks) { L[s.id] = NEAR_BLACK[0] + nrng() * (NEAR_BLACK[1] - NEAR_BLACK[0]); chroma[s.id] = Math.min(chroma[s.id], 0.012); }
+  }
 
   // compose, clamp
   const clamped: string[] = [];
