@@ -1,6 +1,6 @@
 // Lightness bands solved against the carve's adjacency (spec §5.2). Pure.
 import { BANDS, MID_BANDS } from './types';
-import type { Band, Gap, OKLCH, PlacementInfo, Resolved, SlotInfo } from './types';
+import type { Band, Gap, OKLCH, PlacementInfo, Range, Resolved, SlotInfo } from './types';
 
 const REPAIR_PASSES = 4;
 
@@ -34,13 +34,14 @@ export function findGaps(p: PlacementInfo, L: Record<string, number>, r: Resolve
 }
 
 /**
- * Band and L per slot (accents skipped; Task 5 places them). Ground takes the rule's ground band.
+ * Band and L per slot. Ground takes the rule's ground band; accents (id → their L interval) are
+ * placed next, at the L in their interval farthest from already-placed neighbours.
  * Others, largest area first, take the allowed band that leaves the least shared-edge length too
  * close to already-placed neighbours; ties → fewest slots in the band → seeded. Then L is uniform in
  * the band, and a repair pass pushes failing pairs apart inside their bands (locked slots never move).
  */
 export function assignLightness(
-  p: PlacementInfo, r: Resolved, ground: string, accents: Set<string>, locked: Record<string, OKLCH>, rng: () => number,
+  p: PlacementInfo, r: Resolved, ground: string, accents: Map<string, Range>, locked: Record<string, OKLCH>, rng: () => number,
 ): Record<string, { band: Band; L: number }> {
   const out: Record<string, { band: Band; L: number }> = {};
   const slot = new Map(p.slots.map(s => [s.id, s]));
@@ -63,7 +64,19 @@ export function assignLightness(
     place(s.id, b, inBand(b));
   }
 
-  const order = p.slots.filter(s => !out[s.id] && !accents.has(s.id)).sort((a, b) => b.area - a.area);
+  const iv = new Map<string, Range>();
+  for (const [id, range] of accents) {
+    if (out[id] || !slot.has(id)) continue;
+    const placed = (nbrs.get(id) ?? []).map(n => out[n.id]?.L).filter((v): v is number => v !== undefined);
+    let L = range[0] + rng() * (range[1] - range[0]), bestD = -1;
+    if (placed.length) for (let i = 0; i <= 16; i++) {
+      const c = range[0] + (range[1] - range[0]) * i / 16, d = Math.min(...placed.map(v => Math.abs(v - c)));
+      if (d > bestD) { bestD = d; L = c; }
+    }
+    out[id] = { band: nearestBand(r, L), L }; iv.set(id, range);
+  }
+
+  const order = p.slots.filter(s => !out[s.id]).sort((a, b) => b.area - a.area);
   const midsUsed = () => MID_BANDS.reduce((n, b) => n + (count.get(b) ?? 0), 0);
   for (const s of order) {
     const allowed = bands.filter(b => {
@@ -101,7 +114,7 @@ export function assignLightness(
       const [up, down] = aUp ? [g.a, g.b] : [g.b, g.a];
       const mu = fixed.has(up) ? 0 : fixed.has(down) ? short : short / 2;
       const md = short - mu;
-      const clampTo = (id: string, L: number) => { const [lo, hi] = r.bands[out[id].band]!; return Math.min(hi, Math.max(lo, L)); };
+      const clampTo = (id: string, L: number) => { const [lo, hi] = iv.get(id) ?? r.bands[out[id].band]!; return Math.min(hi, Math.max(lo, L)); };
       if (!fixed.has(up)) out[up].L = clampTo(up, out[up].L + mu);
       if (!fixed.has(down)) out[down].L = clampTo(down, out[down].L - md);
     }

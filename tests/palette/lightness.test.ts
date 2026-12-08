@@ -9,7 +9,7 @@ import { bare, checker2, chips, clique4, runningBond3, star, testRule } from './
 const Ls = (o: Record<string, { L: number }>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v.L]));
 const run = (p: PlacementInfo, r = resolveRuleSet(testRule(), 0), seed = 1) => {
   const g = pickGround(p, new Set());
-  return { g, out: assignLightness(p, r, g, new Set(), {}, layerRng(seed, 'L')), r };
+  return { g, out: assignLightness(p, r, g, new Map(), {}, layerRng(seed, 'L')), r };
 };
 
 describe('ground', () => {
@@ -87,7 +87,7 @@ describe('lightness', () => {
   });
   test('locked slot keeps its L', () => {
     const r = resolveRuleSet(testRule(), 0);
-    const out = assignLightness(star, r, 'ground', new Set(), { s1: { L: 0.5, C: 0.1, h: 10 } }, layerRng(1, 'L'));
+    const out = assignLightness(star, r, 'ground', new Map(), { s1: { L: 0.5, C: 0.1, h: 10 } }, layerRng(1, 'L'));
     expect(out.s1.L).toBe(0.5);
   });
   test('every L lies inside its band', () => {
