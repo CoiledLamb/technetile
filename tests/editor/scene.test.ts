@@ -44,21 +44,11 @@ describe('sceneOf', () => {
     expect(sceneOf(buildArrangement({ ...circleInTile(75), erasures: poured().erasures })).faces.every(f => !f.sliver)).toBe(true);
     void arc;
   });
-  test('Hex Truchet on the triangle lattice: wide pieces, their 0° cusps marked as points, not whole pieces', () => {
+  test('Hex Truchet on the triangle lattice: 0° cusps on wide pieces are not slivers (the baker fades tips)', () => {
     const truchet = JSON.parse(readFileSync(new URL('../../starters/library/hex-truchet.json', import.meta.url), 'utf8')).recipe.geometry;
     const arr = buildArrangement({ ...truchet, skeleton: { ...truchet.skeleton, lattice: 'triangle' } });
-    const s = sceneOf(arr);
-    expect(s.faces.filter(f => f.sliver)).toHaveLength(6); // the warning still counts them
-    expect(s.faces.filter(f => f.thin)).toEqual([]);       // but none is thin: the tint stays off
-    const cusps = arr.torus.faces.flatMap(f => f.corners.filter(c => c.angleDeg < 15).map(c => ({ face: f.id, at: c.at })));
-    expect(cusps.length).toBeGreaterThan(0);
-    expect(s.sharp).toEqual(cusps);
-    expect(new Set(s.sharp.map(c => c.face))).toEqual(new Set(s.faces.filter(f => f.sliver).map(f => f.id)));
-  });
-  test('the grey cube has no sharp corners; the r145 pour is thin', () => {
-    expect(sceneOf(buildArrangement(greyCube())).sharp).toEqual([]);
-    const pour = sceneOf(buildArrangement({ ...circleInTile(145), erasures: poured().erasures }));
-    expect(pour.faces.some(f => f.thin)).toBe(true);
+    expect(arr.torus.faces.some(f => f.minAngleDeg < 1)).toBe(true);
+    expect(sceneOf(arr).faces.filter(f => f.sliver)).toEqual([]);
   });
   test('every face of every starter has rings, and a role per edge', () => {
     for (const st of starters) {

@@ -6,7 +6,7 @@ import { curveOverflow, periodCopies } from '../editor/copies';
 import { sceneOf, type Scene } from '../editor/scene';
 import { nearestSnap, type Snap } from '../editor/snaps';
 import { fit, toMm, toPx, zoomAt, type View } from '../editor/view';
-import { SLIVER_MIN_WIDTH_MM, type Arrangement, type Curve, type Vec2 } from '../kernel/index';
+import { type Arrangement, type Curve, type Vec2 } from '../kernel/index';
 import { isViewOnly } from './layout';
 
 /** Snap markers: points in mm; `nearest` indexes the one to fill (-1: none). */
@@ -61,25 +61,16 @@ interface Paths {
   hasGroove: boolean;
   edgeCurves: Curve[][]; // by torus edge id
   joint: Path2D; inlay: Path2D; groove: Path2D; guides: Path2D; thin: Path2D | null; outline: Path2D;
-  sharp: { clip: Path2D; at: Vec2 }[]; // corners under 15°, in F: the tip is hatched inside its piece (clip: the piece and its 8 neighbouring copies)
 }
 
 const WIDTH = { ink: 1, grooveOuter: 4, grooveInner: 2, inlay: 3, hair: 1, hover: 2, edge: 3, cross: 1.5 };
 const DASH_GUIDE = [4, 4];
 const HATCH_PX = 6;      // thin pieces: accent diagonals this far apart, in CSS px
-const TIP_MM = 2 * SLIVER_MIN_WIDTH_MM; // sharp corners: the piece is hatched this far round the corner (a cusp's horn is under 20 mm wide there)
 
 function addCurve(p: Path2D, c: Curve): void {
   if (c.kind === 'seg') { p.moveTo(c.a[0], c.a[1]); p.lineTo(c.b[0], c.b[1]); return; }
   p.moveTo(c.c[0] + c.r * Math.cos(c.t0), c.c[1] + c.r * Math.sin(c.t0));
   p.arc(c.c[0], c.c[1], c.r, c.t0, c.t1, false);
-}
-
-/** The path and its copies one period away: a tip near F's side reaches into the neighbouring copy. */
-function around(path: Path2D, { A, B }: Arrangement['period']): Path2D {
-  const p = new Path2D();
-  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) p.addPath(path, new DOMMatrix([1, 0, 0, 1, i * A[0] + j * B[0], i * A[1] + j * B[1]]));
-  return p;
 }
 
 function buildPaths(arr: Arrangement, scene: Scene): Paths {
@@ -93,14 +84,14 @@ function buildPaths(arr: Arrangement, scene: Scene): Paths {
   for (const c of scene.guides) addCurve(guides, c);
   const faces = scene.faces.map(f => {
     const path = ringsPath(f.rings);
-    if (f.thin) thin.addPath(path);
+    if (f.sliver) thin.addPath(path);
     return { id: f.id, cls: f.cls, path };
   });
   const o = scene.outline;
   outline.moveTo(o[0][0], o[0][1]);
   for (let k = 1; k < o.length; k++) outline.lineTo(o[k][0], o[k][1]);
   outline.closePath();
-  return { arr, period: arr.period, guideOverflow: curveOverflow(scene.guides, arr.period), hasGroove: scene.edges.some(e => e.role === 'groove'), edgeCurves: scene.edges.reduce<Curve[][]>((m, e) => { m[e.torusEdge] = e.curves; return m; }, []), faces, joint, inlay, groove, guides, thin: scene.faces.some(f => f.thin) ? thin : null, outline, sharp: scene.sharp.map(c => ({ at: c.at, clip: around(faces.find(f => f.id === c.face)!.path, arr.period) })) };
+  return { arr, period: arr.period, guideOverflow: curveOverflow(scene.guides, arr.period), hasGroove: scene.edges.some(e => e.role === 'groove'), edgeCurves: scene.edges.reduce<Curve[][]>((m, e) => { m[e.torusEdge] = e.curves; return m; }, []), faces, joint, inlay, groove, guides, thin: scene.faces.some(f => f.sliver) ? thin : null, outline };
 }
 
 function readColors(): Colors {
@@ -214,8 +205,8 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
     c.setLineDash(DASH_GUIDE.map(px));
     for (const [i, j] of guideCopies) { place(c, i, j); c.stroke(p.guides); }
     c.setLineDash([]);
-    // Faults are hatched in the accent (a solid tint would read as selected): a thin piece whole, a
-    // sharp corner only at its tip, inside its piece. Hatch lines are in device px, under a clip in mm.
+    // A thin piece is hatched whole in the accent (a solid tint would read as selected). Hatch lines
+    // are in device px, under a clip in mm.
     const hatch = (x0: number, y0: number, x1: number, y1: number): void => {
       c.setTransform(1, 0, 0, 1, 0, 0);
       c.strokeStyle = colors.accent;
@@ -230,18 +221,6 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
       c.save();
       c.clip(p.thin, 'evenodd');
       hatch(0, 0, canvas.width, canvas.height);
-      c.restore();
-    }
-    for (const [i, j] of copies) for (const t of p.sharp) {
-      place(c, i, j);
-      c.save();
-      c.clip(t.clip, 'evenodd');
-      const tip = new Path2D();
-      tip.arc(t.at[0], t.at[1], TIP_MM, 0, 2 * Math.PI);
-      c.clip(tip);
-      const [x, y] = toPx(view, [t.at[0] + i * A[0] + j * B[0], t.at[1] + i * A[1] + j * B[1]]);
-      const r = TIP_MM * k + dpr;
-      hatch(x * dpr - r, y * dpr - r, x * dpr + r, y * dpr + r);
       c.restore();
     }
     c.strokeStyle = colors.accent;

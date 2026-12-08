@@ -3,7 +3,7 @@
 // the face between two exact boundary curves, inside the face, with both ends off the vertices.
 
 import { expect, test } from 'vitest';
-import { buildArrangement, isSliver, SLIVER_MIN_ANGLE_DEG, SLIVER_MIN_WIDTH_MM } from '../../src/kernel/index';
+import { buildArrangement, isSliver, SLIVER_MIN_WIDTH_MM } from '../../src/kernel/index';
 import type { Curve } from '../../src/kernel/curves';
 import { shortestNeck, type Bound } from '../../src/kernel/neck';
 import type { Geometry } from '../../src/kernel/types';
@@ -49,7 +49,8 @@ test('tangent circles do not produce a zero neck', () => {
   expect(rest).toHaveLength(2);
   for (const f of rest) {
     expect(f.minWidthMm).toBeGreaterThan(1);
-    expect(f.minAngleDeg).toBeLessThan(SLIVER_MIN_ANGLE_DEG); // the 0° cusp is the angle guard's
+    expect(f.minAngleDeg).toBeLessThan(1); // a 0° cusp: not a sliver either, the baker fades tips
+    expect(isSliver(f)).toBe(false);
   }
 });
 
@@ -66,7 +67,7 @@ test('starter widths only ever drop', () => {
     faces.forEach((f, i) => {
       expect(f.minWidthMm, `${key} face ${i}`).toBeLessThanOrEqual(before[key][i]);
       // The sliver verdict does not change for any starter face.
-      const was = f.minAngleDeg < SLIVER_MIN_ANGLE_DEG || before[key][i] < SLIVER_MIN_WIDTH_MM;
+      const was = before[key][i] < SLIVER_MIN_WIDTH_MM;
       expect(isSliver(f), `${key} face ${i}`).toBe(was);
     });
   }

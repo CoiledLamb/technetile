@@ -39,7 +39,7 @@ const expectations: Record<string, Row> = {
   'triangle': { areas: [17320.508, 17320.508], classes: 1, rotationOrder: 6 },
   'octagon-dot': { areas: [15441.559, 74558.441], classes: 2, minAngles: [90, 135] },
   'trihex': { areas: [tri(100), tri(100), 6 * tri(100)], classes: 2, rotationOrder: 6 }, // 6:1:1 of the 2×2 period (8 triangles)
-  'fish-scale': { areas: [20000], classes: 1, sliver: true }, // 0° cusps where neighbouring scales meet
+  'fish-scale': { areas: [20000], classes: 1 }, // 0° cusps where neighbouring scales meet: not slivers
   'modular': { areas: [90000, 45000, 45000, 22500], classes: 3 },
   'centre-triangle': { areas: [90000, 45000, 45000], classes: 2 },
 };

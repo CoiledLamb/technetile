@@ -2,25 +2,16 @@
 // met by loosening them.
 
 import type { TorusFace } from './torus';
-import type { Vec2 } from './types';
 
-export const SLIVER_MIN_ANGLE_DEG = 15;
 export const SLIVER_MIN_WIDTH_MM = 20;
 
 /**
- * A face with an interior corner sharper than 15° or narrower than 20 mm anywhere: its minWidthMm is
- * min(2 × inradius, narrowest neck) (spec §12.6), so a thin bridge between wide parts counts.
+ * A face narrower than 20 mm anywhere: its minWidthMm is min(2 × inradius, narrowest neck) (spec
+ * §12.6), so a thin bridge between wide parts counts. Sharp corners are not slivers (amended
+ * 2026-12-08): the baker draws every mip level from the exact geometry with area coverage, so a tip
+ * fades into its joint instead of shimmering; chipping at sharp tips is a brittle material's
+ * concern (plan 4), not the pattern's.
  */
 export function isSliver(f: TorusFace): boolean {
-  return f.minAngleDeg < SLIVER_MIN_ANGLE_DEG || f.minWidthMm < SLIVER_MIN_WIDTH_MM;
-}
-
-/** Narrower than 20 mm somewhere: the whole piece is at fault. */
-export function isThin(f: TorusFace): boolean {
   return f.minWidthMm < SLIVER_MIN_WIDTH_MM;
-}
-
-/** The corners sharper than 15°: only those spots are at fault. */
-export function sharpCorners(f: TorusFace): Vec2[] {
-  return f.corners.filter(c => c.angleDeg < SLIVER_MIN_ANGLE_DEG).map(c => c.at);
 }

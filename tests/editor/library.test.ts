@@ -34,7 +34,7 @@ const contract: Record<string, Row> = {
   'centre-triangle.json': { lattice: 'square', moves: 2, rotationOrder: 1, reflection: 'mirror', classes: 2, faces: 3 }, // two cuts from the top midpoint leave two acute leftovers
   'quatrefoil.json': { lattice: 'square', moves: 12, rotationOrder: 4, reflection: 'mirror', classes: 2, faces: 5, hash: '76ee580d' }, // four guide circles round every other grid crossing; lobe arcs from cusp to cusp; intermit the grid inside
   'circles-diagonals.json': { lattice: 'square', moves: 3, rotationOrder: 4, reflection: 'mirror', classes: 2, faces: 12 }, // a circle on every crossing, cut by both diagonals
-  'wave-bond.json': { lattice: 'square', moves: 4, rotationOrder: 1, reflection: 'mirror', classes: 1, faces: 1 }, // running bond whose bed joints swing as crest and trough arcs
+  'ogee.json': { lattice: 'square', moves: 25, rotationOrder: 2, reflection: 'mirror', classes: 2, faces: 4 }, // a circle in every cell and on every corner, small circles kissing both; keep the S-curves: onion columns with 0° tips
   // △ triangle
   'hexagram-stars.json': { lattice: 'triangle', moves: 3, rotationOrder: 6, reflection: 'mirror', classes: 3, faces: 10 }, // a second triangle net through the cell centre: stars on a rhombus ground
   'trihex.json': { lattice: 'triangle', moves: 6, rotationOrder: 6, reflection: 'mirror', classes: 2, faces: 3 }, // intermit the six spokes round every other lattice point

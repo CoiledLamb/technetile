@@ -27,7 +27,7 @@ test('hash ignores repeat size, including asymmetric repeats', () => { expect(H(
 test('hash ignores scale', () => expect(H(square(600))).toBe(H(square(300))));
 test('hash: diamond equals square', () => expect(H({ ...greyCube(), skeleton:{ ...greyCube().skeleton, rotationDeg:45 } })).toBe(H(greyCube())));
 test('hash separates stack and running bond', () => expect(H(runningBond())).not.toBe(H(oblong(600,300))));
-test('isSliver thresholds', () => { expect(isSliver({ minAngleDeg:14.9, minWidthMm:100 } as TorusFace)).toBe(true); expect(isSliver({ minAngleDeg:45, minWidthMm:19.9 } as TorusFace)).toBe(true); expect(isSliver({ minAngleDeg:45, minWidthMm:20 } as TorusFace)).toBe(false); });
+test('isSliver thresholds', () => { expect(isSliver({ minAngleDeg:0, minWidthMm:100 } as TorusFace)).toBe(false); expect(isSliver({ minAngleDeg:45, minWidthMm:19.9 } as TorusFace)).toBe(true); expect(isSliver({ minAngleDeg:45, minWidthMm:20 } as TorusFace)).toBe(false); });
 test('a 35 mm square mosaic is not a sliver', () => expect(T(square(35)).faces.some(isSliver)).toBe(false));
 
 // ---------------------------------------------------------------------------------------------

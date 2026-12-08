@@ -6,7 +6,7 @@ import type { Arrangement, Classified } from '../kernel/index';
 import type { Built } from './kernelClient';
 
 export type SymMode = 'none' | 'mirror' | 'full'; // per-stroke symmetry draw mode (Task 12)
-export interface Warning { face: number; cls: number; kind: 'sliver'; angleDeg: number; widthMm: number }
+export interface Warning { face: number; cls: number; kind: 'sliver'; widthMm: number }
 
 export const NOTICE_MAX = 60;
 
@@ -21,7 +21,7 @@ export function warnings(arr: Arrangement): Warning[] {
   for (const f of arr.torus.faces) {
     if (!isSliver(f)) continue;
     const cls = arr.classified.faceClass[f.id] ?? 0;
-    const w: Warning = { face: f.id, cls, kind: 'sliver', angleDeg: f.minAngleDeg, widthMm: f.minWidthMm };
+    const w: Warning = { face: f.id, cls, kind: 'sliver', widthMm: f.minWidthMm };
     const old = worst.get(cls);
     if (!old || w.widthMm < old.widthMm) worst.set(cls, w);
   }
