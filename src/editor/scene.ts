@@ -9,7 +9,7 @@ export interface Scene {
   faces: { id: number; cls: number; rings: Vec2[][]; sliver: boolean; thin: boolean }[]; // planar faces (ring + holes), grouped by torus face
   edges: { torusEdge: number; role: EdgeRole; curves: Curve[] }[];        // non-virtual planar edges, exact curves
   guides: Curve[];
-  sharp: Vec2[];                                                          // corners under 15°, in F: marked, not their pieces
+  sharp: { face: number; at: Vec2 }[];                                    // corners under 15°, in F, with their torus face: the tip is marked, not the piece
   outline: Vec2[];                                                        // the period's parallelogram at the lattice origin
 }
 
@@ -33,5 +33,5 @@ export function sceneOf(arr: Arrangement): Scene {
   // base unit strokes normalise into. Not F: the kernel offsets F off every node on purpose.
   const { A, B } = period;
   const outline: Vec2[] = [[0, 0], [A[0], A[1]], [A[0] + B[0], A[1] + B[1]], [B[0], B[1]]];
-  return { faces, edges, guides: arr.guides, outline, sharp: torus.faces.flatMap(sharpCorners) };
+  return { faces, edges, guides: arr.guides, outline, sharp: torus.faces.flatMap(f => sharpCorners(f).map(at => ({ face: f.id, at }))) };
 }

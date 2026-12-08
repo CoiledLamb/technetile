@@ -50,9 +50,10 @@ describe('sceneOf', () => {
     const s = sceneOf(arr);
     expect(s.faces.filter(f => f.sliver)).toHaveLength(6); // the warning still counts them
     expect(s.faces.filter(f => f.thin)).toEqual([]);       // but none is thin: the tint stays off
-    const cusps = arr.torus.faces.flatMap(f => f.corners.filter(c => c.angleDeg < 15));
+    const cusps = arr.torus.faces.flatMap(f => f.corners.filter(c => c.angleDeg < 15).map(c => ({ face: f.id, at: c.at })));
     expect(cusps.length).toBeGreaterThan(0);
-    expect(s.sharp).toEqual(cusps.map(c => c.at));
+    expect(s.sharp).toEqual(cusps);
+    expect(new Set(s.sharp.map(c => c.face))).toEqual(new Set(s.faces.filter(f => f.sliver).map(f => f.id)));
   });
   test('the grey cube has no sharp corners; the r145 pour is thin', () => {
     expect(sceneOf(buildArrangement(greyCube())).sharp).toEqual([]);
