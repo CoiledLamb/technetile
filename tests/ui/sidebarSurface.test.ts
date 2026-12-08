@@ -1,7 +1,7 @@
 // The sidebar's Surface section, with a minimal fake DOM (the suite runs in node).
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { GREY_CUBE, type Recipe } from '../../src/editor/recipe';
-import { DEFAULT_SURFACE, type Surface } from '../../src/editor/surface';
+import { BEVELS, DEFAULT_SURFACE, type Surface } from '../../src/editor/surface';
 import { createSidebar } from '../../src/ui/sidebar';
 
 vi.mock('../../src/ui/icons', () => ({ icon: () => new FakeEl('svg') }));
@@ -89,10 +89,31 @@ test('sync shows the present surface', () => {
   set({ ...GREY_CUBE, surface: { groutMm: 4.5, groutDepthMm: 1, bevel: 'pillow', bevelMm: 2, extent: [2, 4] } });
   expect(byLabel('grout width').value).toBe('4.5');
   expect(byLabel('grout depth').value).toBe('1');
-  expect(byLabel('bevel profile').value).toBe('pillow');
+  expect(byLabel('bevel profile').children.map(b => b.attrs['aria-pressed'])).toEqual(BEVELS.map(b => String(b === 'pillow')));
   expect(byLabel('bevel size').value).toBe('2');
   expect([byLabel('texture x').value, byLabel('texture y').value]).toEqual(['2', '4']);
   expect(readout.textContent).toBe('853 px/m'); // 1024 px over a 1.2 m long side
+});
+
+test('the bevel picker: one glyph per profile, named only in title and aria-label; a click commits it', () => {
+  const { byLabel, commits } = setup();
+  const group = byLabel('bevel profile');
+  expect(group.children.map(c => c.attrs['aria-label'])).toEqual([...BEVELS]);
+  for (const b of group.children) {
+    expect(b.tag).toBe('button');
+    expect(b.textContent).toBe('');
+    expect(b.title).toBe(b.attrs['aria-label']);
+  }
+  const pressed = (): string[] => group.children.filter(b => b.attrs['aria-pressed'] === 'true').map(b => b.attrs['aria-label']);
+  expect(pressed()).toEqual([DEFAULT_SURFACE.bevel]);
+  group.children[BEVELS.indexOf('cove')].fire('click');
+  expect(commits.map(r => r.surface.bevel)).toEqual(['cove']);
+  expect(pressed()).toEqual(['cove']);
+});
+
+test('auto sits in a seg, like the other toggles', () => {
+  const { auto, host } = setup();
+  expect(host.all().find(e => e.children.includes(auto))!.className).toBe('seg');
 });
 
 test('no rectangular period: the readout shows a dash', () => {

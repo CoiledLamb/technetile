@@ -1,9 +1,15 @@
-// The tool bar's, lattice buttons' and preset actions' icons: one 16 × 16 family (stroke 1.35, round caps and joins, currentColor), so a
+// The tool bar's, lattice buttons', preset actions' and bevel picker's icons: one 16 × 16 family (stroke 1.35, round caps and joins, currentColor), so a
 // pressed button's colour reaches its icon. Constant markup only; nothing from a recipe goes in here.
 
 export type IconName = 'segment' | 'line' | 'circle' | 'arc' | 'erase' | 'select' | 'guide' | 'undo' | 'redo' | 'fit'
   | 'sym-none' | 'sym-mirror' | 'sym-full' | 'lat-square' | 'lat-triangle' | 'lat-hexagon'
-  | 'save-new' | 'rename' | 'delete' | 'yours' | 'backup' | 'load';
+  | 'save-new' | 'rename' | 'delete' | 'yours' | 'backup' | 'load'
+  | 'bev-square' | 'bev-chamfer' | 'bev-round' | 'bev-pillow' | 'bev-cove' | 'bev-ogee' | 'bev-step';
+
+/** A bevel's cross-section (user-drawn, stroke 1.4): the piece shaded, its outline, the joint floor dim. */
+const bevel = (outline: string): string => `<path d="${outline} H2 Z" fill="currentColor" fill-opacity="0.18" stroke="none"/>`
+  + '<line x1="2" y1="13" x2="13" y2="13" stroke-width="1" opacity="0.45"/>'
+  + `<path d="${outline}" stroke-width="1.4"/>`;
 
 const BODY: Record<IconName, string> = {
   segment: '<line x1="3.5" y1="12.5" x2="12.5" y2="3.5"/><circle cx="3.5" cy="12.5" r="1.6" fill="currentColor" stroke="none"/><circle cx="12.5" cy="3.5" r="1.6" fill="currentColor" stroke="none"/>',
@@ -31,6 +37,14 @@ const BODY: Record<IconName, string> = {
   backup: '<path d="M8 2.5 V9.5"/><path d="M5 6.5 L8 9.5 L11 6.5"/><path d="M2.5 10 V13 A0.5 0.5 0 0 0 3 13.5 H13 A0.5 0.5 0 0 0 13.5 13 V10"/>',
   load: '<path d="M8 9.5 V2.5"/><path d="M5 5.5 L8 2.5 L11 5.5"/><path d="M2.5 10 V13 A0.5 0.5 0 0 0 3 13.5 H13 A0.5 0.5 0 0 0 13.5 13 V10"/>',
   yours: '<path d="M8 2.6 L9.44 6.22 L13.33 6.47 L10.33 8.96 L11.29 12.73 L8 10.65 L4.71 12.73 L5.67 8.96 L2.67 6.47 L6.56 6.22 Z"/>',
+  // Bevel profiles: the piece's top on the left, the drop into the joint on the right.
+  'bev-square': bevel('M2 4 H13 V13'),
+  'bev-chamfer': bevel('M2 4 H7.5 L13 9.5 V13'),
+  'bev-round': bevel('M2 4 H8.2 A4.8 4.8 0 0 1 13 8.8 V13'),
+  'bev-pillow': bevel('M2 3 C8 3 11.6 5.6 13 11 V13'),
+  'bev-cove': bevel('M2 4 H7.5 A5.5 5.5 0 0 0 13 9.5 V13'),
+  'bev-ogee': bevel('M2 4 H5.2 C8.4 4 8.8 5.6 9 7.1 C9.2 8.6 9.8 10.2 13 10.2 V13'),
+  'bev-step': bevel('M2 4 H8.5 V8.5 H13 V13'),
 };
 
 /** The icon as an element to put in a button (hidden from screen readers: the button carries the name). */

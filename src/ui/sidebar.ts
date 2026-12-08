@@ -53,6 +53,8 @@ export function createSidebar(d: SidebarDeps): Sidebar {
     r.append(mk('span', '', label), ...kids, mk('i', '', unit));
     return r;
   };
+  /** A row whose control also takes the unit's column. */
+  const wide = (r: HTMLElement): HTMLElement => { r.className += ' wide'; return r; };
   const section = (title: string, ...kids: HTMLElement[]): HTMLElement => {
     const s = mk('section', 'grp');
     s.append(mk('h2', '', title), ...kids);
@@ -145,17 +147,20 @@ export function createSidebar(d: SidebarDeps): Sidebar {
   // Surface: `input` previews a valid value, `change` commits it (an error shows and nothing is stored).
   const gw = num(0, 20, '0.5'), gd = num(0, 10, '0.5'), bs = num(0, 20, '0.5');
   const tx = num(1, 16, '1'), ty = num(1, 16, '1');
-  const bevelSel = mk('select', '');
-  bevelSel.setAttribute('aria-label', 'bevel profile');
-  bevelSel.replaceChildren(...BEVELS.map(b => { const o = mk('option', '', b); o.value = b; return o; }));
+  // The bevel profiles as glyphs: the piece's top on the left, the drop into the joint on the right.
+  const bev = group(BEVELS.map((b): [Bevel, string] => [b, '']), v => apply(setSurface(d.recipe(), { bevel: v }), surfErr), 'bevels');
+  bev.el.setAttribute('role', 'group');
+  bev.el.setAttribute('aria-label', 'bevel profile');
+  for (const [v, b] of bev.btns) { b.append(icon(`bev-${v}`)); b.setAttribute('aria-label', v); b.title = v; }
   bs.setAttribute('aria-label', 'bevel size');
   const autoBtn = mk('button', '', 'auto');
   autoBtn.title = 'automatic texture size';
+  const autoSeg = mk('div', 'seg');
+  autoSeg.append(autoBtn);
   const density = mk('span', '');
-  const surfaceEdit = (field: 'groutMm' | 'groutDepthMm' | 'bevelMm' | 'bevel' | 'extent', commit: boolean): void => {
+  const surfaceEdit = (field: 'groutMm' | 'groutDepthMm' | 'bevelMm' | 'extent', commit: boolean): void => {
     const parse = (i: HTMLInputElement): number => (i.value === '' ? NaN : Number(i.value));
     const patch: Parameters<typeof setSurface>[1] = field === 'extent' ? { extent: [parse(tx), parse(ty)] }
-      : field === 'bevel' ? { bevel: bevelSel.value as Bevel }
       : { [field]: parse(field === 'groutMm' ? gw : field === 'groutDepthMm' ? gd : bs) };
     const out = setSurface(d.recipe(), patch);
     if (!commit) { if ('recipe' in out) d.preview(out.recipe.surface); return; }
@@ -166,7 +171,6 @@ export function createSidebar(d: SidebarDeps): Sidebar {
     el.addEventListener('input', () => surfaceEdit(f, false));
     el.addEventListener('change', () => surfaceEdit(f, true));
   }
-  bevelSel.addEventListener('change', () => surfaceEdit('bevel', true));
   autoBtn.addEventListener('click', () => { apply(setSurface(d.recipe(), { extent: null }), surfErr); d.focusCanvas(); });
 
   const presetsHost = mk('section', 'grp presets');
@@ -187,9 +191,10 @@ export function createSidebar(d: SidebarDeps): Sidebar {
     ),
     section('Surface',
       row('grout', [pre('w', gw, 'grout width'), pre('d', gd, 'grout depth')], 'mm'),
-      row('bevel', [bevelSel, bs], 'mm'),
+      wide(row('bevel', [bev.el])),
+      row('', [bs], 'mm'),
       row('texture', [pre('x', tx, 'texture x'), pre('y', ty, 'texture y')], 'reps'), surfErr,
-      row('', [autoBtn, density]),
+      row('', [autoSeg, density]),
     ),
   );
 
@@ -205,7 +210,7 @@ export function createSidebar(d: SidebarDeps): Sidebar {
   function fillSurface(r: Recipe): void {
     const sf = r.surface ?? DEFAULT_SURFACE, rect = d.rect();
     gw.value = fmt(sf.groutMm); gd.value = fmt(sf.groutDepthMm); bs.value = fmt(sf.bevelMm);
-    bevelSel.value = sf.bevel;
+    for (const [v, b] of bev.btns) b.setAttribute('aria-pressed', String(v === sf.bevel));
     const ext = rect ? extentOf(sf, rect) : sf.extent;
     tx.value = ext ? String(ext[0]) : ''; ty.value = ext ? String(ext[1]) : '';
     autoBtn.setAttribute('aria-pressed', String(!sf.extent));

@@ -91,7 +91,7 @@ describe('surface in the recipe', () => {
     expect(r.recipe.surface).toEqual({ ...DEFAULT_SURFACE, groutMm: 5 });
   });
   test.each([
-    { groutMm: 21 }, { groutDepthMm: -1 }, { bevel: 'ogee' }, { extent: [0, 1] }, { extent: [17, 1] }, { extent: [1.5, 2] }, { bevelMm: NaN },
+    { groutMm: 21 }, { groutDepthMm: -1 }, { bevel: 'fillet' }, { extent: [0, 1] }, { extent: [17, 1] }, { extent: [1.5, 2] }, { bevelMm: NaN },
   ])('a bad surface is refused: %j', surface => {
     expect(parseRecipe({ ...bare, surface })).toEqual({ error: 'bad surface' });
   });

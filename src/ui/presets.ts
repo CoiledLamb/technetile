@@ -153,12 +153,15 @@ export function createPresets(d: PresetsDeps): Presets {
     b.setAttribute('aria-pressed', String(id === open));
     if (own || d.store.edited(id)) b.className = 'thumb edited';
     b.addEventListener('click', () => { d.onOpen(id); d.focusCanvas(); });
+    const pic = mk('span', 'pic'), label = mk('span', 'name', name);
+    label.setAttribute('aria-hidden', 'true'); // the button already carries the name
+    b.append(pic, label);
     const err = d.store.broken(id);
     if (err !== null) { b.title = err; return b; }
     const recipe = id === open ? d.session.history().present() : d.store.recipe(id);
     if (recipe === null) return b; // a ghost: no recipe, no error; the frame stays empty and can be deleted
     d.thumbs.get(recipe, t => {
-      if ('svg' in t) b.innerHTML = t.svg; else b.title = t.error;
+      if ('svg' in t) pic.innerHTML = t.svg; else b.title = t.error;
     });
     return b;
   }

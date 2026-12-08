@@ -253,13 +253,24 @@ describe('presets panel', () => {
   test('a failed or unparseable slot shows an empty frame titled with its error', () => {
     const s = setup(st => st.setItem(SLOT_PREFIX + 'sq.json', '{"nope":1}'), r => r === builtins.find(b => b.id === 'sq2.json')!.recipe ? { error: 'timeout' } : { svg: '<svg/>' });
     const [, broken, failed] = s.thumbBtns();
-    expect(broken.innerHTML).toBe('');
+    const pic = (b: FakeEl) => b.children.find(c => c.has('pic'))!;
+    expect(pic(broken).innerHTML).toBe('');
     expect(broken.title).toBe(s.store.broken('sq.json'));
     expect(broken.title).not.toBe('');
     expect(broken.attrs['aria-label']).toBe('Sq one');
-    expect(failed.innerHTML).toBe('');
+    expect(pic(failed).innerHTML).toBe('');
     expect(failed.title).toBe('timeout');
-    expect(s.thumbBtns()[0].innerHTML).toBe('<svg/>');
+    expect(pic(s.thumbBtns()[0]).innerHTML).toBe('<svg/>');
+  });
+
+  test('every thumbnail shows its name under the picture, hidden from screen readers (the button is named)', () => {
+    const s = setup(st => st.setItem(SLOT_PREFIX + 'sq.json', '{"nope":1}'));
+    for (const b of s.thumbBtns()) {
+      expect(b.children.map(c => c.className)).toEqual(['pic', 'name']);
+      const name = b.children[1];
+      expect(name.textContent).toBe(b.attrs['aria-label']);
+      expect(name.attrs['aria-hidden']).toBe('true');
+    }
   });
 
   test('a slot with no recipe and no error is an empty frame titled with its name and can be deleted', () => {
