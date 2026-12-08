@@ -152,7 +152,9 @@ button, input, select { font: inherit; color: inherit; }
 .stage-tabs, .head3d, .head3d .grpb { display: flex; }
 .stage-tabs { margin-right: 16px; }
 .stage-head button { min-width: 44px; height: 32px; margin: 0; padding: 0 12px; white-space: nowrap; cursor: pointer; border: 0; border-right: 1px solid var(--rule); background: var(--panel); }
+.head3d { margin-left: auto; } /* the channels hold the head's right edge, over the 3D stage */
 .head3d button:first-child { border-left: 1px solid var(--rule); }
+.head3d button:last-child { border-right: 0; }
 .stage-head button:hover { background: var(--rule); }
 .stage-head button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
 .stages[data-show="2d"] .pane3d, .stages[data-show="3d"] .stage, .stages[data-show="2d"] .head3d { display: none; }
