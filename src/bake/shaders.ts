@@ -650,10 +650,16 @@ float cracksAt(vec2 q, vec2 slab, float a) {
   // Past the middle the big net closes into cells and its cracks swell and pinch along their run.
   float swell = 0.3 + 1.4 * pnoise(q, slab, 0.35 * cell, uSeed + 14u);
   float thick = 0.3 + 3.0 * a * a * a + 0.8 * uWidthMm * smoothstep(0.25, 0.4, a); // past a ≈ 0.3 the cracks are veins as wide as the vein width
-  float big = crackNet(q, slab, cell, thick * mix(1.0, swell, smoothstep(0.25, 0.5, a)), 0.7 - 1.2 * a, uSeed + 12u);
-  // Where a slow noise says so, the cells there split again, so cell sizes vary across the stone.
+  // Where a slow noise says so, the cells there split again, so cell sizes vary across the stone. Both nets
+  // run in one loop so FXC inlines crackNet once.
   float split = smoothstep(0.5, 0.65, pnoise(q, slab, 2.5 * cell, uSeed + 15u)) * smoothstep(0.3, 0.6, a);
-  if (split > 0.0) big = max(big, split * crackNet(q, slab, 0.45 * cell, 0.6 * thick * swell, 0.7 - 1.2 * a, uSeed + 16u));
+  float big = 0.0;
+  int nets = split > 0.0 ? 2 : 1;
+  for (int k = 0; k < nets * uOne; k++) {
+    bool sub = k == 1;
+    float c = crackNet(q, slab, sub ? 0.45 * cell : cell, sub ? 0.6 * thick * swell : thick * mix(1.0, swell, smoothstep(0.25, 0.5, a)), 0.7 - 1.2 * a, sub ? uSeed + 16u : uSeed + 12u);
+    big = max(big, sub ? split * c : c);
+  }
   float hw = hairWeb(q, slab, a);
   float web = max(mix(0.5, 1.0, smoothstep(0.35, 0.7, a)) * big, 0.26 * (1.0 - 0.6 * smoothstep(0.4, 0.8, a)) * hw);
   return max(web, gashAt(q, slab, a));
@@ -725,9 +731,10 @@ void main() {
     vec2 wq = q;
     float h = 0.02 * sc.y, stepMm = (0.05 + 0.15 * uSwirl) * sc.y;
     for (int l = 0; l < 10 * uOne; l++) {
-      float n0 = fbm(wq, slab, vec2(sc.y), uSeed + 90u, 2, 0.5);
-      float nx = fbm(wq + vec2(h, 0.0), slab, vec2(sc.y), uSeed + 90u, 2, 0.5), ny = fbm(wq + vec2(0.0, h), slab, vec2(sc.y), uSeed + 90u, 2, 0.5);
-      vec2 v = vec2(ny - n0, -(nx - n0)) / h * sc.y;
+      // The noise and its two finite differences in an inner loop, so the fbm body is inlined once, not three times.
+      float n[3];
+      for (int j = 0; j < 3 * uOne; j++) n[j] = fbm(wq + (j == 1 ? vec2(h, 0.0) : (j == 2 ? vec2(0.0, h) : vec2(0.0))), slab, vec2(sc.y), uSeed + 90u, 2, 0.5);
+      vec2 v = vec2(n[2] - n[0], -(n[1] - n[0])) / h * sc.y;
       wq += stepMm * v / max(1.0, length(v));
     }
     float t = fbm(wq, slab, 0.5 * sc, uSeed + 105u, 4, 0.55);
@@ -739,7 +746,7 @@ void main() {
     // Band edges wander, so the layers swell and pinch.
     float j = 0.12 * (pnoise(wq, slab, 0.3 * sc, uSeed + 106u) - 0.5);
     float light = smoothstep(0.4 + j - soft, 0.4 + j + soft, b) * (1.0 - smoothstep(0.6 - j, 0.6 - j + soft, b));
-    float dark = smoothstep(0.74 + j, 0.74 + j + soft, b) * (1.0 - smoothstep(0.88, 0.88 + soft, b));
+    float dark = smoothstep(0.7 + j, 0.7 + j + soft, b) * (1.0 - smoothstep(0.9, 0.9 + soft, b));
     // Fine layering inside the bands: faint light lines three to a band.
     float b3 = fract(3.0 * t * K), fw3 = 3.0 * fw;
     float hair = (1.0 - smoothstep(0.0, max(0.06, 1.5 * fw3), abs(b3 - 0.5))) * (1.0 - smoothstep(0.15, 0.4, fw3));
@@ -751,11 +758,15 @@ void main() {
     float calm = mix(0.3, 1.0, smoothstep(0.3, 0.55, pnoise(wq, slab, 1.5 * sc, uSeed + 110u)));
     light *= (hv < 0.55 ? 1.0 : 0.5) * calm;
     dark *= (hv > 0.3 ? 1.0 : 0.45) * calm;
+    // A third tone: some bands sink their whole base stretch halfway to the vein colour, a broad deep ribbon
+    // beside the light one, as the darker layers in stirred stone.
+    float deep = (hv > 0.25 && hv < 0.6 ? 0.55 : 0.0) * smoothstep(0.0, soft + 0.05, b) * (1.0 - smoothstep(0.38 + j - soft, 0.38 + j, b)) * calm;
+    dark = max(dark, deep);
     light = mix(0.4, light, fade); dark = mix(0.15, dark, fade);
     // A third of the bands drop out where a slower noise says so, so the pattern isn't regular stripes.
     float keep = smoothstep(0.25, 0.45, pnoise(wq, slab, 2.0 * sc, uSeed + 107u));
     p = max(p, uSwirl * light * mix(0.5, 1.0, keep));
-    seamAll = max(seamAll, uSwirl * dark * keep);
+    seamAll = max(seamAll, sqrt(uSwirl) * dark * mix(0.6, 1.0, keep));
   }
   if (uFracture > 0.0) crack = cracksAt(q, slab, clamp(uFracture * (0.75 + 0.25 * pnoise(q, slab, 400.0, uSeed + 17u)), 0.0, 1.0));
   pc_fragColor = vec4(p, seamAll, crack, 1.0);
