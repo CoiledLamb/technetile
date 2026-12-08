@@ -490,14 +490,6 @@ vec4 finishVeins(vec3 ground, float bold, float fine, vec2 q, bool w) {
   return vec4(col, uRough);
 }
 
-// (linear rgb, roughness) at point q of the slab, or of the extent when w: every vein in q's bin.
-vec4 shade(vec2 q, bool w) {
-  int b = vBin(q, w);
-  float bold = 0.0, fine = 0.0, disp = 10.0;
-  for (int k = vStart(b, w); k < vStart(b + 1, w); k++) veinSeg(q, vItem(k, w), w, bold, fine, disp);
-  return finishVeins(groundAt(q, w), bold, fine, q, w);
-}
-
 // The base pass's grout and inlay weights at p, mod the texture period.
 vec2 groutInlay(vec2 p) {
   vec2 pr = mod(p, uRect);
@@ -531,106 +523,72 @@ void main() {
   ivec2 texel = ivec2(gl_FragCoord.xy);
   float n = float(uS * uS);
   vec2 pc = mod((vec2(texel) + 0.5) * uTexel, uExtentMm);
-  // Fast path: no piece edge within half a texel diagonal, so every sub-sample lies in one instance. With no
-  // joint or inlay within reach either, every sub-sample is whole piece and the grout loop is skipped.
+  // Fast: no piece edge within half a texel diagonal, so every sub-sample lies in the centre's instance. With
+  // no joint or inlay within reach either, every sub-sample is whole piece and the grout loop is skipped.
   float hd = 0.5 * length(uTexel);
   vec4 ii = instanceAt(pc);
   if (uDebug == 1) { // the instance at the texel centre, −1 within half a grout width of an edge
     pc_fragColor = vec4(ii.w < uGroutHalf ? -1.0 : ii.x, 0.0, 0.0, 1.0);
     return;
   }
-  vec4 sum = vec4(0.0);
-  if (ii.w > hd && ii.x >= 0.0) {
-    bool whole = ii.w > hd + max(uGroutHalf, uHasInlay == 1 ? INLAY_HALF : 0.0) + uFoot;
+  bool fast = ii.w > hd && ii.x >= 0.0;
+  bool whole = fast && ii.w > hd + max(uGroutHalf, uHasInlay == 1 ? INLAY_HALF : 0.0) + uFoot;
+  // The ground is smooth next to its smallest cloud: on a fine texel it is read once per instance met.
+  bool fineT = hd <= H_FAST;
+  // On a fast fine texel the veins near it are gathered once, in the frame of the centre's bin.
+  int near[NEAR];
+  int nn = NEAR + 1;
+  vec2 qc = vec2(0.0), qm = vec2(0.0);
+  if (fast && fineT) {
     int ix = int(ii.x + 0.5);
     vec4 inst = texelFetch(uPInst, at(2 * ix, uPInstW), 0);
     bool w = texelFetch(uPInst, at(2 * ix + 1, uPInstW), 0).x > 0.5;
-    vec2 slab = w ? uSlab1 : uSlab;
-    vec2 qc = windowAt(inst, pc, ii.yz);
-    vec2 qm = mod(qc, slab), shift = qc - qm;
-    float c = cos(inst.z), s = sin(inst.z);
-    // The ground is smooth next to its smallest cloud (55 mm): once per texel up to H_FAST, else per sub-sample.
-    bool fineTexel = hd <= H_FAST;
-    vec3 g = fineTexel ? groundAt(qc, w) : vec3(0.0);
-    // The veins near the texel, gathered once; a busy texel or a coarse one reads its bins per sub-sample.
-    int near[NEAR];
-    int nn = 0;
-    if (fineTexel) {
-      int b = vBin(qm, w);
-      int k1 = vStart(b + 1, w);
-      for (int k = vStart(b, w); k < k1 && nn <= NEAR; k++) {
-        int sg = vItem(k, w);
-        vec4 s0 = vSeg(2 * sg, w), s1 = vSeg(2 * sg + 1, w);
-        vec2 a = s0.xy, ab = s0.zw - a;
-        float l2 = dot(ab, ab);
-        float t = l2 > 0.0 ? clamp(dot(qm - a, ab) / l2, 0.0, 1.0) : 0.0;
-        if (length(qm - a - t * ab) > segReach(max(s1.x, s1.y), floor(s1.z * 0.5)) + hd) continue;
-        if (nn < NEAR) near[nn] = sg;
-        nn++;
-      }
+    qc = windowAt(inst, pc, ii.yz);
+    qm = mod(qc, w ? uSlab1 : uSlab);
+    nn = 0;
+    int b = vBin(qm, w);
+    int k1 = vStart(b + 1, w);
+    for (int k = vStart(b, w); k < k1 && nn <= NEAR; k++) {
+      int sg = vItem(k, w);
+      vec4 s0 = vSeg(2 * sg, w), s1 = vSeg(2 * sg + 1, w);
+      vec2 a = s0.xy, ab = s0.zw - a;
+      float l2 = dot(ab, ab);
+      float t = l2 > 0.0 ? clamp(dot(qm - a, ab) / l2, 0.0, 1.0) : 0.0;
+      if (length(qm - a - t * ab) > segReach(max(s1.x, s1.y), floor(s1.z * 0.5)) + hd) continue;
+      if (nn < NEAR) near[nn] = sg;
+      nn++;
     }
-    float sumW = 0.0;
-    for (int sy = 0; sy < uS; sy++) {
-      for (int sx = 0; sx < uS; sx++) {
-        vec2 p = (vec2(texel) + (vec2(sx, sy) + 0.5) / float(uS)) * uTexel;
-        float wt = 1.0;
-        if (!whole) { vec2 gi = groutInlay(p); wt = 1.0 - gi.x - gi.y * (1.0 - gi.x); if (wt <= 0.0) continue; }
-        vec2 d = mod(p, uExtentMm) - pc;
-        vec2 ql = qm + vec2(c * d.x - s * d.y, s * d.x + c * d.y); // in the bin's frame, unreduced
-        vec4 m;
-        if (fineTexel && nn <= NEAR) {
-          float bold = 0.0, fine = 0.0, disp = 10.0;
-          for (int k = 0; k < nn; k++) veinSeg(ql, near[k], w, bold, fine, disp);
-          m = finishVeins(g, bold, fine, ql, w);
-        } else if (fineTexel) {
-          vec2 qr = mod(ql, slab);
-          float bold = 0.0, fine = 0.0, disp = 10.0;
-          int b = vBin(qr, w);
-          for (int k = vStart(b, w); k < vStart(b + 1, w); k++) veinSeg(qr, vItem(k, w), w, bold, fine, disp);
-          m = finishVeins(g, bold, fine, qr, w);
-        } else {
-          m = shade(mod(ql, slab), w);
-        }
-        sum += wt * m;
-        sumW += wt;
-      }
-    }
-    sum.rgb *= 1.0 + 0.06 * inst.w;
-    sum.a = clamp(sum.a + sumW * 0.03 * inst.w, 0.0, sumW);
-    pc_fragColor = sum / n;
-    return;
   }
-  // Near an edge: every sub-sample finds its own weights and instance. On a fine texel the ground is read once
-  // per instance met (it is smooth across the texel), the veins per sub-sample.
-  bool fineT = hd <= H_FAST;
+  bool useNear = nn <= NEAR;
+  // One loop for every texel, each heavy function called from one place only: the shader stays small enough
+  // for every driver to compile quickly.
   int lastIx = -1;
-  vec3 lastG = vec3(0.0);
+  vec3 g = vec3(0.0);
+  vec4 sum = vec4(0.0);
   for (int sy = 0; sy < uS; sy++) {
     for (int sx = 0; sx < uS; sx++) {
       vec2 p = (vec2(texel) + (vec2(sx, sy) + 0.5) / float(uS)) * uTexel;
-      vec2 gi = groutInlay(p);
-      float w = 1.0 - gi.x - gi.y * (1.0 - gi.x);
-      if (w <= 0.0) continue;
+      float wt = 1.0;
+      if (!whole) { vec2 gi = groutInlay(p); wt = 1.0 - gi.x - gi.y * (1.0 - gi.x); if (wt <= 0.0) continue; }
       vec2 pe = mod(p, uExtentMm);
-      vec4 jj = instanceAt(pe);
+      vec4 jj = fast ? ii : instanceAt(pe);
       if (jj.x < 0.0) continue;
       int ix = int(jj.x + 0.5);
       vec4 inst = texelFetch(uPInst, at(2 * ix, uPInstW), 0);
       bool wr = texelFetch(uPInst, at(2 * ix + 1, uPInstW), 0).x > 0.5;
-      vec2 q = mod(windowAt(inst, pe, jj.yz), wr ? uSlab1 : uSlab);
-      vec4 m;
-      if (fineT) {
-        if (ix != lastIx) { lastIx = ix; lastG = groundAt(q, wr); }
-        int b = vBin(q, wr);
-        float bold = 0.0, fine = 0.0, disp = 10.0;
-        for (int k = vStart(b, wr); k < vStart(b + 1, wr); k++) veinSeg(q, vItem(k, wr), wr, bold, fine, disp);
-        m = finishVeins(lastG, bold, fine, q, wr);
-      } else {
-        m = shade(q, wr);
-      }
+      vec2 slab = wr ? uSlab1 : uSlab;
+      vec2 qu = windowAt(inst, pe, jj.yz);
+      // In the centre's bin frame when reading the gathered veins, else reduced onto the slab.
+      vec2 q = useNear ? qm + (qu - qc) : mod(qu, slab);
+      if (!fineT || ix != lastIx) { lastIx = ix; g = groundAt(q, wr); }
+      float bold = 0.0, fine = 0.0, disp = 10.0;
+      int b = useNear ? 0 : vBin(q, wr);
+      int k0 = useNear ? 0 : vStart(b, wr), k1 = useNear ? nn : vStart(b + 1, wr);
+      for (int k = k0; k < k1; k++) veinSeg(q, useNear ? near[k] : vItem(k, wr), wr, bold, fine, disp);
+      vec4 m = finishVeins(g, bold, fine, q, wr);
       m.rgb *= 1.0 + 0.06 * inst.w;
       m.a = clamp(m.a + 0.03 * inst.w, 0.0, 1.0);
-      sum += w * m;
+      sum += wt * m;
     }
   }
   pc_fragColor = sum / n;
