@@ -31,8 +31,11 @@ export function packEdges(scene: Scene, period: { A: Vec2; B: Vec2 }, rect: { wM
   const ny = Math.min(MAX_BINS, Math.max(1, Math.ceil(h / size)));
   const bw = w / nx, bh = h / ny;
 
+  // A counting sort into flat arrays: up to 256² bins, so no array per bin.
   const flat: number[] = [];
-  const bins: number[][] = Array.from({ length: nx * ny }, () => []);
+  const span: number[] = []; // each kept copy's bins: x0, x1, y0, y1
+  const nb = nx * ny;
+  const starts = new Int32Array(nb + 1);
   let count = 0;
   for (const [i, j] of copies) {
     const v: Vec2 = [i * period.A[0] + j * period.B[0], i * period.A[1] + j * period.B[1]];
@@ -42,16 +45,20 @@ export function packEdges(scene: Scene, period: { A: Vec2; B: Vec2 }, rect: { wM
       const x0 = Math.max(0, Math.floor((lo[0] - reachMm) / bw)), x1 = Math.min(nx - 1, Math.floor((hi[0] + reachMm) / bw));
       const y0 = Math.max(0, Math.floor((lo[1] - reachMm) / bh)), y1 = Math.min(ny - 1, Math.floor((hi[1] + reachMm) / bh));
       if (x0 > x1 || y0 > y1) continue;
-      const id = count++;
+      count++;
       if (t.kind === 'seg') flat.push(0, role, t.a[0], t.a[1], t.b[0], t.b[1], 0, 0);
       else flat.push(1, role, t.c[0], t.c[1], t.r, t.t0, t.t1, 0);
-      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) bins[y * nx + x].push(id);
+      span.push(x0, x1, y0, y1);
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) starts[y * nx + x + 1]++;
     }
   }
-  const starts = new Int32Array(nx * ny + 1);
-  for (let b = 0; b < bins.length; b++) starts[b + 1] = starts[b] + bins[b].length;
-  const items = new Int32Array(starts[bins.length]);
-  for (let b = 0; b < bins.length; b++) items.set(bins[b], starts[b]);
+  for (let b = 0; b < nb; b++) starts[b + 1] += starts[b];
+  const items = new Int32Array(starts[nb]);
+  const next = starts.slice(0, nb); // each bin's next free slot: ids land in ascending order
+  for (let id = 0; id < count; id++) {
+    const x0 = span[4 * id], x1 = span[4 * id + 1], y0 = span[4 * id + 2], y1 = span[4 * id + 3];
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) items[next[y * nx + x]++] = id;
+  }
   return { rect: { wMm: w, hMm: h }, edges: Float32Array.from(flat), count, grid: { nx, ny, starts, items } };
 }
 
