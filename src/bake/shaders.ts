@@ -744,6 +744,13 @@ void main() {
     float b3 = fract(3.0 * t * K), fw3 = 3.0 * fw;
     float hair = (1.0 - smoothstep(0.0, max(0.06, 1.5 * fw3), abs(b3 - 0.5))) * (1.0 - smoothstep(0.15, 0.4, fw3));
     light = max(light, 0.35 * hair * pnoise(wq, slab, 0.15 * sc, uSeed + 108u));
+    // Each band gets its own strength, so three colours give four or five tones; and in calm zones a slow
+    // noise picks out, the bands fade towards the base.
+    float idx = floor(t * K);
+    float hv = float(hash3(uint(idx + 4096.0), 7u, uSeed + 109u) >> 8) / 16777216.0;
+    float calm = mix(0.3, 1.0, smoothstep(0.3, 0.55, pnoise(wq, slab, 1.5 * sc, uSeed + 110u)));
+    light *= (hv < 0.55 ? 1.0 : 0.5) * calm;
+    dark *= (hv > 0.3 ? 1.0 : 0.45) * calm;
     light = mix(0.4, light, fade); dark = mix(0.15, dark, fade);
     // A third of the bands drop out where a slower noise says so, so the pattern isn't regular stripes.
     float keep = smoothstep(0.25, 0.45, pnoise(wq, slab, 2.0 * sc, uSeed + 107u));

@@ -330,6 +330,9 @@ async function start(): Promise<void> {
       if (!builtIsPresent(b, r)) throw new Error('still building, try again in a moment');
       if (f.floor.renderer.getContext().isContextLost()) throw new Error('the 3D view lost its GPU context; try again');
       const [{ exportZip }, hash] = await Promise.all([import('./export/bundle'), encodeRecipe(r)]);
+      // The bake below blocks the main thread for a second or two at large sizes: let the panel paint its
+      // "exporting…" state first (a frame, then a task after it).
+      await new Promise<void>(res => requestAnimationFrame(() => setTimeout(res, 0)));
       let maps: BakedMaps | null = null;
       try {
         const sq = o.square && info.square && info.squareExtent ? { ...info.square, extent: info.squareExtent } : null;
