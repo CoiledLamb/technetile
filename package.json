@@ -9,13 +9,18 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:gpu": "vitest run -c vitest.browser.config.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.kernel.json --noEmit && tsc -p tsconfig.editor.json --noEmit"
   },
   "dependencies": {
     "polylabel": "^2.1.0",
-    "robust-predicates": "^3.0.3"
+    "robust-predicates": "^3.0.3",
+    "three": "^0.187.0"
   },
   "devDependencies": {
+    "@types/three": "^0.187.0",
+    "@vitest/browser-playwright": "^5.1.2",
+    "playwright": "^1.65.2",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
     "vitest": "^5.1.2"
