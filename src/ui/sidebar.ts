@@ -11,6 +11,7 @@ import {
   failedRepeat, presentRepeat, requestRepeat, retryRepeat, setCircleSteps, setSkeleton, setSnapDensity, type PendingRepeat,
 } from '../editor/skeletonEdits';
 import { MAX_REPEAT, type LatticeType, type Rat, type Skeleton, type SnapDensity } from '../kernel/index';
+import { clearSkeleton } from '../editor/tools/erase';
 import { icon } from './icons';
 
 export interface SidebarDeps {
@@ -154,6 +155,18 @@ export function createSidebar(d: SidebarDeps): Sidebar {
 
   const snap = group(SNAPS, v => d.commit(setSnapDensity(d.recipe(), v)), 'frac');
   // Polar snaps: points round every full circle. A value out of range shows the present's again.
+  // Clear every skeleton line in one edit; grid snaps stay (they come from the lattice).
+  const clearBtn = mk('button', 'clear', 'clear lines');
+  clearBtn.title = 'Erase every skeleton line (snaps stay)';
+  clearBtn.addEventListener('click', () => {
+    const b = d.built(), r = d.recipe();
+    // Only against a build of the present: erasures found on an older arrangement could miss lines.
+    if (b && JSON.stringify(b.geometry) === JSON.stringify(r.geometry)) {
+      const next = clearSkeleton(r, b.arrangement);
+      if (next !== r) d.commit(next);
+    }
+    d.focusCanvas();
+  });
   const cs = num(MIN_CIRCLE_STEPS, MAX_CIRCLE_STEPS, '1');
   cs.addEventListener('change', () => {
     const next = setCircleSteps(d.recipe(), Number(cs.value));
@@ -228,6 +241,7 @@ export function createSidebar(d: SidebarDeps): Sidebar {
       row('repeat', [pre('x', rn, 'repeat x'), pre('y', rm, 'repeat y', 'cells')]), repErr, repNote,
       row('snap', [snap.el]),
       row('circle', [pre('', cs, 'points round a circle', 'pts')]),
+      row('', [clearBtn]),
     ),
     section('surface',
       row('grout', [pre('w', gw, 'grout width'), pre('d', gd, 'grout depth', 'mm')]),

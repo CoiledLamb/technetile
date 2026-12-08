@@ -320,7 +320,7 @@ function grow(r0: Recipe, n: number, m: number, dead: Set<number>): Recipe {
   const strokes: Stroke[] = [];
   for (const s of g.strokes) {
     for (const c of copies.get(s.id)!) {
-      const moved = mapRefs(s, ref => (ref.k === 'g' ? { ...ref, i: ref.i + c.off[0], j: ref.j + c.off[1] } : ref.k === 'x' ? xRef(ref, c.off) : pRef(ref, c.off)));
+      const moved = mapRefs(s, ref => (ref.k === 'g' ? { ...ref, i: ref.i + c.off[0], j: ref.j + c.off[1] } : ref.k === 'x' ? xRef(ref, c.off) : ref.k === 'f' ? { k: 'f', near: clean(add(ref.near, c.off)) } : pRef(ref, c.off)));
       strokes.push({ ...moved, id: c.id });
     }
   }
@@ -469,7 +469,7 @@ function shrink(r0: Recipe, n: number, m: number): Recipe {
   const strokes: Stroke[] = [];
   g.strokes.forEach((s, k) => {
     if (!alive.get(s.id)) return;
-    const renamed = mapRefs(s, ref => (ref.k === 'g' ? ref : ref.k === 'x' ? { ...ref, a: target(ref.a, k)!, b: target(ref.b, k)! } : { ...ref, s: target(ref.s, k)! }));
+    const renamed = mapRefs(s, ref => (ref.k === 'g' || ref.k === 'f' ? ref : ref.k === 'x' ? { ...ref, a: target(ref.a, k)!, b: target(ref.b, k)! } : { ...ref, s: target(ref.s, k)! }));
     const out = normalizeStroke(small, renamed);
     const p0 = refPoint(firstRef(renamed)), p1 = refPoint(firstRef(out));
     shiftOf.set(s.id, [Math.round(p1[0] - p0[0]), Math.round(p1[1] - p0[1])]);

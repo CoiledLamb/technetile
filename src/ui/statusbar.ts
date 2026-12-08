@@ -16,6 +16,8 @@ export interface StatusbarDeps {
   mapsHost: HTMLElement;           // the channel buttons' place, over the 3D view
   onTool(t: Tool): void;           // same path as the keys
   onGuide(): void;
+  onHideGuides(): void;            // show or hide guides, as H does
+  onTidyGuides(): void;            // delete the guides nothing hangs on
   onSym(): void;                   // cycle the mode, as M does
   onUndo(): void;
   onRedo(): void;
@@ -26,6 +28,7 @@ export interface StatusbarDeps {
 }
 export interface Statusbar {
   setTool(tool: Tool, guide: boolean): void;
+  setGuidesHidden(hidden: boolean): void;
   setChannel(c: Channel): void;
   setSymMode(m: SymMode): void;
   setBuilt(b: Built | null): void;
@@ -87,12 +90,18 @@ export function createStatusbar(d: StatusbarDeps): Statusbar {
   }));
 
   const guideBtn = iconBtn('', 'guide', 'G', () => d.onGuide());
+  const hideBtn = iconBtn('', 'guides-hide', 'H', () => d.onHideGuides());
+  hideBtn.setAttribute('aria-label', 'hide guides');
+  hideBtn.title = 'hide guides (H)';
+  const tidyBtn = iconBtn('', 'guides-tidy', null, () => d.onTidyGuides());
+  tidyBtn.setAttribute('aria-label', 'delete unused guides');
+  tidyBtn.title = 'delete unused guides';
   const symBtn = btn('', '', null, () => d.onSym());
   let shownMode: SymMode | null = null;
 
   const undoBtn = iconBtn('', 'undo', null, () => d.onUndo(), isMac ? '⌘Z' : 'Ctrl+Z');
   const redoBtn = iconBtn('', 'redo', null, () => d.onRedo(), isMac ? '⇧⌘Z' : 'Ctrl+Y');
-  const groups = [toolGroup(DRAW), toolGroup(EDIT), grp('grpb ed', guideBtn), grp('grpb ed', symBtn),
+  const groups = [toolGroup(DRAW), toolGroup(EDIT), grp('grpb ed', guideBtn, hideBtn, tidyBtn), grp('grpb ed', symBtn),
     grp('grpb ed', undoBtn, redoBtn), grp('grpb', iconBtn('', 'fit', 'F', () => d.onFit()))];
   const dim = (b: HTMLElement, can: boolean): void => { b.setAttribute('aria-disabled', String(!can)); b.classList.toggle('off', !can); };
 
@@ -173,6 +182,7 @@ export function createStatusbar(d: StatusbarDeps): Statusbar {
       for (const [t, b] of toolBtns) press(b, t === tool);
       press(guideBtn, guide);
     },
+    setGuidesHidden(h) { press(hideBtn, h); },
     setChannel,
     setSymMode(m) { mode = m; render(); },
     setBuilt(b) { built = b; render(); },

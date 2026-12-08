@@ -59,6 +59,8 @@ const statusbar = createStatusbar({
   mapsHost: layout.head3d,
   onTool: t => input?.setTool(t),
   onGuide: () => input?.toggleGuide(),
+  onHideGuides: () => input?.toggleHideGuides(),
+  onTidyGuides: () => input?.tidyGuides(),
   onSym: () => input?.cycleSym(),
   onUndo: () => input?.undo(),
   onRedo: () => input?.redo(),
@@ -357,6 +359,7 @@ async function start(): Promise<void> {
     undo,
     redo: () => { if (hist().redo()) changed(); },
     onTool: (tool, guide) => statusbar.setTool(tool, guide),
+    onGuidesHidden: h => statusbar.setGuidesHidden(h),
     onSym: m => {
       if (symMode !== null && m !== symMode && symNote) { symNote = null; showNotes(); }
       symMode = m;

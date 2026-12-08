@@ -158,7 +158,7 @@ export function polarSnaps(r: Recipe, built: Built): Snap[] {
   return out;
 }
 
-const RANK = { g: 0, x: 1, p: 2 } as const; // at one point: a grid snap, then an intersection, then a stroke point
+const RANK = { g: 0, x: 1, p: 2, f: 3 } as const; // at one point: a grid snap, then an intersection, then a stroke point
 
 /** The snap nearest the cursor; within tolMm of its point, a grid snap wins, then an intersection snap. */
 export function nearestSnap(snaps: Snap[], cursor: Vec2, tolMm: number = COINCIDENT_MM): Snap | null {
