@@ -19,9 +19,8 @@ const ownNumber = (id: SlotId): number => { const m = /^own-(\d+)$/.exec(id); re
 
 /** The empty tile of a tab: the grey cube, with only the lattice changed. */
 export function plainRecipe(tab: Tab): Recipe {
-  const r = structuredClone(GREY_CUBE);
-  r.geometry.skeleton.lattice = tab;
-  return r;
+  const g = GREY_CUBE.geometry;
+  return { ...GREY_CUBE, geometry: { ...g, skeleton: { ...g.skeleton, cellMm: [...g.skeleton.cellMm], drop: [...g.skeleton.drop], lattice: tab }, repeat: [...g.repeat], strokes: [...g.strokes], erasures: [...g.erasures], roles: [...g.roles] } };
 }
 
 /** The three plains, then the library's entries in index order. */
