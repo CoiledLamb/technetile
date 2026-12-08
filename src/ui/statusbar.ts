@@ -7,6 +7,7 @@ import { noticeList, nextWarning, symmetryLabel, warnings, type SymMode, type Wa
 import type { Built } from '../editor/kernelClient';
 import type { Tool } from '../editor/tools/draw';
 import { icon, type IconName } from './icons';
+import { isMac } from './platform';
 
 export interface StatusbarDeps {
   host: HTMLElement;
@@ -55,10 +56,12 @@ export function createStatusbar(d: StatusbarDeps): Statusbar {
     b.addEventListener('click', () => { act(); d.focusCanvas(); });
     return b;
   };
-  /** A bar button showing an icon: the name is its accessible label, not visible text. */
-  const iconBtn = (cls: string, name: IconName, key: string | null, act: () => void): HTMLButtonElement => {
+  /** A bar button showing an icon: the name is its accessible label, not visible text. Its hover
+   *  title is the name and shortcut (`hint`, for shortcuts the button does not show as a key). */
+  const iconBtn = (cls: string, name: IconName, key: string | null, act: () => void, hint = key): HTMLButtonElement => {
     const b = mk('button', cls);
     b.setAttribute('aria-label', name);
+    b.title = hint ? `${name} (${hint})` : name;
     b.append(icon(name));
     if (key) b.append(kbd(key));
     b.addEventListener('click', () => { act(); d.focusCanvas(); });
@@ -82,8 +85,8 @@ export function createStatusbar(d: StatusbarDeps): Statusbar {
 
   const hist = mk('div', 'grpb');
   hist.append(
-    iconBtn('ed', 'undo', null, () => d.onUndo()),
-    iconBtn('ed', 'redo', null, () => d.onRedo()),
+    iconBtn('ed', 'undo', null, () => d.onUndo(), isMac ? '⌘Z' : 'Ctrl+Z'),
+    iconBtn('ed', 'redo', null, () => d.onRedo(), isMac ? '⇧⌘Z' : 'Ctrl+Y'),
     iconBtn('', 'fit', 'F', () => d.onFit()),
   );
 
@@ -137,6 +140,7 @@ export function createStatusbar(d: StatusbarDeps): Statusbar {
     if (mode !== shownMode) {
       shownMode = mode;
       symBtn.setAttribute('aria-label', MODE[mode]);
+      symBtn.title = `symmetry: ${MODE[mode]} (M)`;
       symBtn.replaceChildren(icon(`sym-${mode}`), kbd('M'));
     }
     press(symBtn, mode !== 'none');

@@ -4,9 +4,11 @@ import { buildArrangement } from '../../src/kernel/index';
 import { createStatusbar } from '../../src/ui/statusbar';
 import { starters } from './starters';
 
+vi.mock('../../src/ui/platform', () => ({ isMac: false })); // the hover titles name Ctrl, whatever runs the tests
+
 type L = (e: unknown) => void;
 class FakeEl {
-  tag: string; className = ''; textContent = ''; innerHTML = ''; hidden = false; type = '';
+  tag: string; className = ''; textContent = ''; innerHTML = ''; title = ''; hidden = false; type = '';
   children: FakeEl[] = []; listeners: Record<string, L[]> = {}; attrs: Record<string, string> = {};
   classList = { toggle: (_c: string, _on?: boolean) => undefined };
   setAttribute(k: string, v: string) { this.attrs[k] = v; }
@@ -68,11 +70,13 @@ test('every bar button does its action, then hands focus back to the canvas', ()
   expect(focusCanvas).toHaveBeenCalledTimes(labels.length);
 });
 
-test('a named button shows its icon and key, not its name', () => {
+test('a named button shows its icon and key, and its name only on hover', () => {
   const { button } = setup();
-  for (const [l, key] of [['segmentS', 'S'], ['guideG', 'G'], ['offM', 'M'], ['undo', ''], ['fitF', 'F']]) {
+  const named = [['segmentS', 'S', 'segment (S)'], ['guideG', 'G', 'guide (G)'], ['offM', 'M', 'symmetry: off (M)'], ['undo', '', 'undo (Ctrl+Z)'], ['redo', '', 'redo (Ctrl+Y)'], ['fitF', 'F', 'fit (F)']];
+  for (const [l, key, title] of named) {
     const b = button(l);
     expect(b.text()).toBe(key);
+    expect(b.title).toBe(title);
     expect(b.all().some(c => c.innerHTML.startsWith('<svg'))).toBe(true);
   }
 });
@@ -83,6 +87,7 @@ test('the symmetry button swaps its icon with the mode', () => {
   const off = svg('offM');
   bar.setSymMode('mirror');
   const mirror = svg('mirrorM');
+  expect(button('mirrorM').title).toBe('symmetry: mirror (M)');
   bar.setSymMode('full');
   expect(new Set([off, mirror, svg('fullM')]).size).toBe(3);
 });
