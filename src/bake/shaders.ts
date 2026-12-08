@@ -715,17 +715,22 @@ void main() {
     float seam = (1.0 - smoothstep(0.6, 1.4, e)) * smoothstep(0.25, 0.55, pnoise(qw, slab, 0.6 * cp, uSeed + 26u));
     seamAll = mix(0.7 * seam, edge * smoothstep(0.05, 0.4, zone), k);
   }
-  // Swirl: the stone folded like stirred paint. Domain-warp the point twice (each warp fed by the last, so
-  // the folds curl into eddies), then cut a slow noise there into bands: light ones in the fine colour, dark
+  // Swirl: the stone folded like stirred paint. Stir the point (below), then cut a noise there into bands: light ones in the fine colour, dark
   // ones in the vein colour, the base between. More swirl warps harder and packs the bands closer.
   if (uSwirl > 0.0) {
-    vec2 sc = vec2(1.0 + 2.0 * uStreak, 1.0) * (160.0 + 20.0 * uWidthMm);
+    vec2 sc = vec2(1.0 + 2.0 * uStreak, 1.0) * (300.0 + 30.0 * uWidthMm);
+    // Stir: step the point along a curl-noise flow a few times. A divergence-free flow stretches the noise
+    // into long folded ribbons and curls it into eddies, as stirring paint does. One loop, so FXC compiles
+    // the noise body once.
     vec2 wq = q;
-    for (int l = 0; l < 2 * uOne; l++) {
-      uint sl = uSeed + 90u + 7u * uint(l);
-      wq = q + (0.5 + 1.5 * uSwirl) * sc.y * (vec2(fbm(wq, slab, sc, sl, 5, 0.5), fbm(wq, slab, sc, sl + 3u, 5, 0.5)) - 0.5);
+    float h = 0.02 * sc.y, stepMm = (0.05 + 0.15 * uSwirl) * sc.y;
+    for (int l = 0; l < 10 * uOne; l++) {
+      float n0 = fbm(wq, slab, vec2(sc.y), uSeed + 90u, 2, 0.5);
+      float nx = fbm(wq + vec2(h, 0.0), slab, vec2(sc.y), uSeed + 90u, 2, 0.5), ny = fbm(wq + vec2(0.0, h), slab, vec2(sc.y), uSeed + 90u, 2, 0.5);
+      vec2 v = vec2(ny - n0, -(nx - n0)) / h * sc.y;
+      wq += stepMm * v / max(1.0, length(v));
     }
-    float t = fbm(wq, slab, 0.8 * sc, uSeed + 105u, 5, 0.5);
+    float t = fbm(wq, slab, 0.5 * sc, uSeed + 105u, 4, 0.55);
     float K = 3.0 + 9.0 * uSwirl;
     float b = fract(t * K);
     // Bands narrower than a texel or two fade to their mean instead of aliasing into moiré.

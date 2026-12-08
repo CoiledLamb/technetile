@@ -62,9 +62,9 @@ export const MARBLE_PRESETS: Record<PresetName, MarblePreset> = {
   grigio: { veins: 0.15, widthMm: 0.6, branching: 0.6, alignment: 0.3, cloud: 1, grain: 1, contrast: 0.55, fracture: 0, wash: 0.4, streak: 0.1, swirl: 0, finish: 'honed', colours: { base: '#6b6862', vein: '#f3f0ea', fine: '#ebe7df' } },
   verde: { veins: 0, widthMm: 4, branching: 0, alignment: 0.5, cloud: 0.4, grain: 0.1, contrast: 0.7, fracture: 0, wash: 0, streak: 0.6, swirl: 0.7, finish: 'polished', colours: { base: '#1f6b33', vein: '#0c3518', fine: '#b9d6b6' } },
   azul: { veins: 0, widthMm: 3, branching: 0, alignment: 0.5, cloud: 0.8, grain: 0.1, contrast: 0.6, fracture: 0, wash: 0, streak: 0.5, swirl: 0.9, finish: 'polished', colours: { base: '#5d7690', vein: '#22364c', fine: '#c9d3dc' } },
-  oro: { veins: 0.1, widthMm: 3, branching: 0.5, alignment: 0.3, cloud: 0.5, grain: 0.1, contrast: 0.8, fracture: 0.45, wash: 0, streak: 0.5, swirl: 0, finish: 'polished', colours: { base: '#d9d8d4', vein: '#a8782e', fine: '#7d7c7a' } },
-  portoro: { veins: 0.1, widthMm: 3, branching: 0.5, alignment: 0.3, cloud: 0.2, grain: 0.1, contrast: 0.8, fracture: 0.45, wash: 0, streak: 0.5, swirl: 0, finish: 'polished', colours: { base: '#0e0d0c', vein: '#b08a4a', fine: '#2a2724' } },
-  rosso: { veins: 0.3, widthMm: 1, branching: 0.8, alignment: 0.3, cloud: 0.9, grain: 0.3, contrast: 0.9, fracture: 0.4, wash: 0, streak: 0.5, swirl: 0, finish: 'polished', colours: { base: '#8a1a14', vein: '#f2ece6', fine: '#4a0c0a' } },
+  oro: { veins: 0.1, widthMm: 5, branching: 0.5, alignment: 0.3, cloud: 0.5, grain: 0.1, contrast: 0.9, fracture: 0.45, wash: 0, streak: 0.5, swirl: 0, finish: 'polished', colours: { base: '#d9d8d4', vein: '#a8782e', fine: '#7d7c7a' } },
+  portoro: { veins: 0.1, widthMm: 4, branching: 0.5, alignment: 0.3, cloud: 0.2, grain: 0.1, contrast: 0.8, fracture: 0.45, wash: 0, streak: 0.5, swirl: 0, finish: 'polished', colours: { base: '#0e0d0c', vein: '#b08a4a', fine: '#2a2724' } },
+  rosso: { veins: 0.9, widthMm: 1.2, branching: 1, alignment: 0.3, cloud: 0.9, grain: 0.3, contrast: 0.9, fracture: 0, wash: 0, streak: 0.5, swirl: 0, finish: 'polished', colours: { base: '#8a1a14', vein: '#f2ece6', fine: '#4a0c0a' } },
 };
 
 /** The preset m matches exactly (seed and flow aside), if any. */
