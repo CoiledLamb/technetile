@@ -378,7 +378,7 @@ float veinNear(float w) { return 1.85 * (w + 0.8) + 0.75 * (0.6 * w + 0.3) + 0.5
 float washR(float w) { return 2.0 * w + 3.0; }
 float segReach(float w, float tier) { return tier > 0.5 ? veinNear(w) : max(veinNear(w), 1.85 * washR(w)); }
 // The strongest main-vein wash the vein loop found at q, read and cleared by finishVeins.
-float gWash = 0.0, gSwell = 0.0;
+float gWash = 0.0, gSwell = 0.0, gTex = 0.0, gSide = 0.0;
 
 int vStart(int b, bool w) { return texelFetch(uVIdx, at((w ? uVOff.y : 0) + b, uVIdxW), 0).r; }
 int vItem(int k, bool w) { return texelFetch(uVIdx, at((w ? uVOff.z : uVOff.x) + k, uVIdxW), 0).r; }
@@ -427,19 +427,27 @@ void veinSeg(vec2 q, int s, bool w, inout float bold, inout float fine, inout fl
   if (disp > 9.0) {
     disp = (pnoise(q, slab, 2.4, uSeed + 4u) - 0.5) + 0.5 * (pnoise(q, slab, 0.9, uSeed + 5u) - 0.5);
     gSwell = 0.6 * pnoise(q, slab, 30.0, uSeed + 8u) + 0.4 * pnoise(q, slab, 11.0, uSeed + 9u);
+    gTex = 0.65 * pnoise(q, slab, vec2(14.0, 5.0), uSeed + 10u) + 0.35 * pnoise(q, slab, 4.0, uSeed + 11u);
+    gSide = pnoise(q, slab, 220.0, uSeed + 13u) > 0.5 ? 1.0 : -1.0;
   }
-  // Veins pinch along their run and now and then break off, thin ones more often (never wider than vw, so the
-  // reach above still holds).
-  vw *= 0.3 + 0.7 * smoothstep(0.2, 0.65, gSwell);
+  // Branches and hairlines pinch along their run (mains carry their own width profile) and now and then break
+  // off, thin ones more often (never wider than vw, so the reach above still holds).
+  if (tier > 0.5) vw *= 0.3 + 0.7 * smoothstep(0.2, 0.65, gSwell);
   float it = mix(s1.z - 2.0 * tier, s1.w, t) * smoothstep(tier < 0.5 ? 0.1 : 0.2, tier < 0.5 ? 0.2 : 0.32, gSwell);
-  float dd = d + disp * (0.6 * vw + 0.3);
+  // Fine raggedness capped so wide veins aren't hairy; a slower wobble (part of gTex) bulges and nicks their edges.
+  float dd = d + disp * (min(0.6 * vw, 1.2) + 0.3) + (gTex - 0.5) * 0.45 * vw * smoothstep(2.0, 8.0, vw);
   float core = stripBox(dd, min(uFoot, FOOT_CAP), 0.5 * vw);
-  float hr = vw + 0.8;
+  // The halo bleeds wider on one side of a vein (which side wanders slowly), and tighter on the other.
+  vec2 qa = q - a;
+  float side = gSide * sign(ab.x * qa.y - ab.y * qa.x);
+  float hr = (vw + 0.8) * (side > 0.0 ? 1.4 : 0.55);
   // Contrast 0.5 is the plain strength; up to 1 it doubles a vein's intensity and halo, down to 0 it fades them.
   float gain = 2.0 * uContrast;
   float halo = min(1.0, 0.3 * gain) * exp(-(dd * dd) / (hr * hr));
   // Wide veins read darker than thin ones.
   float v = min(1.0, it * gain * (0.75 + 0.5 * smoothstep(1.5, 16.0, vw))) * (core + (1.0 - core) * halo);
+  // Wide veins are cloudy inside, not a flat fill.
+  v *= mix(1.0, 0.55 + 0.6 * gTex, core * smoothstep(2.5, 10.0, vw));
   if (tier < 1.5) bold = max(bold, v); else fine = max(fine, v);
 }
 
