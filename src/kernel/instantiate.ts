@@ -210,16 +210,19 @@ function strokePoint(r: Resolved | undefined, f: number, ctx: Ctx): Vec2 | null 
 
 /**
  * The stroke points the editor offers as snaps (period copy 0): the midpoint of every user segment
- * and arc, and four points of every full circle (f 0, ¼, ½, ¾). Skeleton strokes have none (their
- * midpoints are grid snaps), periodic lines have none. Pass the pre-erasure strokes.
+ * and arc, and points round every full circle at the lattice's own angles (every 45° on a square
+ * lattice, every 30° on a triangle or hexagon one). Skeleton strokes have none (their midpoints are
+ * grid snaps), periodic lines have none. Pass the pre-erasure strokes.
  */
 export function strokePoints(g: Geometry, resolved: Resolved[]): { s: string; f: Rat; p: Vec2 }[] {
   const ctx = context(g);
   const user = new Set(g.strokes.map(s => s.id));
+  const steps = g.skeleton.lattice === 'square' ? 8 : 12;
+  const round: Rat[] = Array.from({ length: steps }, (_, k) => [k, steps]);
   const out: { s: string; f: Rat; p: Vec2 }[] = [];
   for (const r of resolved) {
     if (!user.has(r.stroke)) continue;
-    const fs: Rat[] = r.closed && r.curves[0]?.kind === 'arc' ? [[0, 1], [1, 4], [1, 2], [3, 4]] : [[1, 2]];
+    const fs: Rat[] = r.closed && r.curves[0]?.kind === 'arc' ? round : [[1, 2]];
     for (const f of fs) { const p = strokePoint(r, f[0] / f[1], ctx); if (p) out.push({ s: r.stroke, f, p }); }
   }
   return out;

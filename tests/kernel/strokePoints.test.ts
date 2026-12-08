@@ -68,7 +68,7 @@ test('validation: s names a stroke id, f is a fraction in [0, 1], near is a latt
   }
 });
 
-test('candidates: segment and arc midpoints, circle points, none on skeleton strokes or lines; a crossing keeps a shared point', () => {
+test('candidates: segment and arc midpoints, circle points every 45°, none on skeleton strokes or lines; a crossing keeps a shared point', () => {
   const e = seg('e', g(0, 0, [0, 1], [1, 6]), g(0, 0, [1, 2], [1, 6])); // (0,50) → (150,50)
   const small = arc('c', g(0, 0, [1, 2], [1, 2]), g(0, 0, [3, 4], [1, 2])); // centre (150,150), r 75
   const l = line('l', g(0, 0, [0, 1], [1, 2]), g(0, 0, [1, 1], [1, 2])); // y = 150: meets the circle at its f 0 and ½ points
@@ -79,7 +79,17 @@ test('candidates: segment and arc midpoints, circle points, none on skeleton str
   expect(ps.some(at([75, 50]))).toBe(true);   // e's midpoint
   expect(ps.some(at([150, 225]))).toBe(true); // the circle's top
   expect(ps.some(at([150, 75]))).toBe(true);  // its bottom
+  expect(ps.some(at([150 + 75 * Math.SQRT1_2, 150 + 75 * Math.SQRT1_2]))).toBe(true); // and every 45° on a square lattice
   expect(ps.some(at([225, 150]))).toBe(false); // f 0 is a crossing with l: the x-snap keeps it
   expect(pts.some(s => s.ref.k === 'x' && at([225, 150])(s))).toBe(true);
   expect(ps.some(at([150, 0])) || ps.some(at([0, 150]))).toBe(false); // nothing from skeleton strokes or the line
+});
+
+test('triangle and hexagon lattices: circle points every 30°', () => {
+  const base: Geometry = { ...greyCube(), skeleton: { lattice: 'hexagon', cellMm: [200, 200], rotationDeg: 0, drop: [0, 1] } };
+  const c = arc('c', g(0, 0, [0, 1], [0, 1]), g(0, 0, [1, 2], [0, 1]));
+  const ps = intersectionSnapCandidates(withStrokes(base, [c]), [[-400, -400], [400, 400]]).filter(s => s.ref.k === 'p');
+  const fs = new Set(ps.map(s => { const f = (s.ref as Extract<SnapRef, { k: 'p' }>).f; return f[0] / f[1]; }));
+  expect(fs.has(1 / 12)).toBe(true);
+  expect([...fs].every(f => Number.isInteger(f * 12))).toBe(true);
 });
