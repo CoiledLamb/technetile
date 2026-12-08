@@ -118,7 +118,8 @@ export function resolveRuleSet(rule: RuleSet, wildness: Wildness): Resolved {
     families: roundR(lr(rule.hues.families, w.hue)), familiesLoose: [...rule.hues.families.loose] as Range, spacing: rule.hues.spacing,
     familyWidth: lerp(rule.hues.familyWidth.strict, rule.hues.familyWidth.loose, w.hue),
     wells: (rule.hues.wells ?? 0) * (1 - 0.5 * w.hue),
-    farSecond: rule.hues.farSecond ?? 0,
+    // far second families only on neutral grounds (Gemini review): on a coloured ground they clash
+    farSecond: rule.ground.chroma.strict[1] > 0.03 ? 0 : rule.hues.farSecond ?? 0,
     body: lr(rule.chroma.body, w.chroma),
     accentCount: rule.accent ? roundR(lr(rule.accent.count, w.chroma)) : [0, 0],
     accentChroma: rule.accent ? [...rule.accent.chroma] as Range : [0, 0],

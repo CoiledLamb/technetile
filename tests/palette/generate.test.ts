@@ -43,7 +43,8 @@ describe('generate', () => {
   });
   test('deterministic', () => expect(generate(rule, star, 7)).toEqual(generate(rule, star, 7)));
   test('changing hueFamilies keeps L', () => {
-    const a = generate(rule, star, 5, { hueFamilies: 2 }), b = generate(rule, star, 5, { hueFamilies: 3 });
+    // the mineral envelope is hue-dependent and can make minDE nudge L, so it's off for this layer check
+    const a = generate(rule, star, 5, { hueFamilies: 2, mineralEnvelope: false }), b = generate(rule, star, 5, { hueFamilies: 3, mineralEnvelope: false });
     const moved = new Set([...a.report.clamped, ...b.report.clamped, ...a.report.notes.join(' ').split(' '), ...b.report.notes.join(' ').split(' ')]);
     for (const id of Object.keys(a.colours)) if (!moved.has(id)) expect(Math.abs(a.colours[id].oklch.L - b.colours[id].oklch.L)).toBeLessThan(1e-12);
   });

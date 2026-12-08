@@ -11,6 +11,7 @@ import { assignLightness, findGaps, listedBands, nearestBand } from './lightness
 const NEAR_BLACK: [number, number] = [0.26, 0.3];
 import { layerRng } from './rng';
 import { pullToWells } from './wells';
+import { mineralEnvelope } from './envelope';
 import { resolveRuleSet } from './ruleset';
 import type { GenerateOptions, OKLCH, PaletteResult, PlacementInfo, Range, RuleSet } from './types';
 
@@ -98,7 +99,10 @@ export function generateOnce(rule: RuleSet, p: PlacementInfo, seed: number, opts
     }
   }
   const farIdx = (r.spacing === 'opposed' || r.spacing === 'split') && centres.length >= r.families[1] && centres.length >= 2 ? centres.length - 1 : -1;
-  const groundHue = centres[0] ?? 0;
+  // A near-white ground is tinted toward the main family, but only as cream (85°) or blue-white
+  // (250°): tin glazes go warm or cool, never pink or lilac.
+  const mainHue = centres[0] ?? 0;
+  const groundHue = r.groundChroma[1] <= 0.03 ? (circDist(mainHue, 85) <= circDist(mainHue, 250) ? 85 : 250) : mainHue;
   for (const a of accents) {
     if (r.accentHueRange) { const [lo, hi] = r.accentHueRange; hues[a] = { family: -1, hue: lo + hrng() * ((hi >= lo ? hi : hi + 360) - lo) }; }
     else if (o.hueGrowth && farIdx >= 0) hues[a] = { family: farIdx, hue: centres[farIdx] };
@@ -129,7 +133,8 @@ export function generateOnce(rule: RuleSet, p: PlacementInfo, seed: number, opts
       const sep = isSep(id);
       const h = id === ground || sep ? groundHue : hues[id]?.hue ?? groundHue;
       const C = sep ? Math.min(chroma[id], r.groundChroma[1]) : chroma[id];
-      const fitted = toSrgb8({ L: L[id], C, h });
+      const env = o.mineralEnvelope === false ? (x: OKLCH) => x : mineralEnvelope;
+      const fitted = toSrgb8(env({ L: L[id], C, h }));
       if (fitted.movedL) clamped.push(id);
       oklch[id] = fitted.oklch;
     }
@@ -151,7 +156,7 @@ export function generateOnce(rule: RuleSet, p: PlacementInfo, seed: number, opts
   for (const s of p.slots) {
     const id = s.id;
     if (locked.has(id)) { colours[id] = { oklch: lockedMap[id], srgb8: toSrgb8(lockedMap[id]).srgb8 }; continue; }
-    const f = toSrgb8(d.colours[id]);
+    const f = toSrgb8(o.mineralEnvelope === false ? d.colours[id] : mineralEnvelope(d.colours[id]));
     if (f.movedL && !clamped.includes(id)) clamped.push(id);
     colours[id] = { oklch: f.oklch, srgb8: f.srgb8 };
   }

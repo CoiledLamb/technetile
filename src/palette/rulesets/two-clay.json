@@ -1,8 +1,8 @@
 {
-  "version": 5,
+  "version": 6,
   "id": "two-clay",
   "name": "two clay",
-  "about": "a warm clay body, a paler inlay and sometimes a darker clay, across modest lightness gaps",
+  "about": "two clays: a deep fired terracotta or umber body and a pale buff inlay, warm and never olive",
   "evidence": [
     "research §1.4"
   ],
@@ -20,14 +20,14 @@
     }
   },
   "bands": {
-    "mid-light": {
+    "light": {
       "strict": [
-        0.7,
-        0.78
+        0.8,
+        0.86
       ],
       "loose": [
-        0.66,
-        0.8
+        0.76,
+        0.88
       ]
     },
     "mid-dark": {
@@ -78,8 +78,8 @@
       "loose": 16
     },
     "range": [
-      20,
-      85
+      25,
+      65
     ]
   },
   "chroma": {
@@ -96,8 +96,8 @@
   },
   "neighbours": {
     "minDL": {
-      "strict": 0.12,
-      "loose": 0.08
+      "strict": 0.15,
+      "loose": 0.1
     },
     "bodyDE": 0.03
   },

@@ -66,6 +66,8 @@ export interface GenerateOptions {
   accentLoudness: number;
   /** Pull hue families toward the historical colourants (research §1.1). Default on; the rule-set sets the strength. */
   pigmentWells?: boolean;
+  /** hue-conditioned chroma/hue limits (envelope.ts). Default on. */
+  mineralEnvelope?: boolean;
   locked?: Record<string, OKLCH>;
   avoid?: Record<string, OKLCH>[];
 }

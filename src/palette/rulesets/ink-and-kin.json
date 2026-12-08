@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "id": "ink-and-kin",
   "name": "ink and kin",
   "about": "light ground, two neighbouring hue families across three bands",
@@ -7,27 +7,27 @@
     "research §1.2"
   ],
   "ground": {
-    "band": "light",
+    "band": "very-light",
     "chroma": {
       "strict": [
-        0,
-        0.008
+        0.008,
+        0.022
       ],
       "loose": [
-        0,
-        0.02
+        0.004,
+        0.03
       ]
     }
   },
   "bands": {
-    "light": {
+    "very-light": {
       "strict": [
-        0.84,
-        0.9
+        0.9,
+        0.94
       ],
       "loose": [
-        0.8,
-        0.92
+        0.87,
+        0.95
       ]
     },
     "mid": {
