@@ -66,7 +66,8 @@ interface Paths {
 const WIDTH = { ink: 1, grooveOuter: 4, grooveInner: 2, inlay: 3, hair: 1, hover: 2, edge: 3, cross: 1.5 };
 const DASH_GUIDE = [4, 4];
 const TILE_MIN_COPIES = 256;      // this many period copies on screen: repeat one tile instead
-const TILE_MAX_PX = 4096 * 4096; // a bigger tile than this: draw copy by copy
+const TILE_MAX_PX = 4096 * 4096; // a bigger tile than this (or a side over TILE_MAX_SIDE): draw copy by copy
+const TILE_MAX_SIDE = 8192;
 const HATCH_PX = 6;      // slivers: accent diagonals this far apart, in CSS px
 
 function addCurve(p: Path2D, c: Curve): void {
@@ -179,8 +180,8 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
       // zoom costs the same at any distance (and no copy past COPY_CAP goes missing).
       const rect = p.arr.rect;
       const tw = rect ? Math.round(rect.wMm * k) : 0, th = rect ? Math.round(rect.hMm * k) : 0;
-      if (rect && copies.length >= TILE_MIN_COPIES && tw >= 1 && th >= 1 && tw * th <= TILE_MAX_PX) {
-        const tkey = [p, k, state.selection, state.selectedClass, isViewOnly()];
+      if (rect && copies.length >= TILE_MIN_COPIES && tw >= 1 && th >= 1 && tw <= TILE_MAX_SIDE && th <= TILE_MAX_SIDE && tw * th <= TILE_MAX_PX) {
+        const tkey = [p, k, dpr, state.selection, state.selectedClass, isViewOnly()];
         tile ??= document.createElement('canvas');
         if (!same(tileKey, tkey)) {
           tileKey = tkey;
@@ -190,8 +191,10 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
             const dx = i * A[0] + j * B[0], dy = i * A[1] + j * B[1];
             t.setTransform(k, 0, 0, -k, dx * k, (rect.hMm - dy) * k);
           };
-          const tileCopies = periodCopies(p.period, [0, 0], [rect.wMm, rect.hMm]);
-          const tileGuides = gp > 0 ? periodCopies(p.period, [-gp, -gp], [rect.wMm + gp, rect.hMm + gp]) : tileCopies;
+          // Copies a stroke's width reaches over the tile's edge count too: a joint on the edge is drawn whole.
+          const m = px(WIDTH.grooveOuter / 2 + 2);
+          const tileCopies = periodCopies(p.period, [-m, -m], [rect.wMm + m, rect.hMm + m]);
+          const tileGuides = periodCopies(p.period, [-gp - m, -gp - m], [rect.wMm + gp + m, rect.hMm + gp + m]);
           drawStill(tile.getContext('2d')!, tw, th, placeTile, tileCopies, tileGuides);
         }
         const pat = bc.createPattern(tile, 'repeat')!;
@@ -205,6 +208,8 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
       }
       bc.strokeStyle = colors.accent;
       bc.lineWidth = px(WIDTH.hair);
+      bc.lineJoin = 'round';
+      bc.lineCap = 'butt';
       bc.setLineDash([]);
       place(bc, 0, 0);
       bc.stroke(p.outline); // the base repeat unit only, once
