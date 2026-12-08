@@ -14,7 +14,7 @@ technetile is an MIT-licensed browser tool that generates periodic floor-tile pa
 ## Sources
 
 - The wordmark is outlined from [Modulotile](https://github.com/CoiledLamb/modulotile) Solid (SIL Open Font License 1.1).
-- The favicon and banner are a placeholder tumbling-blocks cube, built by `assets/build_brand.py`.
+- The favicon and README banner are built from the header mark and wordmark by `assets/build_brand.py`.
 
 - Owen Jones, *The Grammar of Ornament* (1856): https://archive.org/details/grammarornament00Jone
 - Jules Bourgoin, *Les éléments de l'art arabe : le trait des entrelacs* (1879): [INHA](https://bibliotheque-numerique.inha.fr/collection/item/5382-les-elments-de-lart-arabe-le-trait-des-entrelacs), [Gallica](https://gallica.bnf.fr/ark:/12148/bpt6k54938872)
