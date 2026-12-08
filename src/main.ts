@@ -12,7 +12,7 @@ import { createSidebar, type Sidebar } from './ui/sidebar';
 import { createPresets, type Presets } from './ui/presets';
 import { createThumbs } from './ui/thumbs';
 import { createStatusbar } from './ui/statusbar';
-import { createPersistence, loadInitial, SAVE_DEBOUNCE_MS } from './ui/persistence';
+import { createPersistence, loadInitial, onPageHide, SAVE_DEBOUNCE_MS } from './ui/persistence';
 import { loadEntries } from './ui/library';
 import { createSlotStore } from './ui/slotStore';
 import { createSession, type Session } from './ui/session';
@@ -251,7 +251,7 @@ async function start(): Promise<void> {
     },
   });
   layout.canvas.focus({ preventScroll: true });
-  window.addEventListener('pagehide', () => { persistence.flush(); sess.discardIfUnchanged(); });
+  window.addEventListener('pagehide', e => onPageHide(e, persistence, sess));
 
   if (import.meta.env.DEV) (window as unknown as { __tt: unknown }).__tt = { history: () => hist(), openSlot, commit, redrawMs: () => view2d.redrawMs() };
 }

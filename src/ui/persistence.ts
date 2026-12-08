@@ -99,3 +99,10 @@ export function createPersistence(store: SlotStore, session: Session, _onNotice:
     },
   };
 }
+
+/** The page is going away: write what is pending; an unchanged edit copy cleans itself up only when the page
+ *  is really unloading (a page kept for Back/Forward, `persisted`, keeps its open slot). */
+export function onPageHide(e: { persisted: boolean }, persistence: Persistence, session: Session): void {
+  persistence.flush();
+  if (!e.persisted) session.discardIfUnchanged();
+}

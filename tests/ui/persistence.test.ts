@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { GREY_CUBE, type Recipe } from '../../src/editor/recipe';
 import { builtinSlots, plainRecipe } from '../../src/editor/slots';
 import { encodeRecipe } from '../../src/ui/hashCodec';
-import { createPersistence, loadInitial, SAVE_DEBOUNCE_MS } from '../../src/ui/persistence';
+import { createPersistence, loadInitial, onPageHide, SAVE_DEBOUNCE_MS } from '../../src/ui/persistence';
 import { createSession } from '../../src/ui/session';
 import { createSlotStore, INDEX_KEY, LEGACY_KEY, SLOT_PREFIX } from '../../src/ui/slotStore';
 
@@ -152,6 +152,18 @@ describe('persistence', () => {
     const b = await boot(storage, JSON.parse(hash!).hash, tab);
     expect(b.session.openId()).not.toBe(id);
     expect(b.store.index().own.some(o => o.id === id)).toBe(false);
+  });
+
+  test('a pagehide into the back/forward cache keeps the open copy', async () => {
+    const storage = new FakeStorage();
+    const a = await boot(storage);
+    a.session.forkForEdit();
+    const id = a.session.openId();
+    onPageHide({ persisted: true }, a.persistence, a.session);
+    expect(a.session.openId()).toBe(id);
+    expect(a.store.index().own.map(o => o.id)).toEqual([id]);
+    onPageHide({ persisted: false }, a.persistence, a.session);
+    expect(a.store.index().own).toEqual([]);
   });
 
   test('opening a slot and reloading at once opens that slot', async () => {
