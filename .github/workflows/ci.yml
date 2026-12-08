@@ -8,7 +8,7 @@ on:
     - cron: '0 9 * * *' # nightly full tier, 3 AM US Central
 
 # PRs and branch pushes run the fast tier. Nightly, manual runs and pushes to
-# main run the full tier (tests/tier.ts): every fuzz and variety recipe.
+# main run the full tier (tests/tier.ts): all 5000 fuzz recipes and the variety gate.
 env:
   TEST_TIER: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main') && 'full' || 'fast' }}
 
