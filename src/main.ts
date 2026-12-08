@@ -9,7 +9,7 @@ import { bakeNote, bakeRect } from './editor/bakePack';
 import { createBakeQueue, type BakeQueue } from './editor/bakeQueue';
 import type { Channel } from './editor/channels';
 import { lookOf, sameLook, type Look } from './editor/look';
-import { heightRange } from './editor/surface';
+import { extentOf, heightRange, type Surface } from './editor/surface';
 import type { BakedMaps, Baker } from './bake/baker';
 import type { Floor } from './ui/floor3d';
 import { buildLayout } from './ui/layout';
@@ -24,6 +24,12 @@ import { loadEntries } from './ui/library';
 import { createSlotStore } from './ui/slotStore';
 import { createSession, type Session } from './ui/session';
 import { askToKeep, loadPresetsFile, presetsFile, PRESET_FILE_NAME } from './ui/presetFile';
+import { createExportPanel, type ExportInfo } from './ui/exportPanel';
+import { PRESETS } from './export/presets';
+import { exportSize, squareFit } from './export/size';
+import { encodeRecipe } from './ui/hashCodec';
+import { slotName } from './editor/slots';
+import pkg from '../package.json';
 
 const host = document.getElementById('app');
 if (!host) throw new Error('#app missing');
@@ -297,6 +303,54 @@ async function start(): Promise<void> {
     rect: () => (latestBuilt ? bakeRect(latestBuilt) : null), // null whenever the baker can't bake
     focusCanvas,
   });
+
+  // Export: bakes the present floor at the chosen size in the preview's own context, then zips it.
+  const exportInfo = (): ExportInfo & { rect: { wMm: number; hMm: number }; squareExtent: [number, number] | null } | null => {
+    const b = latestBuilt, rect = b ? bakeRect(b) : null;
+    if (!b || !rect || !floor3d) return null;
+    const ext = extentOf(hist().present().surface, rect);
+    const open = sess.openId();
+    const slot = builtins.find(x => x.id === open) ?? store.index().own.find(o => o.id === open);
+    const sq = squareFit(rect, ext);
+    return {
+      rect, extentMm: [rect.wMm * ext[0], rect.hMm * ext[1]], name: slot ? slotName(slot) : 'technetile',
+      square: sq && { extentMm: [rect.wMm * sq.extent[0], rect.hMm * sq.extent[1]], stretch: sq.stretch },
+      squareExtent: sq && sq.extent,
+    };
+  };
+  const exporter = createExportPanel({
+    head: layout.head3d,
+    pane: layout.view3d.parentElement ?? layout.view3d,
+    presets: PRESETS,
+    info: exportInfo,
+    focusBack: focusCanvas,
+    async run(preset, res, o) {
+      const r = hist().present(), b = latestBuilt, f = floor3d, info = exportInfo();
+      if (!f || !b || !info) throw new Error('nothing to export');
+      if (!builtIsPresent(b, r)) throw new Error('still building, try again in a moment');
+      if (f.floor.renderer.getContext().isContextLost()) throw new Error('the 3D view lost its GPU context; try again');
+      const [{ exportZip }, hash] = await Promise.all([import('./export/bundle'), encodeRecipe(r)]);
+      let maps: BakedMaps | null = null;
+      try {
+        const sq = o.square && info.square && info.squareExtent ? { ...info.square, extent: info.squareExtent } : null;
+        // A square fit bakes more whole repeats and stretches them to res × res; the recipe itself is unchanged.
+        const surface: Surface = sq ? { ...r.surface, extent: sq.extent } : r.surface;
+        maps = f.baker.bake({ built: b, surface, material: r.material, sizePx: sq ? [res, res] : exportSize(info.extentMm, res) });
+        if (!maps) throw new Error('nothing to export');
+        return exportZip({
+          maps, recipe: r, name: info.name, preset, folder: o.folder || undefined, stretch: sq?.stretch,
+          shareUrl: `${location.origin}${location.pathname}#${hash}`, toolVersion: pkg.version,
+        });
+      } catch (e) {
+        console.error(e);
+        if (f.floor.renderer.getContext().isContextLost()) throw new Error(`${res} didn't fit in this GPU's memory; try a smaller size`);
+        throw e instanceof Error && e.message === 'nothing to export' ? e : new Error(`export failed at ${res}; try a smaller size`);
+      } finally {
+        maps?.dispose();
+      }
+    },
+  });
+  kernel.onBuilt(() => exporter.refresh());
 
   // Presets: thumbnails come from a worker of their own; the open slot's picture is the editor's own build.
   const thumbs = createThumbs(spawnThumb, {
