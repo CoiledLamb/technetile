@@ -76,8 +76,7 @@ export function createStatusbar(d: StatusbarDeps): Statusbar {
 
   const guideBtn = iconBtn('', 'guide', 'G', () => d.onGuide());
   const symBtn = btn('', '', null, () => d.onSym());
-  const symText = mk('span', '');
-  symBtn.append(symText, kbd('M'));
+  let shownMode: SymMode | null = null;
   const toggles = mk('div', 'grpb ed');
   toggles.append(guideBtn, symBtn);
 
@@ -135,7 +134,11 @@ export function createStatusbar(d: StatusbarDeps): Statusbar {
     noteBtn.hidden = n === 0;
     noteBtn.classList.toggle('on', failure !== null);
     ms.textContent = built ? `${Math.round(built.ms)} ms` : '';
-    symText.textContent = MODE[mode];
+    if (mode !== shownMode) {
+      shownMode = mode;
+      symBtn.setAttribute('aria-label', MODE[mode]);
+      symBtn.replaceChildren(icon(`sym-${mode}`), kbd('M'));
+    }
     press(symBtn, mode !== 'none');
     if (open) renderPanel();
   }

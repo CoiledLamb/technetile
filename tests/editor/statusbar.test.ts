@@ -70,11 +70,21 @@ test('every bar button does its action, then hands focus back to the canvas', ()
 
 test('a named button shows its icon and key, not its name', () => {
   const { button } = setup();
-  for (const [l, key] of [['segmentS', 'S'], ['guideG', 'G'], ['undo', ''], ['fitF', 'F']]) {
+  for (const [l, key] of [['segmentS', 'S'], ['guideG', 'G'], ['offM', 'M'], ['undo', ''], ['fitF', 'F']]) {
     const b = button(l);
     expect(b.text()).toBe(key);
     expect(b.all().some(c => c.innerHTML.startsWith('<svg'))).toBe(true);
   }
+});
+
+test('the symmetry button swaps its icon with the mode', () => {
+  const { bar, button } = setup();
+  const svg = (l: string) => button(l).all().find(c => c.innerHTML.startsWith('<svg'))!.innerHTML;
+  const off = svg('offM');
+  bar.setSymMode('mirror');
+  const mirror = svg('mirrorM');
+  bar.setSymMode('full');
+  expect(new Set([off, mirror, svg('fullM')]).size).toBe(3);
 });
 
 test('the symmetry button shows the mode; the pressed tool and toggles are marked', () => {
