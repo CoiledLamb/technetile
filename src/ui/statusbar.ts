@@ -26,6 +26,8 @@ export interface Statusbar {
   setBuilt(b: Built | null): void;
   setFailure(f: { code: string; message: string } | null): void;
   setNotes(notes: string[]): void;
+  /** Dims undo or redo (aria-disabled and class `off`) when there is nothing to step; the buttons stay clickable. */
+  setHistory(canUndo: boolean, canRedo: boolean): void;
   dispose(): void;
 }
 
@@ -84,11 +86,10 @@ export function createStatusbar(d: StatusbarDeps): Statusbar {
   toggles.append(guideBtn, symBtn);
 
   const hist = mk('div', 'grpb');
-  hist.append(
-    iconBtn('ed', 'undo', null, () => d.onUndo(), isMac ? '⌘Z' : 'Ctrl+Z'),
-    iconBtn('ed', 'redo', null, () => d.onRedo(), isMac ? '⇧⌘Z' : 'Ctrl+Y'),
-    iconBtn('', 'fit', 'F', () => d.onFit()),
-  );
+  const undoBtn = iconBtn('ed', 'undo', null, () => d.onUndo(), isMac ? '⌘Z' : 'Ctrl+Z');
+  const redoBtn = iconBtn('ed', 'redo', null, () => d.onRedo(), isMac ? '⇧⌘Z' : 'Ctrl+Y');
+  hist.append(undoBtn, redoBtn, iconBtn('', 'fit', 'F', () => d.onFit()));
+  const dim = (b: HTMLElement, can: boolean): void => { b.setAttribute('aria-disabled', String(!can)); b.classList.toggle('off', !can); };
 
   const sym = mk('b', 'sb-sym');
   const warnBtn = mk('button', 'sb-warn');
@@ -157,6 +158,7 @@ export function createStatusbar(d: StatusbarDeps): Statusbar {
     setBuilt(b) { built = b; render(); },
     setFailure(f) { failure = f; render(); },
     setNotes(n) { notes = n; render(); },
+    setHistory(canUndo, canRedo) { dim(undoBtn, canUndo); dim(redoBtn, canRedo); },
     dispose() { document.removeEventListener('pointerdown', onDown, true); document.removeEventListener('keydown', onKey, true); },
   };
 }

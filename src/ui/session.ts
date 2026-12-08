@@ -22,6 +22,8 @@ export interface Session {
   remove(): SlotId;
   /** True if the last action was a remove and nothing was committed since. */
   undoRemove(): boolean;
+  /** True while an undo of the last remove is available. */
+  canUndoRemove(): boolean;
   /** Any commit clears the undo-remove token. */
   noteCommit(): void;
 }
@@ -98,6 +100,7 @@ export function createSession(store: SlotStore, builtins: BuiltinSlot[]): Sessio
       switchTo(saved.slot.id);
       return true;
     },
+    canUndoRemove: () => removed !== null,
     noteCommit() { removed = null; },
   };
 }

@@ -114,3 +114,21 @@ describe('session', () => {
     expect(store.index().own[0].name).toBe('Named');
   });
 });
+
+describe('canUndoRemove', () => {
+  test('is true after a remove until anything commits, and after undoRemove it is false', () => {
+    const { session } = setup();
+    expect(session.canUndoRemove()).toBe(false);
+    session.history().commit(withDensity(plainRecipe('square'), 3));
+    session.saveAsNew();
+    session.remove();
+    expect(session.canUndoRemove()).toBe(true);
+    session.noteCommit();
+    expect(session.canUndoRemove()).toBe(false);
+    session.saveAsNew();
+    session.remove();
+    expect(session.canUndoRemove()).toBe(true);
+    expect(session.undoRemove()).toBe(true);
+    expect(session.canUndoRemove()).toBe(false);
+  });
+});

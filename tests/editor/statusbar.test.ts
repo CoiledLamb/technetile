@@ -127,3 +127,14 @@ test('Esc closes the panel and returns focus; outside click closes it and return
   expect(panel.hidden).toBe(true);
   expect(focusCanvas).toHaveBeenCalledTimes(1);
 });
+
+test('setHistory dims undo or redo with aria-disabled and leaves the titles alone', () => {
+  const { button, bar } = setup();
+  bar.setHistory(false, true);
+  expect(button('undo').attrs['aria-disabled']).toBe('true');
+  expect(button('redo').attrs['aria-disabled']).toBe('false');
+  expect(button('undo').title).toBe('undo (Ctrl+Z)');
+  expect(button('redo').title).toBe('redo (Ctrl+Y)');
+  button('undo').fire('click'); // a dimmed button is a harmless click, not a disabled one
+  expect(button('undo').attrs['disabled']).toBeUndefined();
+});

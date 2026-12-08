@@ -103,6 +103,8 @@ button, input, select { font: inherit; color: inherit; }
 .bar .grpb button:last-child { border-right: 0; }
 .bar .grpb button:hover { background: var(--rule); }
 .bar .grpb button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.bar .grpb button.off { opacity: 0.4; cursor: default; }
+.bar .grpb button.off:hover { background: transparent; }
 .bar .icon { display: inline-flex; vertical-align: middle; }
 .bar .icon svg { display: block; }
 .bar kbd { color: var(--line); margin-left: 5px; font: inherit; }
