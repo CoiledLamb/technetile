@@ -218,7 +218,7 @@ uniform int uVSegsW, uVStartsW, uVItemsW, uVSegsW1, uVStartsW1, uVItemsW1;
 uniform ivec2 uVGrid, uVGrid1;
 
 uniform vec3 uBaseCol, uVeinCol, uFineCol;
-uniform float uCloud, uRough;
+uniform float uCloud, uGrain, uContrast, uRough;
 uniform uint uSeed;
 uniform int uDebug;
 
@@ -342,8 +342,14 @@ vec3 groundAt(vec2 q, bool w) {
   vec2 slab = w ? uSlab1 : uSlab;
   float cloud = 0.5 * (pnoise(q, slab, 420.0, uSeed) - 0.5) + 0.3 * (pnoise(q, slab, 160.0, uSeed + 1u) - 0.5) + 0.2 * (pnoise(q, slab, 55.0, uSeed + 2u) - 0.5);
   float tint = pnoise(q, slab, 300.0, uSeed + 3u) - 0.5;
+  // Grain: speckle about 2 mm across (and a softer 6 mm octave), sharpened so it reads as specks, not haze.
+  // Dark specks are warmer than light ones: blue moves most, red least.
+  float g1 = pnoise(q, slab, 2.0, uSeed + 6u) - 0.5;
+  float g2 = pnoise(q, slab, 6.0, uSeed + 7u) - 0.5;
+  float grain = 0.7 * sign(g1) * pow(2.0 * abs(g1), 0.6) * 0.5 + 0.3 * g2;
   float luma = dot(uBaseCol, vec3(0.2126, 0.7152, 0.0722));
-  return (uBaseCol + (uBaseCol - luma) * tint * 0.6 * uCloud) * (1.0 + uCloud * 0.48 * cloud);
+  vec3 col = (uBaseCol + (uBaseCol - luma) * tint * 0.6 * uCloud) * (1.0 + uCloud * 0.48 * cloud);
+  return col * (1.0 + uGrain * 0.14 * grain * vec3(0.8, 1.0, 1.35));
 }
 
 // One vein segment's (bold, fine) at q: a crisp core box-filtered over the footprint, a soft halo, the
@@ -362,15 +368,18 @@ void veinSeg(vec2 q, int s, bool w, inout float bold, inout float fine, inout fl
   float dd = d + disp * (0.6 * vw + 0.3);
   float core = stripBox(dd, min(uFoot, FOOT_CAP), 0.5 * vw);
   float hr = vw + 0.8;
-  float halo = 0.3 * exp(-(dd * dd) / (hr * hr));
-  float v = it * (core + (1.0 - core) * halo);
+  // Contrast 0.5 is the plain strength; up to 1 it doubles a vein's intensity and halo, down to 0 it fades them.
+  float gain = 2.0 * uContrast;
+  float halo = min(1.0, 0.3 * gain) * exp(-(dd * dd) / (hr * hr));
+  // Wide veins read darker than thin ones.
+  float v = min(1.0, it * gain * (0.75 + 0.5 * smoothstep(1.5, 16.0, vw))) * (core + (1.0 - core) * halo);
   if (tier < 1.5) bold = max(bold, v); else fine = max(fine, v);
 }
 
 vec4 finishVeins(vec3 ground, float bold, float fine) {
   vec3 col = mix(ground, uVeinCol, bold);
   col = mix(col, uFineCol, fine * (1.0 - bold));
-  return vec4(col, uRough + 0.05 * max(bold, fine));
+  return vec4(col, uRough);
 }
 
 // (linear rgb, roughness) at point q of the slab, or of the extent when w: every vein in q's bin.

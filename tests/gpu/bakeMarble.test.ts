@@ -14,7 +14,7 @@ afterAll(() => { baker.dispose(); renderer().dispose(); renderer().forceContextL
 const T = 120_000;
 const surf = (patch: Partial<Surface> = {}): Surface => ({ ...DEFAULT_SURFACE, extent: [1, 1], ...patch });
 const marble = (patch: Partial<Marble> = {}): Marble => ({ ...MARBLE_DEFAULT, ...patch });
-const plain = marble({ veins: 0, branching: 0, cloud: 0 });
+const plain = marble({ veins: 0, branching: 0, cloud: 0, grain: 0 });
 const sizeFor = (rect: { wMm: number; hMm: number }, extent: [number, number], long = 256): [number, number] => {
   const w = rect.wMm * extent[0], h = rect.hMm * extent[1], l = Math.max(w, h);
   return [Math.max(4, Math.round((long * w) / l / 4) * 4), Math.max(4, Math.round((long * h) / l / 4) * 4)];

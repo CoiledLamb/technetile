@@ -16,7 +16,7 @@ describe('parseMaterial', () => {
   test('default values are exact', () => {
     expect(MARBLE_DEFAULT).toEqual({
       type: 'marble', seed: 1, veins: 0.35, widthMm: 4, branching: 0.4, flowDeg: 30, alignment: 0.5, cloud: 0.4,
-      finish: 'polished', colours: { base: '#ece8e1', vein: '#8e9196', fine: '#b4b6b9' },
+      grain: 0.3, contrast: 0.5, finish: 'polished', colours: { base: '#dcd9d3', vein: '#82807d', fine: '#a9a8a5' },
     });
   });
   test.each([
@@ -25,6 +25,8 @@ describe('parseMaterial', () => {
     ['branching', [0, 1], [-0.01, 1.01]],
     ['alignment', [0, 1], [-0.01, 1.01]],
     ['cloud', [0, 1], [-0.01, 1.01]],
+    ['grain', [0, 1], [-0.01, 1.01]],
+    ['contrast', [0, 1], [-0.01, 1.01]],
     ['widthMm', [0.2, 40], [0.19, 40.1]],
     ['flowDeg', [0, 179.99], [-0.01, 180]],
   ] as const)('%s: ends accepted, just outside refused', (k, good, bad) => {
@@ -32,6 +34,11 @@ describe('parseMaterial', () => {
     for (const v of bad) expect(refused(withField(k, v))).toBe(true);
     expect(refused(withField(k, NaN))).toBe(true);
     expect(refused(withField(k, '1'))).toBe(true);
+  });
+  test('grain and contrast may be absent, reading as the default', () => {
+    const { grain: _g, contrast: _c, ...old } = MARBLE_DEFAULT;
+    expect(ok({ ...old, grain: undefined })).toEqual(MARBLE_DEFAULT);
+    expect(ok(old)).toEqual(MARBLE_DEFAULT);
   });
   test('colours must be # plus six hex digits; upper case is lowered', () => {
     for (const c of ['#abc', 'abcdef', '#abcdeg', '#abcdef0', 7]) {

@@ -13,6 +13,10 @@ export interface Marble {
   flowDeg: number;
   alignment: number;
   cloud: number;
+  /** Fine speckle in the ground, 0–1. */
+  grain: number;
+  /** How hard the veins read against the ground, 0–1. */
+  contrast: number;
   finish: Finish;
   colours: { base: string; vein: string; fine: string };
 }
@@ -26,8 +30,10 @@ export const MARBLE_DEFAULT: Marble = {
   flowDeg: 30,
   alignment: 0.5,
   cloud: 0.4,
+  grain: 0.3,
+  contrast: 0.5,
   finish: 'polished',
-  colours: { base: '#ece8e1', vein: '#8e9196', fine: '#b4b6b9' },
+  colours: { base: '#dcd9d3', vein: '#82807d', fine: '#a9a8a5' },
 };
 
 export const WIDTH_MM: [number, number] = [0.2, 40];
@@ -43,15 +49,19 @@ export function parseMaterial(x: unknown): { material: Marble | null } | { error
   if (x === undefined) return { material: null };
   if (!isObject(x) || x.type !== 'marble') return bad;
   const { seed, veins, widthMm, branching, flowDeg, alignment, cloud, finish, colours } = x;
+  // grain and contrast came after the first marble recipes: absent reads as the default.
+  const grain = x.grain === undefined ? MARBLE_DEFAULT.grain : x.grain;
+  const contrast = x.contrast === undefined ? MARBLE_DEFAULT.contrast : x.contrast;
   if (!isNum(seed) || !Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) return bad;
   if (!unit(veins) || !unit(branching) || !unit(alignment) || !unit(cloud)) return bad;
+  if (!unit(grain) || !unit(contrast)) return bad;
   if (!isNum(widthMm) || widthMm < WIDTH_MM[0] || widthMm > WIDTH_MM[1]) return bad;
   if (!isNum(flowDeg) || flowDeg < 0 || flowDeg >= 180) return bad;
   if (finish !== 'polished' && finish !== 'honed') return bad;
   if (!isObject(colours) || !isColour(colours.base) || !isColour(colours.vein) || !isColour(colours.fine)) return bad;
   return {
     material: {
-      type: 'marble', seed, veins, widthMm, branching, flowDeg, alignment, cloud, finish,
+      type: 'marble', seed, veins, widthMm, branching, flowDeg, alignment, cloud, grain, contrast, finish,
       colours: { base: colours.base.toLowerCase(), vein: colours.vein.toLowerCase(), fine: colours.fine.toLowerCase() },
     },
   };
@@ -60,7 +70,8 @@ export function parseMaterial(x: unknown): { material: Marble | null } | { error
 export function sameMaterial(a: Marble | null, b: Marble | null): boolean {
   if (a === null || b === null) return a === b;
   return a.seed === b.seed && a.veins === b.veins && a.widthMm === b.widthMm && a.branching === b.branching
-    && a.flowDeg === b.flowDeg && a.alignment === b.alignment && a.cloud === b.cloud && a.finish === b.finish
+    && a.flowDeg === b.flowDeg && a.alignment === b.alignment && a.cloud === b.cloud
+    && a.grain === b.grain && a.contrast === b.contrast && a.finish === b.finish
     && a.colours.base === b.colours.base && a.colours.vein === b.colours.vein && a.colours.fine === b.colours.fine;
 }
 

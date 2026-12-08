@@ -161,7 +161,7 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     uSlab1: { value: new Vector2() }, uVSegs1: { value: null }, uVStarts1: { value: null }, uVItems1: { value: null },
     uVSegsW1: { value: 1 }, uVStartsW1: { value: 1 }, uVItemsW1: { value: 1 }, uVGrid1: { value: new Vector2(1, 1) },
     uBaseCol: { value: new Vector3() }, uVeinCol: { value: new Vector3() }, uFineCol: { value: new Vector3() },
-    uCloud: { value: 0 }, uRough: { value: 0 }, uSeed: { value: 0 }, uDebug: { value: 0 },
+    uCloud: { value: 0 }, uGrain: { value: 0 }, uContrast: { value: 0 }, uRough: { value: 0 }, uSeed: { value: 0 }, uDebug: { value: 0 },
   });
   const albedoMarbleMat = material(ALBEDO_FRAG, { ...albedoMat.uniforms, uMarble: { value: null }, uDebug: { value: 0 } });
   albedoMarbleMat.defines = { MARBLE: '' };
@@ -226,6 +226,8 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     (u.uVeinCol.value as Vector3).set(...linearColour(m.colours.vein));
     (u.uFineCol.value as Vector3).set(...linearColour(m.colours.fine));
     u.uCloud.value = m.cloud;
+    u.uGrain.value = m.grain;
+    u.uContrast.value = m.contrast;
     u.uRough.value = FINISH_ROUGH[m.finish];
     u.uSeed.value = m.seed >>> 0;
     u.uDebug.value = debug ? 1 : 0;
