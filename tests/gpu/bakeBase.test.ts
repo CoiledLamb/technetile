@@ -1,3 +1,4 @@
+import { NearestFilter, NearestMipmapNearestFilter } from 'three';
 import { afterAll, describe, expect, test } from 'vitest';
 import { createBaker, type MapName } from '../../src/bake/baker';
 import { srgbToLinear } from '../../src/editor/srgb';
@@ -13,6 +14,8 @@ const T = 60_000;
 describe('baker: base maps', () => {
   test('grey cube height spans the grout depth', () => {
     withMaps(baker.bake({ built: builtOf(GREY_CUBE), surface: surf(), sizePx: [1024, 1024] }), m => {
+      // Nearest, so the float32 height stays complete without OES_texture_float_linear.
+      expect([m.textures.height.minFilter, m.textures.height.magFilter]).toEqual([NearestMipmapNearestFilter, NearestFilter]);
       const h = channel(m.read('height', 0), 0);
       const min = h.reduce((a, b) => Math.min(a, b)), max = h.reduce((a, b) => Math.max(a, b));
       expect(min).toBeGreaterThanOrEqual(-2 - 1e-4);

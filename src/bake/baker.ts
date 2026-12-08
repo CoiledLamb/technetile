@@ -12,6 +12,7 @@ import {
   LinearMipmapLinearFilter,
   Mesh,
   NearestFilter,
+  NearestMipmapNearestFilter,
   NoBlending,
   OrthographicCamera,
   PlaneGeometry,
@@ -42,7 +43,7 @@ export type MapName = 'height' | 'albedo' | 'surface' | 'normal' | 'ao'; // surf
 export interface BakeRequest { built: Built; surface: Surface; sizePx?: [number, number] } // default previewSize
 export interface BakedMaps {
   size: [number, number]; levels: number; extentMm: [number, number];
-  textures: Record<MapName, Texture>;           // RepeatWrapping, LinearMipmapLinearFilter, our own levels
+  textures: Record<MapName, Texture>;           // RepeatWrapping, LinearMipmapLinearFilter (height: nearest), our own levels
   read(map: MapName, level: number): { w: number; h: number; data: Float32Array }; // RGBA floats, row 0 = mm y 0
   dispose(): void;
 }
@@ -59,8 +60,10 @@ const TEX_W = 4096; // data textures are laid out this wide at most
 
 // Albedo and surface are half-float: always filterable in WebGL2, where filtering float32 needs
 // OES_texture_float_linear (missing on iOS Safari). Half keeps colour well under a tenth of an 8-bit step.
-const MAPS: { name: MapName; format: PixelFormat; type: TextureDataType }[] = [
-  { name: 'height', format: RedFormat, type: FloatType },
+// Height stays float32 but nearest: it is read with texelFetch, and a linear float32 texture without
+// that extension is incomplete, which zeroes texelFetch too.
+const MAPS: { name: MapName; format: PixelFormat; type: TextureDataType; nearest?: true }[] = [
+  { name: 'height', format: RedFormat, type: FloatType, nearest: true },
   { name: 'albedo', format: RGBAFormat, type: HalfFloatType },
   { name: 'surface', format: RGBAFormat, type: HalfFloatType },
   { name: 'normal', format: RGBAFormat, type: FloatType },
@@ -168,10 +171,11 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     const sc = sceneOf(arr);
 
     const targets = {} as Record<MapName, WebGLRenderTarget>;
-    for (const { name, format, type } of MAPS) {
+    for (const { name, format, type, nearest } of MAPS) {
       const rt = new WebGLRenderTarget(size[0], size[1], {
         type, format, depthBuffer: false, generateMipmaps: false,
-        minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter, wrapS: RepeatWrapping, wrapT: RepeatWrapping,
+        minFilter: nearest ? NearestMipmapNearestFilter : LinearMipmapLinearFilter, magFilter: nearest ? NearestFilter : LinearFilter,
+        wrapS: RepeatWrapping, wrapT: RepeatWrapping,
       });
       rt.texture.mipmaps = new Array(levels).fill({}) as never; // three sizes the storage from this
       targets[name] = rt;
