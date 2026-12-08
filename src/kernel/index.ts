@@ -10,7 +10,7 @@ import type { Curve } from './curves';
 import { GeometryError } from './errors';
 import { faceRefOwners } from './faceRefs';
 import { varietyHash } from './hash';
-import { instantiate, resolveStrokes, strokeMeets, translatesNear, type Domain } from './instantiate';
+import { instantiate, resolveStrokes, strokeMeets, strokePoints, translatesNear, type Domain } from './instantiate';
 import { findRectPeriod, latticeBasis, periodTooLarge, periodVectors, toLattice } from './lattice';
 import { buildPlanar, type Planar } from './planar';
 import { glue, locateFace as locateTorusFace, type Torus } from './torus';
@@ -185,6 +185,16 @@ export function intersectionSnapCandidates(g: Geometry, windowMm: [Vec2, Vec2]):
         if (!inRange(near)) continue; // only the tolMm slack can reach past the range
         out.push({ ref: { k: 'x', a: m.a, b: m.b, near: [near[0] + 0, near[1] + 0] }, p: q });
       }
+    }
+  }
+  // Stroke points come after every crossing, so a point that is both keeps its x-snap.
+  for (const sp of strokePoints(pre, resolved)) {
+    for (const [i, j] of translatesNear([sp.p, sp.p], [lo, hi], { A, B })) {
+      const q: Vec2 = [sp.p[0] + i * A[0] + j * B[0] + 0, sp.p[1] + i * A[1] + j * B[1] + 0];
+      if (q[0] < lo[0] || q[0] > hi[0] || q[1] < lo[1] || q[1] > hi[1] || seen(q)) continue;
+      const near = toLattice(g.skeleton, q);
+      if (!inRange(near)) continue;
+      out.push({ ref: { k: 'p', s: sp.s, f: sp.f, near: [near[0] + 0, near[1] + 0] }, p: q });
     }
   }
   return out;

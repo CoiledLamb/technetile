@@ -7,7 +7,7 @@ import { nextSeq, type Recipe } from '../recipe';
 
 /** Strokes that name `id` in one of their snap refs (an x-snap's a or b). */
 function referencedBy(strokes: Stroke[], id: string): boolean {
-  const names = (r: SnapRef | undefined): boolean => r !== undefined && r.k === 'x' && (r.a === id || r.b === id);
+  const names = (r: SnapRef | undefined): boolean => r !== undefined && (r.k === 'x' ? r.a === id || r.b === id : r.k === 'p' && r.s === id);
   return strokes.some(s => s.id !== id && (s.kind === 'arc' ? [s.c, s.r, s.from, s.to] : [s.p, s.q]).some(names));
 }
 

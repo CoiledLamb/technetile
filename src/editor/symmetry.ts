@@ -196,12 +196,12 @@ function opsFor(stab: Symmetry[], mode: CopyMode): Symmetry[] {
   return m ? [stab[0], m] : [stab[0]];
 }
 
-/** The snap at q: a grid snap at the recipe's density first, else an intersection snap from the build. */
+/** The snap at q: a grid snap at the recipe's density first, else an intersection or stroke-point snap from the build. */
 function snapAt(sr: Recipe, built: Built, q: Vec2, tol: number, gridOnly: boolean): SnapRef | null {
   const g = nearestSnap(snapsNear(sr, built, q, tol, { gridOnly: true }), q);
   if (g) return g.ref;
   if (gridOnly) return null;
-  const x = nearestSnap(snapsNear(sr, built, q, tol).filter(c => c.ref.k === 'x'), q);
+  const x = nearestSnap(snapsNear(sr, built, q, tol).filter(c => c.ref.k !== 'g'), q);
   return x ? x.ref : null;
 }
 

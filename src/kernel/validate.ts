@@ -61,6 +61,13 @@ function checkSnap(x: unknown, where: string): void {
     checkVec(x.near, `${where}.near`);
     return;
   }
+  if (x.k === 'p') {
+    if (typeof x.s !== 'string') throw invalid(where, 'p-snap needs a stroke id s');
+    const f = checkRat(x.f, `${where}.f`);
+    if (!(f >= 0 && f <= 1)) throw invalid(`${where}.f`, 'must lie in [0, 1]');
+    checkVec(x.near, `${where}.near`);
+    return;
+  }
   throw invalid(where, `unknown snap kind ${show(x.k)}`);
 }
 

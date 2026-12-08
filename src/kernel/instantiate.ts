@@ -178,6 +178,10 @@ type Outcome = { curves: Curve[]; closed: boolean } | { notice: string };
 
 function snapPoint(ref: SnapRef, ctx: Ctx, done: Map<string, Resolved>): Vec2 | null {
   if (ref.k === 'g') return resolveGridSnap(ctx.s, ref);
+  if (ref.k === 'p') {
+    const p = strokePoint(done.get(ref.s), ref.f[0] / ref.f[1], ctx);
+    return p && nearestCopy(p, fromLattice(ctx.s, ref.near), ctx);
+  }
   const ra = done.get(ref.a), rb = done.get(ref.b);
   if (!ra || !rb) return null;
   const pts = meetPoints(ra.curves, rb.curves, ctx, ra === rb ? { closedLine: ra.closed && ra.curves[0]?.kind === 'seg' } : false);
@@ -189,6 +193,36 @@ function snapPoint(ref: SnapRef, ctx: Ctx, done: Map<string, Resolved>): Vec2 | 
     if (d < bestD) { best = q; bestD = d; }
   }
   return best;
+}
+
+/**
+ * The point a fraction f along a resolved stroke (period copy 0): a segment from its first point,
+ * an arc from its start counter-clockwise, a full circle counter-clockwise from the skeleton's x
+ * axis (its rotation). null for a periodic line or a stroke that did not resolve.
+ */
+function strokePoint(r: Resolved | undefined, f: number, ctx: Ctx): Vec2 | null {
+  const c = r?.curves[0];
+  if (!r || !c || r.curves.length !== 1) return null;
+  if (c.kind === 'seg') return r.closed ? null : [c.a[0] + f * (c.b[0] - c.a[0]), c.a[1] + f * (c.b[1] - c.a[1])];
+  const t = r.closed ? (ctx.s.rotationDeg * Math.PI) / 180 + f * TAU : c.t0 + f * (c.t1 - c.t0);
+  return [c.c[0] + c.r * Math.cos(t), c.c[1] + c.r * Math.sin(t)];
+}
+
+/**
+ * The stroke points the editor offers as snaps (period copy 0): the midpoint of every user segment
+ * and arc, and four points of every full circle (f 0, ¼, ½, ¾). Skeleton strokes have none (their
+ * midpoints are grid snaps), periodic lines have none. Pass the pre-erasure strokes.
+ */
+export function strokePoints(g: Geometry, resolved: Resolved[]): { s: string; f: Rat; p: Vec2 }[] {
+  const ctx = context(g);
+  const user = new Set(g.strokes.map(s => s.id));
+  const out: { s: string; f: Rat; p: Vec2 }[] = [];
+  for (const r of resolved) {
+    if (!user.has(r.stroke)) continue;
+    const fs: Rat[] = r.closed && r.curves[0]?.kind === 'arc' ? [[0, 1], [1, 4], [1, 2], [3, 4]] : [[1, 2]];
+    for (const f of fs) { const p = strokePoint(r, f[0] / f[1], ctx); if (p) out.push({ s: r.stroke, f, p }); }
+  }
+  return out;
 }
 
 const latticeRat = (r: GSnap): [Rat, Rat] => [ratAdd([r.i, 1], r.u), ratAdd([r.j, 1], r.v)];

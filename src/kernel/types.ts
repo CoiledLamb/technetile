@@ -12,7 +12,11 @@ export interface Skeleton {
 
 export type SnapRef =
   | { k: 'g'; i: number; j: number; u: Rat; v: Rat } // cell (i,j) + fraction (u,v) of basis a,b
-  | { k: 'x'; a: string; b: string; near: Vec2 }; // intersection of strokes a,b nearest `near` (lattice coords, float)
+  | { k: 'x'; a: string; b: string; near: Vec2 } // intersection of strokes a,b nearest `near` (lattice coords, float)
+  // The point a fraction f along stroke s, in its period translate nearest `near`: a segment from p
+  // to q, an arc from `from` to `to` counter-clockwise, a full circle counter-clockwise from the
+  // skeleton's own x axis. A periodic line has none. Like x-snaps, it sees s before erasures.
+  | { k: 'p'; s: string; f: Rat; near: Vec2 };
 
 // `seq` (spec §12.4) is the edit stamp: a non-negative safe integer, one higher than any `seq`
 // already in the recipe when the editor made the item. A stroke without `seq` counts as 0; an

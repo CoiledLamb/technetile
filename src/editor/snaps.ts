@@ -94,7 +94,7 @@ export function snapsNear(r: Recipe, built: Built, cursor: Vec2, radiusMm: numbe
     return false;
   };
   for (const s of built.snaps) {
-    if (s.ref.k !== 'x') continue;
+    if (s.ref.k === 'g') continue;
     const dx = cursor[0] - s.p[0], dy = cursor[1] - s.p[1];
     const u = (dx * B[1] - dy * B[0]) / pdet, v = (A[0] * dy - A[1] * dx) / pdet;
     for (let i = Math.ceil(u - pu); i <= Math.floor(u + pu); i++) {
@@ -102,23 +102,26 @@ export function snapsNear(r: Recipe, built: Built, cursor: Vec2, radiusMm: numbe
         const q: Vec2 = [s.p[0] + i * A[0] + j * B[0], s.p[1] + i * A[1] + j * B[1]];
         if (!near(q) || dup(q)) continue;
         const n = s.ref.near;
-        out.push({ ref: { k: 'x', a: s.ref.a, b: s.ref.b, near: [n[0] + i * dA[0] + j * dB[0], n[1] + i * dA[1] + j * dB[1]] }, p: q });
+        out.push({ ref: { ...s.ref, near: [n[0] + i * dA[0] + j * dB[0], n[1] + i * dA[1] + j * dB[1]] }, p: q });
       }
     }
   }
   return out;
 }
 
-/** The snap nearest the cursor; a grid snap wins over an intersection snap within tolMm of its point. */
+const RANK = { g: 0, x: 1, p: 2 } as const; // at one point: a grid snap, then an intersection, then a stroke point
+
+/** The snap nearest the cursor; within tolMm of its point, a grid snap wins, then an intersection snap. */
 export function nearestSnap(snaps: Snap[], cursor: Vec2, tolMm: number = COINCIDENT_MM): Snap | null {
   let best: Snap | null = null, bd = Infinity;
   for (const s of snaps) {
     const d = Math.hypot(s.p[0] - cursor[0], s.p[1] - cursor[1]);
     if (d < bd) { bd = d; best = s; }
   }
-  if (!best || best.ref.k === 'g') return best;
+  if (!best) return null;
+  const at = best.p;
   for (const s of snaps) {
-    if (s.ref.k === 'g' && Math.hypot(s.p[0] - best.p[0], s.p[1] - best.p[1]) <= tolMm) return s;
+    if (RANK[s.ref.k] < RANK[best.ref.k] && Math.hypot(s.p[0] - at[0], s.p[1] - at[1]) <= tolMm) best = s;
   }
   return best;
 }
@@ -145,5 +148,5 @@ export function normalizeStroke(r: Recipe, s: Stroke): Stroke {
   if (di === 0 && dj === 0) return s;
   return mapRefs(s, ref => ref.k === 'g'
     ? { k: 'g', i: ref.i - di, j: ref.j - dj, u: ref.u, v: ref.v }
-    : { k: 'x', a: ref.a, b: ref.b, near: [ref.near[0] - di, ref.near[1] - dj] });
+    : { ...ref, near: [ref.near[0] - di, ref.near[1] - dj] });
 }

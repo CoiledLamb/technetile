@@ -288,10 +288,16 @@ function grow(r0: Recipe, n: number, m: number, dead: Set<number>): Recipe {
     return { k: 'x', a: rename(ref.a, add(t1, d) as Off, true)!, b: rename(ref.b, add(t2, d) as Off, true)!, near: clean(add(ref.near, d)) };
   };
 
+  // A p-snap lay on stroke s's old translate t: in copy d it lies on the copy carrying t + d.
+  const pRef = (ref: Extract<SnapRef, { k: 'p' }>, d: Off): SnapRef => {
+    const t: Off = translatesOf(o, ref.s, fromLattice(g.skeleton, ref.near))[0]?.t ?? [0, 0];
+    return { k: 'p', s: rename(ref.s, add(t, d) as Off, true)!, f: ref.f, near: clean(add(ref.near, d)) };
+  };
+
   const strokes: Stroke[] = [];
   for (const s of g.strokes) {
     for (const c of copies.get(s.id)!) {
-      const moved = mapRefs(s, ref => (ref.k === 'g' ? { ...ref, i: ref.i + c.off[0], j: ref.j + c.off[1] } : xRef(ref, c.off)));
+      const moved = mapRefs(s, ref => (ref.k === 'g' ? { ...ref, i: ref.i + c.off[0], j: ref.j + c.off[1] } : ref.k === 'x' ? xRef(ref, c.off) : pRef(ref, c.off)));
       strokes.push({ ...moved, id: c.id });
     }
   }
@@ -403,12 +409,13 @@ function shrink(r0: Recipe, n: number, m: number): Recipe {
     });
     if (twin) { alive.set(s.id, false); dupOf.set(s.id, twin.id); } else kepts.push(s);
   }
-  // A stroke whose x-snap names a removed stroke with no kept translate goes too, until none does.
+  // A stroke whose x- or p-snap names a removed stroke with no kept translate goes too, until none does.
+  // (A p-snap moved to a kept translate keeps its fraction: the translate runs the same way.)
   for (let changed = true; changed;) {
     changed = false;
     g.strokes.forEach((s, k) => {
       if (!alive.get(s.id)) return;
-      if (refsOf(s).some(ref => ref.k === 'x' && (target(ref.a, k) === null || target(ref.b, k) === null))) { alive.set(s.id, false); changed = true; }
+      if (refsOf(s).some(ref => ref.k === 'x' ? target(ref.a, k) === null || target(ref.b, k) === null : ref.k === 'p' && target(ref.s, k) === null)) { alive.set(s.id, false); changed = true; }
     });
   }
 
@@ -417,7 +424,7 @@ function shrink(r0: Recipe, n: number, m: number): Recipe {
   const strokes: Stroke[] = [];
   g.strokes.forEach((s, k) => {
     if (!alive.get(s.id)) return;
-    const renamed = mapRefs(s, ref => (ref.k === 'g' ? ref : { ...ref, a: target(ref.a, k)!, b: target(ref.b, k)! }));
+    const renamed = mapRefs(s, ref => (ref.k === 'g' ? ref : ref.k === 'x' ? { ...ref, a: target(ref.a, k)!, b: target(ref.b, k)! } : { ...ref, s: target(ref.s, k)! }));
     const out = normalizeStroke(small, renamed);
     const p0 = refPoint(firstRef(renamed)), p1 = refPoint(firstRef(out));
     shiftOf.set(s.id, [Math.round(p1[0] - p0[0]), Math.round(p1[1] - p0[1])]);
