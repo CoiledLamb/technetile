@@ -1,8 +1,9 @@
 // The presets panel: one tab per lattice (and a "yours" filter), a grid of thumbnails, one action row.
-// Every preset is a slot; built-ins and plains copy on their first edit (the session does that); this file only draws and reports. Tabs filter the list and
-// never change the open recipe. The open tab folds the grid away and back (memory only). Labels are
-// placeholders until icons come; names are only aria-labels and native titles.
+// Every preset is a slot; built-ins and plains copy on their first edit (the session does that); this file
+// only draws and reports. Tabs filter the list and never change the open recipe. The open tab folds the grid
+// away and back (memory only). Names are only aria-labels and native titles.
 
+import { icon } from './icons';
 import { slotName, tabOrder, type BuiltinSlot, type SlotId, type Tab } from '../editor/slots';
 import type { Session } from './session';
 import type { SlotStore } from './slotStore';
@@ -24,7 +25,7 @@ export interface Presets {
   setTab(t: Tab): void; // another tab unfolds the grid; the current tab keeps the fold
 }
 
-const TABS: [Tab, string][] = [['square', '□'], ['triangle', '△'], ['hexagon', '⬡']];
+const TABS: Tab[] = ['square', 'triangle', 'hexagon'];
 
 export function createPresets(d: PresetsDeps): Presets {
   const mk = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text = ''): HTMLElementTagNameMap[K] => {
@@ -50,8 +51,11 @@ export function createPresets(d: PresetsDeps): Presets {
   let renaming: HTMLInputElement | null = null;
   let armedFor: SlotId | null = null;
 
-  const tabBtns = TABS.map(([t, glyph]) => {
-    const b = mk('button', 'tab', glyph);
+  const tabBtns = TABS.map(t => {
+    const b = mk('button', 'tab');
+    b.append(icon(`lat-${t}`));
+    b.setAttribute('aria-label', t);
+    b.title = t;
     b.addEventListener('click', () => {
       if (t === tab) folded = !folded; else { tab = t; folded = false; }
       render();
@@ -81,7 +85,8 @@ export function createPresets(d: PresetsDeps): Presets {
     d.onAction('remove');
     d.focusCanvas();
   });
-  deleteBtn.addEventListener('pointerleave', disarm);
+  // A touch release fires pointerleave right after pointerup: only a mouse leaving disarms.
+  deleteBtn.addEventListener('pointerleave', e => { if ((e as PointerEvent).pointerType === 'mouse') disarm(); });
   deleteBtn.addEventListener('blur', disarm);
 
   const closeRename = (): void => {
@@ -98,19 +103,23 @@ export function createPresets(d: PresetsDeps): Presets {
     input.type = 'text';
     input.setAttribute('aria-label', 'name');
     input.value = slotName(own);
+    const keep = (): void => {
+      const v = input.value.trim();
+      closeRename();
+      d.onAction({ rename: v === '' ? null : v });
+    };
     input.addEventListener('keydown', e => {
       e.stopPropagation();
       if (e.key === 'Enter') {
-        const v = input.value.trim();
-        closeRename();
-        d.onAction({ rename: v === '' ? null : v });
+        if (e.isComposing) return; // Enter confirms an IME candidate, not the name
+        keep();
         d.focusCanvas();
       } else if (e.key === 'Escape') {
         closeRename();
         d.focusCanvas();
       }
     });
-    input.addEventListener('blur', () => { if (renaming === input) closeRename(); });
+    input.addEventListener('blur', () => { if (renaming === input) keep(); });
     renaming = input;
     actions.replaceChildren(input);
     input.focus();

@@ -67,7 +67,7 @@ function setup(prep?: (storage: FakeStorage) => void, thumb: (r: Recipe) => Thum
   });
   const q = (pred: (e: FakeEl) => boolean) => host.all().filter(pred);
   const btn = (label: string) => q(e => e.tag === 'button' && e.attrs['aria-label'] === label)[0];
-  const tab = (glyph: string) => q(e => e.tag === 'button' && e.textContent === glyph && e.has('tab'))[0];
+  const tab = (name: string) => q(e => e.tag === 'button' && e.attrs['aria-label'] === name && e.has('tab'))[0];
   const thumbBtns = () => q(e => e.tag === 'button' && e.has('thumb'));
   const names = () => thumbBtns().map(b => b.attrs['aria-label']);
   const ev = (key: string | null) => { for (const l of listeners) l({ key }); };
@@ -78,11 +78,11 @@ describe('presets panel', () => {
   test('three tabs filter the grid and never call onOpen', () => {
     const s = setup();
     expect(s.names()).toEqual(['plain', 'Sq one', 'Sq two']);
-    s.tab('△').fire('click');
+    s.tab('triangle').fire('click');
     expect(s.names()).toEqual(['plain', 'Tri one']);
-    s.tab('⬡').fire('click');
+    s.tab('hexagon').fire('click');
     expect(s.names()).toEqual(['plain', 'Hex one']);
-    s.tab('□').fire('click');
+    s.tab('square').fire('click');
     expect(s.names()).toEqual(['plain', 'Sq one', 'Sq two']);
     expect(s.opened).toEqual([]);
     expect(s.session.openId()).toBe('plain-square');
@@ -91,8 +91,8 @@ describe('presets panel', () => {
 
   test("the open tab on start is the open slot's home tab", () => {
     const s = setup(st => st.setItem('technetile.slots', JSON.stringify({ version: 1, open: 'hex.json', own: [], nextOwn: 1 })));
-    expect(s.tab('⬡').attrs['aria-pressed']).toBe('true');
-    expect(s.tab('□').attrs['aria-pressed']).toBe('false');
+    expect(s.tab('hexagon').attrs['aria-pressed']).toBe('true');
+    expect(s.tab('square').attrs['aria-pressed']).toBe('false');
     expect(s.names()).toEqual(['plain', 'Hex one']);
   });
 
@@ -158,7 +158,7 @@ describe('presets panel', () => {
     del.fire('click');
     expect(del.attrs['aria-pressed']).toBe('true');
     expect(s.actions).toEqual([]);
-    del.fire('pointerleave');
+    del.fire('pointerleave', { pointerType: 'mouse' });
     expect(del.attrs['aria-pressed']).toBe('false');
     del.fire('click');
     del.fire('blur');
@@ -167,6 +167,48 @@ describe('presets panel', () => {
     del.fire('click');
     expect(s.actions).toEqual(['remove']);
     expect(del.attrs['aria-pressed']).toBe('false');
+  });
+
+  test('tabs carry their lattice name as label and title', () => {
+    const s = setup();
+    for (const n of ['square', 'triangle', 'hexagon']) expect(s.tab(n).title).toBe(n);
+    expect(s.btn('yours').title).toBe('yours');
+  });
+
+  test('delete survives the pointerleave a touch release fires', () => {
+    const s = setup();
+    s.session.saveAsNew();
+    s.presets.sync();
+    const del = s.btn('delete');
+    del.fire('click');
+    del.fire('pointerleave', { pointerType: 'touch' });
+    expect(del.attrs['aria-pressed']).toBe('true');
+    del.fire('click');
+    expect(s.actions).toEqual(['remove']);
+  });
+
+  test('rename: blur keeps the typed name', () => {
+    const s = setup();
+    s.session.saveAsNew();
+    s.presets.sync();
+    s.btn('rename').fire('click');
+    const input = () => s.q(e => e.tag === 'input')[0];
+    input().value = 'Typed';
+    input().fire('blur');
+    expect(s.actions).toEqual([{ rename: 'Typed' }]);
+    expect(input()).toBeUndefined();
+  });
+
+  test('rename: Enter during IME composition does nothing', () => {
+    const s = setup();
+    s.session.saveAsNew();
+    s.presets.sync();
+    s.btn('rename').fire('click');
+    const input = () => s.q(e => e.tag === 'input')[0];
+    input().value = 'あ';
+    input().fire('keydown', { key: 'Enter', isComposing: true });
+    expect(s.actions).toEqual([]);
+    expect(input()).toBeDefined();
   });
 
   test('rename: Enter keeps, Esc cancels, empty restores the auto name', () => {
@@ -230,10 +272,10 @@ describe('presets panel', () => {
 
   test('sync after a lattice change leaves the tab where it was', () => {
     const s = setup();
-    s.tab('△').fire('click');
+    s.tab('triangle').fire('click');
     s.session.history().commit({ ...plainRecipe('hexagon') });
     s.presets.sync();
-    expect(s.tab('△').attrs['aria-pressed']).toBe('true');
+    expect(s.tab('triangle').attrs['aria-pressed']).toBe('true');
     expect(s.names()).toEqual(['plain', 'Tri one']);
     s.presets.setTab('hexagon');
     expect(s.names()).toEqual(['plain', 'Hex one']);
@@ -242,15 +284,15 @@ describe('presets panel', () => {
   test('clicking the open tab folds the grid; clicking it again unfolds', () => {
     const s = setup();
     expect(s.host.has('folded')).toBe(false);
-    s.tab('□').fire('click');
+    s.tab('square').fire('click');
     expect(s.host.has('folded')).toBe(true);
-    expect(s.tab('□').attrs['aria-pressed']).toBe('true');
-    s.tab('□').fire('click');
+    expect(s.tab('square').attrs['aria-pressed']).toBe('true');
+    s.tab('square').fire('click');
     expect(s.host.has('folded')).toBe(false);
-    s.tab('□').fire('click');
-    s.tab('△').fire('click');
+    s.tab('square').fire('click');
+    s.tab('triangle').fire('click');
     expect(s.host.has('folded')).toBe(false);
-    expect(s.tab('△').attrs['aria-pressed']).toBe('true');
+    expect(s.tab('triangle').attrs['aria-pressed']).toBe('true');
     expect(s.opened).toEqual([]);
   });
 
@@ -258,17 +300,17 @@ describe('presets panel', () => {
     const s = setup();
     s.session.history().commit(plainRecipe('hexagon'));
     s.presets.sync();
-    expect(s.tab('□').attrs['aria-pressed']).toBe('true'); // a lattice edit alone leaves the tab
+    expect(s.tab('square').attrs['aria-pressed']).toBe('true'); // a lattice edit alone leaves the tab
     const id = s.session.saveAsNew();
     s.presets.setTab('hexagon'); // what main's shown() does for the open slot's home tab
-    expect(s.tab('⬡').attrs['aria-pressed']).toBe('true');
-    expect(s.tab('□').attrs['aria-pressed']).toBe('false');
+    expect(s.tab('hexagon').attrs['aria-pressed']).toBe('true');
+    expect(s.tab('square').attrs['aria-pressed']).toBe('false');
     expect(s.thumbBtns().find(b => b.attrs['aria-pressed'] === 'true')?.attrs['aria-label']).toBe(s.store.index().own.find(o => o.id === id)!.auto);
   });
 
   test('setTab to the current tab keeps the fold; to another tab unfolds', () => {
     const s = setup();
-    s.tab('□').fire('click');
+    s.tab('square').fire('click');
     s.presets.setTab('square');
     expect(s.host.has('folded')).toBe(true);
     s.presets.setTab('triangle');

@@ -5,8 +5,6 @@
 import type { LatticeType } from '../kernel/index';
 import { parseRecipe, type Recipe } from './recipe';
 
-/** The menu's groups in order, each with the glyph the sidebar's lattice control uses. */
-export const LATTICE_GLYPHS: readonly (readonly [LatticeType, string])[] = [['square', '□'], ['triangle', '△'], ['hexagon', '⬡']];
 export interface LibraryEntry { file: string; name: string; lattice: LatticeType; recipe: Recipe }
 
 const isObject = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === 'object' && !Array.isArray(x);
