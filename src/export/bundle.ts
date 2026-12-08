@@ -99,7 +99,7 @@ export function exportZip(input: ExportInput): ExportResult {
   files['README.txt'] = strToU8(readme);
 
   return {
-    fileName: `${base}_${res}.zip`,
+    fileName: preset.id === 'generic' ? `${base}_${res}.zip` : `${base}_${preset.id}_${res}.zip`, // two engines' zips never collide
     zip: zipSync(files, { level: 6, mtime: new Date('2026-01-01T00:00:00Z') }),
     files: Object.keys(files),
     height,

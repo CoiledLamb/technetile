@@ -110,6 +110,11 @@ describe('preset fixtures', () => {
     }
   });
 
+  test('zip names carry the engine, except generic', () => {
+    const name = (p: Preset) => exportZip({ maps: fake(), recipe: GREY_CUBE, name: 'Big Herring', preset: p, shareUrl: null, toolVersion: 't' }).fileName;
+    expect(PRESETS.map(name)).toEqual(['big-herring_2.zip', 'big-herring_godot_2.zip', 'big-herring_urp_2.zip', 'big-herring_hdrp_2.zip', 'big-herring_unreal_2.zip']);
+  });
+
   test('pascal', () => { expect(pascal('herringbone-45')).toBe('Herringbone45'); });
 });
 
