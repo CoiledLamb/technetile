@@ -5,7 +5,7 @@
 import { curveOverflow, periodCopies } from '../editor/copies';
 import { sceneOf, type Scene } from '../editor/scene';
 import { nearestSnap, type Snap } from '../editor/snaps';
-import { fit, toMm, toPx, zoomAt, type View } from '../editor/view';
+import { fit, minScale, toMm, toPx, zoomAt, type View } from '../editor/view';
 import { type Arrangement, type Curve, type Vec2 } from '../kernel/index';
 import { isViewOnly } from './layout';
 
@@ -478,7 +478,7 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
     const r = canvas.getBoundingClientRect();
     const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
     clearSnaps();
-    view = zoomAt(view, e.clientX - r.left, e.clientY - r.top, Math.exp(-dy * 0.0015));
+    view = zoomAt(view, e.clientX - r.left, e.clientY - r.top, Math.exp(-dy * 0.0015), paths ? minScale(paths.period) : undefined);
     schedule();
   }, { passive: false });
 
@@ -494,6 +494,9 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
     setArrangement(a) {
       if (!paths || paths.arr !== a) { paths = buildPaths(a, sceneOf(a)); state = { ...state, edgeHover: null, selection: null }; } // it pointed into the old one
       if (!fitted) doFit();
+      // A bigger repeat than the view was zoomed out for: zoom in about the centre until it reads again.
+      const min = minScale(paths.period);
+      if (fitted && view.pxPerMm < min) view = zoomAt(view, view.w / 2, view.h / 2, min / view.pxPerMm, min);
       draw();
       if (hover && !hoverRaf) hoverRaf = requestAnimationFrame(updateSnaps); // what is under the pointer changed
     },

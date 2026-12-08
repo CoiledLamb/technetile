@@ -91,3 +91,17 @@ describe('periodCopies', () => {
     expect(periodCopies(sqP, [-1e6, -1e6], [1e6, 1e6])).toHaveLength(4096);
   });
 });
+
+test('zooming out stops where the shorter side of the repeat still takes MIN_PERIOD_PX', async () => {
+  const { minScale, MIN_PERIOD_PX } = await import('../../src/editor/view');
+  const period = { A: [600, 0] as [number, number], B: [0, 300] as [number, number], O: [0, 0] as [number, number] };
+  const min = minScale(period);
+  expect(min).toBeCloseTo(MIN_PERIOD_PX / 300);
+  const v = { cx: 0, cy: 0, pxPerMm: 1, w: 800, h: 600 };
+  const z = zoomAt(v, 400, 300, 1e-6, min);
+  expect(z.pxPerMm).toBeCloseTo(min);
+  expect(zoomAt(v, 5, 5, 1e9, min).pxPerMm).toBe(20);
+  // a huge repeat falls back to the absolute floor; a tiny one never passes the zoom-in limit
+  expect(minScale({ ...period, A: [1e6, 0], B: [0, 1e6] })).toBe(0.02);
+  expect(minScale({ ...period, A: [0.5, 0], B: [0, 0.5] })).toBe(20);
+});
