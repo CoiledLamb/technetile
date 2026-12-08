@@ -6,6 +6,7 @@ import {
   DataTexture,
   DoubleSide,
   FloatType,
+  HalfFloatType,
   IntType,
   LinearFilter,
   LinearMipmapLinearFilter,
@@ -26,6 +27,7 @@ import {
   WebGLRenderTarget,
   type IUniform,
   type PixelFormat,
+  type TextureDataType,
   type Texture,
   type WebGLRenderer,
 } from 'three';
@@ -55,12 +57,14 @@ const S = 4;
 const S_MAX = 64;
 const TEX_W = 4096; // data textures are laid out this wide at most
 
-const MAPS: { name: MapName; format: PixelFormat }[] = [
-  { name: 'height', format: RedFormat },
-  { name: 'albedo', format: RGBAFormat },
-  { name: 'surface', format: RGBAFormat },
-  { name: 'normal', format: RGBAFormat },
-  { name: 'ao', format: RedFormat },
+// Albedo and surface are half-float: always filterable in WebGL2, where filtering float32 needs
+// OES_texture_float_linear (missing on iOS Safari). Half keeps colour well under a tenth of an 8-bit step.
+const MAPS: { name: MapName; format: PixelFormat; type: TextureDataType }[] = [
+  { name: 'height', format: RedFormat, type: FloatType },
+  { name: 'albedo', format: RGBAFormat, type: HalfFloatType },
+  { name: 'surface', format: RGBAFormat, type: HalfFloatType },
+  { name: 'normal', format: RGBAFormat, type: FloatType },
+  { name: 'ao', format: RedFormat, type: FloatType },
 ];
 
 const levelSize = (size: [number, number], k: number): [number, number] => [Math.max(1, size[0] >> k), Math.max(1, size[1] >> k)];
@@ -164,9 +168,9 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     const sc = sceneOf(arr);
 
     const targets = {} as Record<MapName, WebGLRenderTarget>;
-    for (const { name, format } of MAPS) {
+    for (const { name, format, type } of MAPS) {
       const rt = new WebGLRenderTarget(size[0], size[1], {
-        type: FloatType, format, depthBuffer: false, generateMipmaps: false,
+        type, format, depthBuffer: false, generateMipmaps: false,
         minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter, wrapS: RepeatWrapping, wrapT: RepeatWrapping,
       });
       rt.texture.mipmaps = new Array(levels).fill({}) as never; // three sizes the storage from this

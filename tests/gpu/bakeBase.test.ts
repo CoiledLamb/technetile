@@ -47,20 +47,22 @@ describe('baker: base maps', () => {
 
   test('placeholder colours are exact', () => {
     const piece = srgbToLinear(128 / 255), grout = srgbToLinear(96 / 255), inlay = srgbToLinear(176 / 255);
+    // Albedo and surface are half-float: 5e-4 is the rounding there, under a tenth of an 8-bit sRGB step.
+    const near = (got: number, want: number, what: string): void => expect(Math.abs(got - want), what).toBeLessThanOrEqual(5e-4);
     withMaps(baker.bake({ built: builtOf(GREY_CUBE), surface: surf({ bevelMm: 0 }), sizePx: [256, 256] }), m => {
-      expect(at(m.read('albedo', 0), m.extentMm, 150, 150, 0)).toBeCloseTo(piece, 4);
+      near(at(m.read('albedo', 0), m.extentMm, 150, 150, 0), piece, 'piece albedo');
     });
     withMaps(baker.bake({ built: builtOf(GREY_CUBE), surface: surf({ groutMm: 20 }), sizePx: [256, 256] }), m => {
       const alb = m.read('albedo', 0), sf = m.read('surface', 0);
-      for (let c = 0; c < 3; c++) expect(at(alb, m.extentMm, 0, 150, c)).toBeCloseTo(grout, 4);
-      expect(at(sf, m.extentMm, 0, 150, 1)).toBeCloseTo(0.9, 5);
+      for (let c = 0; c < 3; c++) near(at(alb, m.extentMm, 0, 150, c), grout, `grout albedo ${c}`);
+      near(at(sf, m.extentMm, 0, 150, 1), 0.9, 'grout roughness');
     });
     // 60 mm cells, groove at x = 30, inlay at y = 30; odd sizes put a texel centre on each line.
     withMaps(baker.bake({ built: builtOf(rolesGrid(60)), surface: surf(), sizePx: [513, 513] }), m => {
       const alb = m.read('albedo', 0), hgt = m.read('height', 0);
       const mid = 256; // (256 + 0.5) · 60 / 513 = 30 mm
       const quarter = 128; // ≈ 15 mm
-      for (let c = 0; c < 3; c++) expect(texel(alb, quarter, mid, c)).toBeCloseTo(inlay, 4);
+      for (let c = 0; c < 3; c++) near(texel(alb, quarter, mid, c), inlay, `inlay albedo ${c}`);
       expect(texel(hgt, quarter, mid)).toBe(0);
       expect(Math.abs(texel(hgt, mid, quarter) - -1.5)).toBeLessThanOrEqual(0.05);
     });
