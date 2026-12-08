@@ -1,4 +1,4 @@
-"""Builds technetile's favicon set (public/) and README banner (assets/banner-*.svg) from the app's own mark: the
+"""Builds technetile's favicon set (public/), README banner (assets/banner-*.svg) and social preview from the app's own mark: the
 open isometric boxes of ICON in src/ui/wordmark.ts, read straight from that file so the two never drift.
 Needs cairosvg and Pillow: python3 assets/build_brand.py
 It also writes a 16/32 px legibility sheet to $TMPDIR/technetile-favicon-check.png (not committed)."""
@@ -39,20 +39,17 @@ THEMES = {   # page, faint box, wordmark ink
     'dark': ('#0D1117', '#1A212B', TEXT),
     'light': ('#FFFFFF', '#E9EDF1', GROUND),   # the wordmark's light ink inverted
 }
-W, H, s = 1280, 320, 36
-hw = s * math.sqrt(3) / 2
-k_box = s / 100
-wm_h, gap = 77, 26
-k = wm_h / 822
-wm_w = 4907 * k
-top = (H - (3.5 * s + gap + wm_h)) / 2          # the boxes stand 3.5 s tall, the wordmark sits under them
-X, Y = W / 2 - hw, top + s                       # the top-left lit box; the lattice is pinned to it
-lit = {(0, 0), (1, 0), (0, 1)}                   # (column, row): two boxes on row 0, one centred under them
-wx, wy = (W - wm_w) / 2, top + 3.5 * s + gap
-
-def banner(page, faint, ink):
+def banner(page, faint, ink, W=1280, H=320, s=36, wm_h=77, gap=26):
+    hw = s * math.sqrt(3) / 2
+    k_box = s / 100
+    k = wm_h / 822
+    wm_w = 4907 * k
+    top = (H - (3.5 * s + gap + wm_h)) / 2      # the boxes stand 3.5 s tall, the wordmark sits under them
+    X, Y = W / 2 - hw, top + s                   # the top-left lit box; the lattice is pinned to it
+    lit = {(0, 0), (1, 0), (0, 1)}               # (column, row): two boxes on row 0, one centred under them
+    wx, wy = (W - wm_w) / 2, top + 3.5 * s + gap
     field, glow = [], []
-    for r in range(-4, 6):
+    for r in range(-int(Y / (1.5 * s)) - 2, int((H - Y) / (1.5 * s)) + 3):
         for c in range(-int(X / (2 * hw)) - 2, int((W - X) / (2 * hw)) + 2):
             x, y = X + c * 2 * hw + (hw if r % 2 else 0), Y + r * 1.5 * s
             if -2 * hw < x < W + 2 * hw and -2 * s < y < H + 2 * s:
@@ -71,6 +68,9 @@ tmp = Path(tempfile.gettempdir())
 for name, colours in THEMES.items():
     (assets / f'banner-{name}.svg').write_text(banner(*colours))
     cairosvg.svg2png(bytestring=banner(*colours).encode(), write_to=str(tmp / f'banner-{name}.png'))
+# GitHub's social preview (Settings > Social preview; 1280 x 640, uploaded by hand): the dark banner, taller and larger.
+cairosvg.svg2png(bytestring=banner(*THEMES['dark'], W=1280, H=640, s=60, wm_h=128, gap=44).encode(),
+                 write_to=str(assets / 'social-preview.png'))
 
 def png(svg_text, w, h=None):
     return Image.open(io.BytesIO(cairosvg.svg2png(bytestring=svg_text.encode(), output_width=w, output_height=h or w))).convert('RGBA')
