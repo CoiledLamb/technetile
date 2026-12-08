@@ -1,7 +1,7 @@
 // The sidebar's material section, with a minimal fake DOM (the suite runs in node).
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Look } from '../../src/editor/look';
-import { MARBLE_DEFAULT } from '../../src/editor/material';
+import { MARBLE_DEFAULT, MARBLE_PRESETS } from '../../src/editor/material';
 import { GREY_CUBE, type Recipe } from '../../src/editor/recipe';
 import { createMaterialPanel } from '../../src/ui/materialPanel';
 import { createSidebar } from '../../src/ui/sidebar';
@@ -134,4 +134,16 @@ test('with no texture period the sidebar\'s material panel still commits', () =>
   const section = host.all().find(e => e.tag === 'section' && e.children[0]?.children[0]?.textContent === 'material')!;
   section.all().find(e => e.tag === 'button' && e.textContent === 'marble')!.fire('click');
   expect(commits[0].material).toEqual(MARBLE_DEFAULT);
+});
+
+test('a preset sets every look field, keeps seed and flow, and shows until an edit', () => {
+  const { byLabel, commits, set } = setup();
+  set({ ...GREY_CUBE, material: { ...MARBLE_DEFAULT, seed: 7, flowDeg: 100 } });
+  expect(byLabel('preset').value).toBe('');
+  type(byLabel('preset'), 'arabescato', 'change');
+  expect(commits.at(-1)!.material).toEqual({ ...MARBLE_PRESETS.arabescato, type: 'marble', seed: 7, flowDeg: 100 });
+  expect(byLabel('preset').value).toBe('arabescato');
+  type(byLabel('breccia'), '0.5', 'change');
+  expect(commits.at(-1)!.material!.breccia).toBe(0.5);
+  expect(byLabel('preset').value).toBe('');
 });

@@ -15,16 +15,16 @@ const MAX_BINS = 256;
 
 /**
  * Every segment copy within its reach of any point of the slab [0, W) × [0, H) is listed in each bin
- * that point falls in. A segment's reach is `reach(w)` for its wider end's width w; a number r means
- * r + w/2. Segments are wrapped into the slab, with copies across each seam they reach. Bins are about
+ * that point falls in. A segment's reach is `reach(w, tier)` for its wider end's width w; a number r
+ * means r + w/2. Segments are wrapped into the slab, with copies across each seam they reach. Bins are about
  * binMm a side (default: the largest reach), at most 256 a side.
  */
-export function packVeins(net: VeinNetwork, reach: number | ((widthMm: number) => number), binMm?: number): PackedVeins {
+export function packVeins(net: VeinNetwork, reach: number | ((widthMm: number, tier: number) => number), binMm?: number): PackedVeins {
   const [W, H] = net.slabMm;
-  const reachOf = typeof reach === 'number' ? (w: number): number => reach + w / 2 : reach;
+  const reachOf = typeof reach === 'number' ? (w: number, _t: number): number => reach + w / 2 : reach;
   let maxW = 0;
   for (const v of net.veins) for (let k = 2; k < v.pts.length; k += 4) maxW = Math.max(maxW, v.pts[k]);
-  const size = Math.max(binMm ?? reachOf(maxW), W / MAX_BINS, H / MAX_BINS, 1e-6);
+  const size = Math.max(binMm ?? reachOf(maxW, 0), W / MAX_BINS, H / MAX_BINS, 1e-6);
   const nx = Math.min(MAX_BINS, Math.max(1, Math.ceil(W / size)));
   const ny = Math.min(MAX_BINS, Math.max(1, Math.ceil(H / size)));
   const bw = W / nx, bh = H / ny;
@@ -39,7 +39,7 @@ export function packVeins(net: VeinNetwork, reach: number | ((widthMm: number) =
     for (let k = 4; k < p.length; k += 4) {
       const ax0 = p[k - 4], ay0 = p[k - 3], bx0 = p[k], by0 = p[k + 1];
       const sx = Math.floor(ax0 / W) * W, sy = Math.floor(ay0 / H) * H;
-      const r = reachOf(Math.max(p[k - 2], p[k + 2]));
+      const r = reachOf(Math.max(p[k - 2], p[k + 2]), v.tier);
       for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
         const ax = ax0 - sx + ox * W, ay = ay0 - sy + oy * H, bx = bx0 - sx + ox * W, by = by0 - sy + oy * H;
         const x0 = Math.max(0, Math.floor((Math.min(ax, bx) - r) / bw)), x1 = Math.min(nx - 1, Math.floor((Math.max(ax, bx) + r) / bw));

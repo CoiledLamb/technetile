@@ -218,7 +218,7 @@ uniform int uVSegsW, uVStartsW, uVItemsW, uVSegsW1, uVStartsW1, uVItemsW1;
 uniform ivec2 uVGrid, uVGrid1;
 
 uniform vec3 uBaseCol, uVeinCol, uFineCol;
-uniform float uCloud, uGrain, uContrast, uRough;
+uniform float uCloud, uGrain, uContrast, uBreccia, uRough;
 uniform uint uSeed;
 uniform int uDebug;
 
@@ -326,6 +326,13 @@ float pnoise(vec2 q, vec2 slab, float cellMm, uint s) {
 // How far a vein of width w reaches: its halo to 1.85 × (w + 0.8), the edge noise, half a capped footprint
 // (the baker's veinNear, which packs the bins).
 float veinNear(float w) { return 1.85 * (w + 0.8) + 0.75 * (0.6 * w + 0.3) + 0.5 * FOOT_CAP; }
+// Breccia: a band of half-width bandHalf(w) along a main vein, patchy and wobbling by up to 1.3×, edged by a
+// seam about 1 mm wide (the baker's veinReach, which packs the bins).
+float bandHalf(float w) { return uBreccia * (10.0 + 2.5 * w); }
+float segReach(float w, float tier) { return veinNear(w) + (tier < 0.5 && uBreccia > 0.0 ? 1.3 * bandHalf(w) + 3.0 : 0.0); }
+// What the vein loop found of breccia bands at q, read and cleared by finishVeins: the signed distance to
+// the union of the bands' edges (negative inside), and how central q is in the band it is deepest in.
+float gEdge = 1e9, gMid = 0.0;
 
 int vStart(int b, bool w) { return w ? texelFetch(uVStarts1, at(b, uVStartsW1), 0).r : texelFetch(uVStarts, at(b, uVStartsW), 0).r; }
 int vItem(int k, bool w) { return w ? texelFetch(uVItems1, at(k, uVItemsW1), 0).r : texelFetch(uVItems, at(k, uVItemsW), 0).r; }
@@ -360,10 +367,19 @@ void veinSeg(vec2 q, int s, bool w, inout float bold, inout float fine, inout fl
   float l2 = dot(ab, ab);
   float t = l2 > 0.0 ? clamp(dot(q - a, ab) / l2, 0.0, 1.0) : 0.0;
   float d = length(q - a - t * ab);
-  if (d > veinNear(max(s1.x, s1.y))) return;
-  if (disp > 9.0) { vec2 slab = w ? uSlab1 : uSlab; disp = (pnoise(q, slab, 2.4, uSeed + 4u) - 0.5) + 0.5 * (pnoise(q, slab, 0.9, uSeed + 5u) - 0.5); }
-  float vw = mix(s1.x, s1.y, t);
   float tier = floor(s1.z * 0.5);
+  if (d > segReach(max(s1.x, s1.y), tier)) return;
+  vec2 slab = w ? uSlab1 : uSlab;
+  float vw = mix(s1.x, s1.y, t);
+  if (tier < 0.5 && uBreccia > 0.0) {
+    float bh = bandHalf(vw) * smoothstep(0.35, 0.6, pnoise(q, slab, 220.0, uSeed + 8u)) * (0.75 + 0.5 * pnoise(q, slab, 45.0, uSeed + 9u));
+    if (bh > 0.5) {
+      gEdge = min(gEdge, d - bh);
+      gMid = max(gMid, clamp(1.0 - d / bh, 0.0, 1.0));
+    }
+  }
+  if (d > veinNear(max(s1.x, s1.y))) return;
+  if (disp > 9.0) disp = (pnoise(q, slab, 2.4, uSeed + 4u) - 0.5) + 0.5 * (pnoise(q, slab, 0.9, uSeed + 5u) - 0.5);
   float it = mix(s1.z - 2.0 * tier, s1.w, t);
   float dd = d + disp * (0.6 * vw + 0.3);
   float core = stripBox(dd, min(uFoot, FOOT_CAP), 0.5 * vw);
@@ -376,7 +392,43 @@ void veinSeg(vec2 q, int s, bool w, inout float bold, inout float fine, inout fl
   if (tier < 1.5) bold = max(bold, v); else fine = max(fine, v);
 }
 
-vec4 finishVeins(vec3 ground, float bold, float fine) {
+// Worley F2 − F1 in mm, periodic on the slab: small along the borders between cells, so a threshold on it
+// draws a matrix around rounded clasts.
+float cellGap(vec2 q, vec2 slab, float cellMm, uint sd) {
+  vec2 n = max(vec2(1.0), floor(slab / cellMm + 0.5));
+  vec2 x = q / slab * n, i = floor(x), f = x - i, mm = slab / n;
+  float f1 = 1e9, f2 = 1e9;
+  for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
+    vec2 c = mod(i + vec2(dx, dy), n);
+    uint h = hash3(uint(c.x), uint(c.y), sd);
+    vec2 jit = 0.1 + 0.8 * vec2(float(h & 0xffffu), float(h >> 16)) / 65535.0;
+    float dist = length((vec2(dx, dy) + jit - f) * mm);
+    if (dist < f1) { f2 = f1; f1 = dist; } else if (dist < f2) f2 = dist;
+  }
+  return f2 - f1;
+}
+
+// The matrix share at q inside a band (1: grey matrix, 0: clast): big clasts throughout, small ones
+// and a thicker matrix toward the band's middle.
+float brecciaAt(vec2 q, bool w, float mid) {
+  vec2 slab = w ? uSlab1 : uSlab;
+  // Warped so the clasts come out irregular rather than as cells.
+  vec2 qw = q + 7.0 * vec2(pnoise(q, slab, 18.0, uSeed + 12u) - 0.5, pnoise(q, slab, 18.0, uSeed + 13u) - 0.5);
+  float th = mix(1.5, 7.0, mid);
+  float big = 1.0 - smoothstep(th - 1.0, th + 1.0, cellGap(qw, slab, 28.0, uSeed + 10u));
+  float small = 1.0 - smoothstep(0.5 * th - 0.6, 0.5 * th + 0.6, cellGap(qw, slab, 11.0, uSeed + 11u));
+  return max(big, small * smoothstep(0.3, 0.8, mid));
+}
+
+vec4 finishVeins(vec3 ground, float bold, float fine, vec2 q, bool w) {
+  if (gEdge < 3.0) {
+    float gain = 2.0 * uContrast;
+    float inside = clamp(0.5 - gEdge / max(uFoot, 0.5), 0.0, 1.0);
+    float mtx = inside > 0.0 ? brecciaAt(q, w, gMid) : 0.0;
+    bold = max(bold, min(1.0, inside * mix(0.08, 0.45, mtx) * gain));
+    bold = max(bold, min(1.0, exp(-(gEdge * gEdge) / 0.8) * 0.6 * gain));
+  }
+  gEdge = 1e9; gMid = 0.0;
   vec3 col = mix(ground, uVeinCol, bold);
   col = mix(col, uFineCol, fine * (1.0 - bold));
   return vec4(col, uRough);
@@ -387,7 +439,7 @@ vec4 shade(vec2 q, bool w) {
   int b = vBin(q, w);
   float bold = 0.0, fine = 0.0, disp = 10.0;
   for (int k = vStart(b, w); k < vStart(b + 1, w); k++) veinSeg(q, vItem(k, w), w, bold, fine, disp);
-  return finishVeins(groundAt(q, w), bold, fine);
+  return finishVeins(groundAt(q, w), bold, fine, q, w);
 }
 
 // The base pass's grout and inlay weights at p, mod the texture period.
@@ -456,7 +508,7 @@ void main() {
         vec2 a = s0.xy, ab = s0.zw - a;
         float l2 = dot(ab, ab);
         float t = l2 > 0.0 ? clamp(dot(qm - a, ab) / l2, 0.0, 1.0) : 0.0;
-        if (length(qm - a - t * ab) > veinNear(max(s1.x, s1.y)) + hd) continue;
+        if (length(qm - a - t * ab) > segReach(max(s1.x, s1.y), floor(s1.z * 0.5)) + hd) continue;
         if (nn < NEAR) near[nn] = sg;
         nn++;
       }
@@ -473,13 +525,13 @@ void main() {
         if (fineTexel && nn <= NEAR) {
           float bold = 0.0, fine = 0.0, disp = 10.0;
           for (int k = 0; k < nn; k++) veinSeg(ql, near[k], w, bold, fine, disp);
-          m = finishVeins(g, bold, fine);
+          m = finishVeins(g, bold, fine, ql, w);
         } else if (fineTexel) {
           vec2 qr = mod(ql, slab);
           float bold = 0.0, fine = 0.0, disp = 10.0;
           int b = vBin(qr, w);
           for (int k = vStart(b, w); k < vStart(b + 1, w); k++) veinSeg(qr, vItem(k, w), w, bold, fine, disp);
-          m = finishVeins(g, bold, fine);
+          m = finishVeins(g, bold, fine, qr, w);
         } else {
           m = shade(mod(ql, slab), w);
         }
@@ -516,7 +568,7 @@ void main() {
         int b = vBin(q, wr);
         float bold = 0.0, fine = 0.0, disp = 10.0;
         for (int k = vStart(b, wr); k < vStart(b + 1, wr); k++) veinSeg(q, vItem(k, wr), wr, bold, fine, disp);
-        m = finishVeins(lastG, bold, fine);
+        m = finishVeins(lastG, bold, fine, q, wr);
       } else {
         m = shade(q, wr);
       }
