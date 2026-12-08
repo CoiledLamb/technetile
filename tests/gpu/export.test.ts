@@ -7,7 +7,8 @@ import { createBaker } from '../../src/bake/baker';
 import { DEFAULT_SURFACE, extentOf, type Surface } from '../../src/editor/surface';
 import { exportZip } from '../../src/export/bundle';
 import { GENERIC } from '../../src/export/presets';
-import { exportSize } from '../../src/export/size';
+import { exportSize, squareFit } from '../../src/export/size';
+import { strFromU8 } from 'fflate';
 import type { Recipe } from '../../src/editor/recipe';
 import { decodePng, type Decoded } from '../export/decodePng';
 import { builtOf, GREY_CUBE, preset, renderer } from './fixtures';
@@ -96,5 +97,26 @@ describe('export: generic zip on the real baker', () => {
     const a = files.albedo;
     expect(Math.max(a.w, a.h)).toBe(256);
     expect(Math.min(a.w, a.h) % 4).toBe(0);
+  }, T);
+
+  test('fit to square: whole repeats, res × res, stretch stated, still seamless', () => {
+    const recipe: Recipe = { ...GREY_CUBE, geometry: { ...GREY_CUBE.geometry, skeleton: { ...GREY_CUBE.geometry.skeleton, cellMm: [300, 149] } } };
+    const built = builtOf(recipe);
+    const rect = built.arrangement.rect!;
+    const fit = squareFit(rect, [1, 1])!;
+    expect(fit.extent).toEqual([1, 2]);
+    const surface = { ...DEFAULT_SURFACE, extent: fit.extent };
+    const maps = baker.bake({ built, surface, sizePx: [256, 256] })!;
+    try {
+      const out = exportZip({ maps, recipe, name: 'sq', preset: GENERIC, shareUrl: null, toolVersion: 't', stretch: fit.stretch });
+      const files = unzipSync(out.zip);
+      expect(strFromU8(files['README.txt'])).toContain('Fitted to a square: the pixels stretch the real aspect by 0.67%');
+      const h = decodePng(files['sq_height_256.png']);
+      expect([h.w, h.h]).toEqual([256, 256]);
+      let interior = 0, wrap = 0;
+      for (let y = 0; y < h.h; y++) for (let x = 0; x + 1 < h.w; x++) interior = Math.max(interior, Math.abs(px(h, x, y) - px(h, x + 1, y)));
+      for (let x = 0; x < h.w; x++) wrap = Math.max(wrap, Math.abs(px(h, x, h.h - 1) - px(h, x, 0)));
+      expect(wrap).toBeLessThanOrEqual(interior + 1);
+    } finally { maps.dispose(); }
   }, T);
 });

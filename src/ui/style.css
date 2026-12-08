@@ -255,9 +255,15 @@ button:focus-visible, .popover button:focus-visible { outline: 1px solid var(--t
 .export-panel[hidden] { display: none; }
 .export-panel .ex-head { color: var(--label); }
 .export-panel .ex-row { display: flex; flex-wrap: wrap; }
-.export-panel .ex-row button { flex: 1; height: 28px; padding: 0 6px; border: 1px solid var(--rule); margin: 0 -1px 0 0; background: var(--ground); cursor: pointer; }
+.export-panel .ex-row { gap: 0; }
+.export-panel .ex-row button { flex: 1 0 auto; height: 28px; padding: 0 6px; border: 1px solid var(--rule); margin: 0 -1px 0 0; background: var(--ground); cursor: pointer; }
 .export-panel .ex-row button[aria-pressed="true"] { background: var(--tint); color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
 .export-panel .ex-size, .export-panel .ex-note { color: var(--line); }
+.export-panel .ex-folder { display: flex; gap: 8px; align-items: center; color: var(--label); }
+.export-panel .ex-folder[hidden], .export-panel .ex-square[hidden] { display: none; }
+.export-panel .ex-folder input { flex: 1; min-width: 0; height: 26px; padding: 0 6px; background: var(--ground); color: var(--text); border: 1px solid var(--rule); font: inherit; }
+.export-panel .ex-square { height: 28px; border: 1px solid var(--rule); background: var(--ground); cursor: pointer; }
+.export-panel .ex-square[aria-pressed="true"] { background: var(--tint); color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
 .export-panel .ex-go { height: 32px; background: var(--accent); color: var(--on-accent); border: 0; cursor: pointer; }
 .export-panel .ex-go:disabled { opacity: 0.5; cursor: default; }
 .export-panel .ex-status:empty { display: none; }
