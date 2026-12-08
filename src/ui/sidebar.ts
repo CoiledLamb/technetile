@@ -60,7 +60,7 @@ export function createSidebar(d: SidebarDeps): Sidebar {
     fold.setAttribute('aria-expanded', 'true');
     fold.addEventListener('click', () => {
       folded = !folded;
-      s.classList.toggle('folded', folded);
+      s.classList.toggle('shut', folded);
       fold.setAttribute('aria-expanded', String(!folded));
     });
     h.append(fold);

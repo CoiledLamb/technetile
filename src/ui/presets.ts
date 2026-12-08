@@ -58,7 +58,7 @@ export function createPresets(d: PresetsDeps): Presets {
     b.setAttribute('aria-label', t);
     b.title = t;
     b.addEventListener('click', () => {
-      if (t === tab) folded = !folded; else { tab = t; folded = false; }
+      if (t === tab) folded = !folded; else { tab = t; folded = false; grid.scrollTop = 0; }
       render();
       d.focusCanvas();
     });
@@ -74,12 +74,12 @@ export function createPresets(d: PresetsDeps): Presets {
   const search = mk('input', '');
   search.type = 'search';
   search.setAttribute('aria-label', 'search presets');
-  search.addEventListener('input', () => { query = search.value.trim().toLowerCase(); render(); });
+  search.addEventListener('input', () => { query = search.value.trim().toLowerCase(); grid.scrollTop = 0; render(); });
   search.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
     e.preventDefault();
     if (search.value === '') { d.focusCanvas(); return; }
-    search.value = ''; query = ''; render();
+    search.value = ''; query = ''; grid.scrollTop = 0; render();
   });
   find.append(icon('search'), search);
 

@@ -200,8 +200,8 @@ test('each section title folds its section away and back', () => {
     const fold = sec.children[0].children[0];
     expect([fold.tag, fold.attrs['aria-expanded']]).toEqual(['button', 'true']);
     fold.fire('click');
-    expect([sec.classes.has('folded'), fold.attrs['aria-expanded']]).toEqual([true, 'false']);
+    expect([sec.classes.has('shut'), fold.attrs['aria-expanded']]).toEqual([true, 'false']);
     fold.fire('click');
-    expect([sec.classes.has('folded'), fold.attrs['aria-expanded']]).toEqual([false, 'true']);
+    expect([sec.classes.has('shut'), fold.attrs['aria-expanded']]).toEqual([false, 'true']);
   }
 });

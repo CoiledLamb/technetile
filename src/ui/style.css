@@ -56,9 +56,10 @@ button:focus-visible, .popover button:focus-visible { outline: 1px solid var(--t
 .grp h2 { font-size: 13px; font-weight: 600; margin: 0 0 8px; }
 .grp h2 .fold { display: flex; align-items: center; gap: 6px; width: 100%; margin: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .grp h2 .fold::after { content: "▾"; font-size: 11px; font-weight: 400; color: var(--label); transition: transform .12s; }
-.grp.folded h2 { margin-bottom: 0; }
-.grp.folded h2 .fold::after { transform: rotate(-90deg); }
-.grp.folded > :not(h2) { display: none; }
+/* `shut`, not `folded`: the presets section folds its own way and keeps its tabs. */
+.grp.shut h2 { margin-bottom: 0; }
+.grp.shut h2 .fold::after { transform: rotate(-90deg); }
+.grp.shut > :not(h2) { display: none; }
 .row { display: grid; grid-template-columns: 62px minmax(0, 1fr); align-items: center; gap: 8px; margin: 6px 0; }
 .row.two { grid-template-columns: 62px minmax(0, 1fr) minmax(0, 1fr); }
 .row > span:not(.pre) { color: var(--label); }
@@ -122,7 +123,7 @@ button:focus-visible, .popover button:focus-visible { outline: 1px solid var(--t
 }
 .presets.folded .grid, .presets.folded .find { display: none; }
 /* Tabs, search and grid join into one block: each shares the border above it. */
-.presets .find { display: flex; align-items: center; gap: 6px; height: 30px; border-top: 0; padding: 0 6px; border: 1px solid var(--rule); background: var(--ground); color: var(--label); }
+.presets .find { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 6px; border: 1px solid var(--rule); border-top: 0; background: var(--ground); color: var(--label); }
 .presets .find:focus-within { border-color: var(--accent); box-shadow: 0 -1px 0 var(--accent); }
 .presets .find .icon, .presets .find .icon svg { display: block; }
 .presets .find input { flex: 1; min-width: 0; height: 100%; margin: 0; padding: 0; border: 0; outline: none; background: none; color: var(--text); }

@@ -100,6 +100,10 @@ describe('presets panel', () => {
     expect(s.tab('all').attrs['aria-pressed']).toBe('true');
     expect(s.names()).toHaveLength(7);
     expect(s.tab('all').title).toBe('all');
+    s.tab('all').fire('click'); // the open tab folds, as the lattice tabs do
+    expect(s.host.has('folded')).toBe(true);
+    s.tab('hexagon').fire('click'); // another tab leaves all and unfolds
+    expect([s.host.has('folded'), s.names()]).toEqual([false, ['plain', 'Hex one']]);
   });
 
   test('search keeps the open tab’s slots whose name holds the text, any case; Esc clears it, then leaves', () => {
