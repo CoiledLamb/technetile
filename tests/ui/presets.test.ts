@@ -22,6 +22,8 @@ class FakeEl {
   append(...c: FakeEl[]) { this.children.push(...c); }
   replaceChildren(...c: FakeEl[]) { this.children = c; }
   focus() { this.focused = true; }
+  click() { this.fire('click'); }
+  accept = ''; files: { text(): Promise<string> }[] | null = null;
   focused = false;
   all(): FakeEl[] { return [this, ...this.children.flatMap(c => c.all())]; }
   fire(t: string, e: unknown = {}) { for (const f of this.listeners[t] ?? []) f({ stopPropagation() {}, preventDefault() {}, ...(e as object) }); }
@@ -192,7 +194,7 @@ describe('presets panel', () => {
     s.session.saveAsNew();
     s.presets.sync();
     s.btn('rename').fire('click');
-    const input = () => s.q(e => e.tag === 'input')[0];
+    const input = () => s.q(e => e.tag === 'input' && e.type === 'text')[0];
     input().value = 'Typed';
     input().fire('blur');
     expect(s.actions).toEqual([{ rename: 'Typed' }]);
@@ -204,7 +206,7 @@ describe('presets panel', () => {
     s.session.saveAsNew();
     s.presets.sync();
     s.btn('rename').fire('click');
-    const input = () => s.q(e => e.tag === 'input')[0];
+    const input = () => s.q(e => e.tag === 'input' && e.type === 'text')[0];
     input().value = 'あ';
     input().fire('keydown', { key: 'Enter', isComposing: true });
     input().fire('keydown', { key: 'Enter', isComposing: false, keyCode: 229 }); // Safari's committing Enter
@@ -216,7 +218,7 @@ describe('presets panel', () => {
     const s = setup();
     s.session.saveAsNew();
     s.presets.sync();
-    const input = () => s.q(e => e.tag === 'input')[0];
+    const input = () => s.q(e => e.tag === 'input' && e.type === 'text')[0];
     expect(input()).toBeUndefined();
     s.btn('rename').fire('click');
     expect(input().value).toBe('plain 2');
@@ -317,4 +319,20 @@ describe('presets panel', () => {
     s.presets.setTab('triangle');
     expect(s.host.has('folded')).toBe(false);
   });
+});
+
+test('back up asks for the file; load reads the chosen file and reports its text', async () => {
+  const s = setup();
+  s.btn('back up presets').fire('click');
+  expect(s.actions).toEqual(['backup']);
+  const picker = s.q(e => e.tag === 'input' && e.type === 'file')[0];
+  let picked = 0;
+  picker.addEventListener('click', () => { picked++; });
+  s.btn('load presets').fire('click');
+  expect(picked).toBe(1);
+  picker.files = [{ text: async () => '{"x":1}' }];
+  picker.fire('change');
+  await new Promise(r => setTimeout(r, 0));
+  expect(s.actions).toEqual(['backup', { load: '{"x":1}' }]);
+  expect(picker.value).toBe('');
 });

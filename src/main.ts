@@ -16,6 +16,7 @@ import { createPersistence, loadInitial, onPageHide, SAVE_DEBOUNCE_MS } from './
 import { loadEntries } from './ui/library';
 import { createSlotStore } from './ui/slotStore';
 import { createSession, type Session } from './ui/session';
+import { askToKeep, loadPresetsFile, presetsFile, PRESET_FILE_NAME } from './ui/presetFile';
 
 const host = document.getElementById('app');
 if (!host) throw new Error('#app missing');
@@ -112,6 +113,16 @@ function spawnThumb(): WorkerLike {
 
 let presetsPanel: Presets | null = null;
 
+/** Saves text as a file through the browser's own download. */
+function download(name: string, text: string): void {
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 async function start(): Promise<void> {
   const builtins = builtinSlots(loadEntries());
   const notice = (line: string): void => { startupNotices = [...startupNotices, line]; showNotes(); };
@@ -120,6 +131,9 @@ async function start(): Promise<void> {
   session = sess;
   const loaded = await loadInitial(store, sess, builtins, reloadStorage());
   for (const n of loaded.notices) notice(n);
+  const keep = askToKeep();
+  const keepIfWork = (): void => keep(navigator, store.yours().size > 0);
+  keepIfWork();
 
   const hist = (): History => sess.history();
   const persistence = createPersistence(store, sess, reloadStorage());
@@ -209,7 +223,14 @@ async function start(): Promise<void> {
     onAction: a => {
       if (a === 'save') switchSlot(() => { sess.saveAsNew(); return true; });
       else if (a === 'remove') switchSlot(() => { sess.remove(); return true; });
-      else { sess.rename(a.rename); presets.sync(); }
+      else if (a === 'backup') download(PRESET_FILE_NAME, presetsFile(store, builtins));
+      else if ('load' in a) {
+        const r = loadPresetsFile(store, a.load);
+        if ('error' in r) notice(`load: ${r.error}`);
+        else if (r.skipped > 0) notice(`load: ${r.skipped} unreadable`);
+        presets.sync();
+        keepIfWork();
+      } else { sess.rename(a.rename); presets.sync(); }
     },
     focusCanvas,
   });
@@ -221,6 +242,7 @@ async function start(): Promise<void> {
     thumbTimer = window.setTimeout(() => {
       thumbs.put({ ...hist().present(), geometry: b.geometry }, b.arrangement);
       presets.sync();
+      keepIfWork();
     }, SAVE_DEBOUNCE_MS);
   });
 

@@ -107,6 +107,7 @@ button, input, select { font: inherit; color: inherit; }
   height: 30px; margin: 0; padding: 0 8px; border: 1px solid var(--rule); background: var(--ground); cursor: pointer;
 }
 .presets .acts input { flex: 1; min-width: 0; cursor: text; }
+.presets .acts .file { margin-left: auto; }
 .presets .acts button:hover { background: var(--rule); }
 .presets .acts button[aria-pressed="true"] { background: var(--warn); color: var(--on-accent); }
 .sd-err { color: var(--warn); margin: 2px 0 6px 70px; }

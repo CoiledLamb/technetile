@@ -9,7 +9,7 @@ import type { Session } from './session';
 import type { SlotStore } from './slotStore';
 import type { Thumbs } from './thumbs';
 
-export type PresetAction = 'save' | 'remove' | { rename: string | null };
+export type PresetAction = 'save' | 'remove' | 'backup' | { rename: string | null } | { load: string };
 export interface PresetsDeps {
   host: HTMLElement;
   store: SlotStore;
@@ -74,9 +74,26 @@ export function createPresets(d: PresetsDeps): Presets {
   const saveBtn = named(mk('button', 'act'), 'save as new', '');
   const renameBtn = named(mk('button', 'act'), 'rename', '');
   const deleteBtn = named(mk('button', 'act'), 'delete', '');
+  const backupBtn = named(mk('button', 'act file'), 'back up presets', '');
+  const loadBtn = named(mk('button', 'act'), 'load presets', '');
   saveBtn.append(icon('save-new')); renameBtn.append(icon('rename')); deleteBtn.append(icon('delete'));
+  backupBtn.append(icon('backup')); loadBtn.append(icon('load'));
   const actions = mk('div', 'acts');
-  actions.append(saveBtn, renameBtn, deleteBtn);
+  const row = [saveBtn, renameBtn, deleteBtn, backupBtn, loadBtn];
+  actions.append(...row);
+
+  backupBtn.addEventListener('click', () => { d.onAction('backup'); d.focusCanvas(); });
+  const picker = mk('input', 'picker');
+  picker.type = 'file';
+  picker.accept = '.json,application/json';
+  picker.hidden = true;
+  picker.addEventListener('change', () => {
+    const f = picker.files?.[0];
+    picker.value = ''; // the same file again is a new choice
+    if (!f) return;
+    f.text().then(text => d.onAction({ load: text }), () => d.onAction({ load: '' }));
+  });
+  loadBtn.addEventListener('click', () => { picker.click(); d.focusCanvas(); });
 
   const disarm = (): void => { armedFor = null; deleteBtn.setAttribute('aria-pressed', 'false'); };
   saveBtn.addEventListener('click', () => { d.onAction('save'); d.focusCanvas(); });
@@ -94,7 +111,7 @@ export function createPresets(d: PresetsDeps): Presets {
   const closeRename = (): void => {
     if (!renaming) return;
     renaming = null;
-    actions.replaceChildren(saveBtn, renameBtn, deleteBtn);
+    actions.replaceChildren(...row);
   };
   renameBtn.addEventListener('click', () => {
     if (renaming) return;
@@ -162,7 +179,7 @@ export function createPresets(d: PresetsDeps): Presets {
     if (renaming && !own) closeRename();
   }
 
-  d.host.replaceChildren(tabRow, grid, actions);
+  d.host.replaceChildren(tabRow, grid, actions, picker);
   d.store.onExternalChange(render);
   render();
   return { sync: render, setTab(t) { if (t !== tab) { tab = t; folded = false; } render(); } };
