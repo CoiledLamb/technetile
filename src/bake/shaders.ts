@@ -729,7 +729,7 @@ void main() {
     // A loose turbulence over the finished strokes, so folds crumple a little as stone does, not as combed paper.
     vec2 wq = q + 0.12 * S * (vec2(pnoise(q, slab, vec2(0.35 * S), uSeed + 91u), pnoise(q, slab, vec2(0.35 * S), uSeed + 92u)) - 0.5)
                 + 0.03 * S * (vec2(pnoise(q, slab, vec2(0.08 * S), uSeed + 98u), pnoise(q, slab, vec2(0.08 * S), uSeed + 99u)) - 0.5);
-    const int NOPS = 12;
+    const int NOPS = 20;
     for (int k = 0; k < NOPS * uOne; k++) {
       int i = NOPS - 1 - k;
       uint h1 = hash3(uint(i), 31u, uSeed + 120u), h2 = hash3(uint(i), 32u, uSeed + 120u);
@@ -737,30 +737,33 @@ void main() {
       float r3 = float(h2 & 255u) / 255.0, r4 = float((h2 >> 8) & 255u) / 255.0, sgn = (h2 & 65536u) != 0u ? 1.0 : -1.0;
       vec2 P = vec2(r2, r3) * slab;
       vec2 v = wq - P; v -= slab * floor(v / slab + 0.5);
-      if (i == 4 || i == 9) {
-        // A twist round a point: rotation keeps the radius, so undoing it is exact. Only past half swirl.
-        float R = (0.25 + 0.35 * r4) * S, th = sgn * smoothstep(0.4, 0.9, uSwirl) * (2.0 + 4.0 * r1) * exp(-dot(v, v) / (R * R));
+      if (r0 < 0.4) {
+        // A small twist round a point: rotation keeps the radius, so undoing it is exact. Many small ones of
+        // either sign crumple the layers into tight folds here and there and leave calm stretches between.
+        float R = (0.06 + 0.25 * r4 * r4) * S, th = sgn * uSwirl * (1.5 + 4.0 * r1) * exp(-dot(v, v) / (R * R));
         th *= 1.0 - smoothstep(0.35, 0.48, max(abs(v.x) / slab.x, abs(v.y) / slab.y)); // none at the wrap, so it tiles
         float c = cos(th), sn = sin(th);
         wq = P + vec2(c * v.x + sn * v.y, -sn * v.x + c * v.y);
-      } else if (r0 < 0.75) {
+      } else if (r0 < 0.85) {
         // A drag line: everything slides along the stroke, less the further from it. Mostly along the flow.
-        bool ax = r1 < 0.55 + 0.4 * uStreak;
+        bool ax = r1 < 0.5 + 0.3 * uStreak;
         // Distance to the stroke, made periodic smoothly (a sine), so the far side has no mirror crease.
         float L = ax ? slab.y : slab.x;
         float d = L / 3.14159265 * abs(sin(3.14159265 * (ax ? v.y : v.x) / L)), lam = (0.02 + 0.1 * r4) * S;
         float A = sgn * (0.4 + 1.2 * r4) * S * uSwirl;
         wq -= (ax ? vec2(1.0, 0.0) : vec2(0.0, 1.0)) * A * lam / (d + lam);
       } else {
-        // A comb: a wave of sideways drag across the whole slab, a whole number of teeth so it tiles.
-        float n = floor(2.0 + 6.0 * r4);
-        float A = (0.1 + 0.3 * r1) * S * uSwirl;
-        wq.x -= A * sin(6.2831853 * (wq.y / slab.y * n + r2));
+        // A wave of sideways drag across the whole slab (accordion folds), either axis, a whole number of waves so it tiles.
+        float n = floor(2.0 + 5.0 * r4);
+        float A = (0.03 + 0.08 * r1) * S * uSwirl;
+        if (r3 < 0.5) wq.x -= A * sin(6.2831853 * (wq.y / slab.y * n + r2));
+        else wq.y -= A * sin(6.2831853 * (wq.x / slab.x * n + r2));
       }
     }
     // The layers: a whole number across the slab, their thickness wandering, each with a tone of its own.
-    float nl = max(4.0, floor(slab.y / (0.1 * S) + 0.5));
-    float t = wq.y / slab.y * nl + 0.6 * (pnoise(vec2(0.0, wq.y), slab, vec2(0.5 * S), uSeed + 93u) - 0.5) + 0.25 * (pnoise(wq, slab, vec2(2.0 * S, 0.6 * S), uSeed + 94u) - 0.5) + 0.2 * (pnoise(wq, slab, vec2(0.12 * S), uSeed + 95u) - 0.5);
+    float nl = max(4.0, floor(slab.y / (0.07 * S) + 0.5));
+    float t = wq.y / slab.y * nl + 0.6 * (pnoise(vec2(0.0, wq.y), slab, vec2(0.5 * S), uSeed + 93u) - 0.5) + 0.25 * (pnoise(wq, slab, vec2(2.0 * S, 0.6 * S), uSeed + 94u) - 0.5) + 0.2 * (pnoise(wq, slab, vec2(0.12 * S), uSeed + 95u) - 0.5)
+            + (1.5 / (0.1 * S)) * (pnoise(wq, slab, vec2(2.0), uSeed + 100u) - 0.5) * (1.0 - smoothstep(0.02, 0.08, fwidth(wq.y) / (0.1 * S))); // ragged edges, ~1–2 mm
     // Each layer splits into two or three sublayers of its own tone, so bands come in families of thicknesses.
     float idx = floor(t), b = fract(t);
     float fw = fwidth(t);
@@ -768,19 +771,20 @@ void main() {
     float hv = float(hash3(uint(idx + 4096.0), 7u, uSeed + 109u) >> 8) / 16777216.0;
     float hw = float(hash3(uint(idx + 4096.0), 8u, uSeed + 109u) >> 8) / 16777216.0;
     // Inside a layer: a band of width w at its middle, in the layer's tone; thin hairlines at its edges.
-    float w = mix(0.15, 0.85, hw);
+    // Thicknesses from a power law: many thin bands, a few thick; some pinch out along their run.
+    float w = mix(0.08, 0.95, hw) * smoothstep(0.05, 0.25, pnoise(wq, slab, vec2(0.8 * S, 0.2 * S), uSeed + 101u + uint(idx) % 3u));
     float band = smoothstep(0.5 - 0.5 * w - soft, 0.5 - 0.5 * w, b) * (1.0 - smoothstep(0.5 + 0.5 * w, 0.5 + 0.5 * w + soft, b));
     float edge = (1.0 - smoothstep(0.0, max(0.02, 1.5 * fw), abs(abs(b - 0.5) - 0.5 * w))) * (1.0 - smoothstep(0.1, 0.3, fw));
     float light = 0.0, dark = 0.0;
-    if (hv < 0.3) light = band;                       // light layer, fine colour
-    else if (hv < 0.5) dark = 0.55 * band;            // deep layer, halfway to the vein colour
-    else if (hv < 0.62) dark = band;                  // dark layer, full vein colour
-    else if (hv < 0.75) light = 0.45 * band;          // a faint light one
-    light = max(light, 0.5 * edge * step(0.75, hv) * step(hw, 0.5));  // base layers keep a hairline
+    if (hv < 0.35) light = band;                       // light layer, fine colour
+    else if (hv < 0.6) dark = 0.55 * band;            // deep layer, halfway to the vein colour
+    else if (hv < 0.72) dark = band;                  // dark layer, full vein colour
+    else if (hv < 0.85) light = 0.45 * band;          // a faint light one
+    light = max(light, 0.5 * edge * step(0.85, hv) * step(hw, 0.5));  // base layers keep a hairline
     // Fine laminae: faint thin lines four to a layer, dark in dark layers' neighbours, light elsewhere.
     float t4 = fract(4.0 * t), fw4 = 4.0 * fw;
     float lam = (1.0 - smoothstep(0.0, max(0.05, 1.5 * fw4), abs(t4 - 0.5))) * (1.0 - smoothstep(0.1, 0.3, fw4)) * smoothstep(0.4, 0.7, pnoise(wq, slab, vec2(0.4 * S, 0.1 * S), uSeed + 97u));
-    if (hv < 0.62) dark = max(dark, 0.3 * lam); else light = max(light, 0.3 * lam);
+    if (hv < 0.72) dark = max(dark, 0.3 * lam); else light = max(light, 0.3 * lam);
     // Along its run a layer thickens and thins in tone, so it reads as stone, not flat paint.
     float m = smoothstep(0.2, 0.8, pnoise(wq, slab, vec2(0.5 * S, 0.15 * S), uSeed + 96u));
     light *= mix(0.35, 1.0, m); dark *= mix(0.5, 1.0, 1.0 - m);
