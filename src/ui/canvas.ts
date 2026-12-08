@@ -65,6 +65,8 @@ interface Paths {
 
 const WIDTH = { ink: 1, grooveOuter: 4, grooveInner: 2, inlay: 3, hair: 1, hover: 2, edge: 3, cross: 1.5 };
 const DASH_GUIDE = [4, 4];
+const TILE_MIN_COPIES = 256;      // this many period copies on screen: repeat one tile instead
+const TILE_MAX_PX = 4096 * 4096; // a bigger tile than this: draw copy by copy
 const HATCH_PX = 6;      // slivers: accent diagonals this far apart, in CSS px
 
 function addCurve(p: Path2D, c: Curve): void {
@@ -119,9 +121,11 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
   let layer: HTMLCanvasElement | null = null;
   let base: HTMLCanvasElement | null = null; // the still picture, see draw()
   let baseKey: unknown[] | null = null;
-  function layerCtx(): CanvasRenderingContext2D {
+  let tile: HTMLCanvasElement | null = null; // one rectangular texture period, see draw()
+  let tileKey: unknown[] | null = null;
+  function layerCtx(w: number, h: number): CanvasRenderingContext2D {
     layer ??= document.createElement('canvas');
-    if (layer.width !== canvas.width || layer.height !== canvas.height) { layer.width = canvas.width; layer.height = canvas.height; }
+    if (layer.width !== w || layer.height !== h) { layer.width = w; layer.height = h; }
     return layer.getContext('2d')!;
   }
 
@@ -164,12 +168,47 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
 
     // The still picture (everything a hover does not change) is cached: zoomed far out it is tens of
     // thousands of period copies, too slow to redraw on every pointer move.
+    const same = (a: unknown[] | null, b: unknown[]): boolean => a !== null && a.length === b.length && a.every((x, n) => x === b[n]);
     const key = [p, view.cx, view.cy, view.pxPerMm, view.w, view.h, dpr, canvas.width, canvas.height, state.selection, state.selectedClass, isViewOnly()];
     base ??= document.createElement('canvas');
-    if (!baseKey || baseKey.length !== key.length || baseKey.some((x, n) => x !== key[n])) {
+    if (!same(baseKey, key)) {
       baseKey = key;
       if (base.width !== canvas.width || base.height !== canvas.height) { base.width = canvas.width; base.height = canvas.height; }
-      drawStill(base.getContext('2d')!);
+      const bc = base.getContext('2d')!;
+      // Many copies on screen: draw one rectangular texture period and repeat it as an image, so a pan or
+      // zoom costs the same at any distance (and no copy past COPY_CAP goes missing).
+      const rect = p.arr.rect;
+      const tw = rect ? Math.round(rect.wMm * k) : 0, th = rect ? Math.round(rect.hMm * k) : 0;
+      if (rect && copies.length >= TILE_MIN_COPIES && tw >= 1 && th >= 1 && tw * th <= TILE_MAX_PX) {
+        const tkey = [p, k, state.selection, state.selectedClass, isViewOnly()];
+        tile ??= document.createElement('canvas');
+        if (!same(tileKey, tkey)) {
+          tileKey = tkey;
+          tile.width = tw; tile.height = th;
+          // Tile px (0, 0) is mm (0, hMm); the y axis flips as on screen.
+          const placeTile = (t: CanvasRenderingContext2D, i: number, j: number): void => {
+            const dx = i * A[0] + j * B[0], dy = i * A[1] + j * B[1];
+            t.setTransform(k, 0, 0, -k, dx * k, (rect.hMm - dy) * k);
+          };
+          const tileCopies = periodCopies(p.period, [0, 0], [rect.wMm, rect.hMm]);
+          const tileGuides = gp > 0 ? periodCopies(p.period, [-gp, -gp], [rect.wMm + gp, rect.hMm + gp]) : tileCopies;
+          drawStill(tile.getContext('2d')!, tw, th, placeTile, tileCopies, tileGuides);
+        }
+        const pat = bc.createPattern(tile, 'repeat')!;
+        // Scaled by the rounding of the tile's size, so copies land exactly where the mm say.
+        pat.setTransform(new DOMMatrix([rect.wMm * k / tw, 0, 0, rect.hMm * k / th, dpr * view.w / 2 - view.cx * k, dpr * view.h / 2 + (view.cy - rect.hMm) * k]));
+        bc.setTransform(1, 0, 0, 1, 0, 0);
+        bc.fillStyle = pat;
+        bc.fillRect(0, 0, canvas.width, canvas.height);
+      } else {
+        drawStill(bc, canvas.width, canvas.height, place, copies, guideCopies);
+      }
+      bc.strokeStyle = colors.accent;
+      bc.lineWidth = px(WIDTH.hair);
+      bc.setLineDash([]);
+      place(bc, 0, 0);
+      bc.stroke(p.outline); // the base repeat unit only, once
+      bc.setTransform(1, 0, 0, 1, 0, 0);
     }
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.drawImage(base, 0, 0);
@@ -179,11 +218,13 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
     drawHover();
     c.setTransform(1, 0, 0, 1, 0, 0);
 
-    function drawStill(c: CanvasRenderingContext2D): void {
+    type Place = (t: CanvasRenderingContext2D, i: number, j: number) => void;
+    /** Everything a hover does not change but the outline, into `c` (w × h device px) at the given copies. */
+    function drawStill(c: CanvasRenderingContext2D, w: number, h: number, place: Place, copies: [number, number][], guideCopies: [number, number][]): void {
       const each = (fn: () => void): void => { for (const [i, j] of copies) { place(c, i, j); fn(); } };
       c.setTransform(1, 0, 0, 1, 0, 0);
       c.fillStyle = colors.bg;
-      c.fillRect(0, 0, canvas.width, canvas.height);
+      c.fillRect(0, 0, w, h);
       c.lineJoin = 'round';
       c.lineCap = 'butt';
       c.setLineDash([]);
@@ -206,7 +247,7 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
       if (p.hasGroove) {
         // Double line: a wide ink stroke with its core cut out of a transparent layer, so whatever fill
         // lies under the groove shows through.
-        const l = layerCtx();
+        const l = layerCtx(w, h);
         l.setTransform(1, 0, 0, 1, 0, 0);
         l.clearRect(0, 0, layer!.width, layer!.height);
         l.lineJoin = 'round';
@@ -242,13 +283,9 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
         place(c, i, j);
         c.save();
         c.clip(p.sliver, 'evenodd');
-        hatch(0, 0, canvas.width, canvas.height);
+        hatch(0, 0, w, h);
         c.restore();
       }
-      c.strokeStyle = colors.accent;
-      c.lineWidth = px(WIDTH.hair);
-      place(c, 0, 0);
-      c.stroke(p.outline); // the base repeat unit only, once
       if (state.selection && state.selection.edges.length > 0 && !isViewOnly()) {
         const sp = new Path2D();
         for (const id of state.selection.edges) for (const cv of p.edgeCurves[id] ?? []) addCurve(sp, cv);
@@ -464,7 +501,7 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
       state = { ...state, edgeHover: h };
       schedule();
     },
-    invalidate() { baseKey = null; schedule(); },
+    invalidate() { baseKey = null; tileKey = null; schedule(); },
     fit() { doFit(); schedule(); },
     centreOn(p) { view = { ...view, cx: p[0], cy: p[1] }; schedule(); },
     setSpace(held) {
@@ -480,7 +517,7 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
     canvas,
     spaceHeld: () => space,
     view: () => view,
-    redrawMs() { baseKey = null; const t = performance.now(); draw(); return performance.now() - t; },
+    redrawMs() { baseKey = null; tileKey = null; const t = performance.now(); draw(); return performance.now() - t; },
     dispose() { ro.disconnect(); if (raf) cancelAnimationFrame(raf); if (hoverRaf) cancelAnimationFrame(hoverRaf); },
   };
 }
