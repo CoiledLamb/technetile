@@ -23,7 +23,7 @@
 // - Mixed: shrink first, then grow.
 
 import { bbox, closestParam, translate, type Curve } from '../kernel/curves';
-import { erasureSpans, linePeriod, resolveStrokes, spanOf, translatesNear, type Resolved } from '../kernel/instantiate';
+import { erasureSpans, linePeriod, resolveStrokes, spanOf, strokePoint, translatesNear, type Resolved } from '../kernel/instantiate';
 import {
   fromLattice, GeometryError, latticeBasis, periodVectors, toLattice, validateGeometry,
   type EdgeRef, type EdgeRole, type Geometry, type Skeleton, type SnapRef, type Stroke, type Vec2,
@@ -288,9 +288,17 @@ function grow(r0: Recipe, n: number, m: number, dead: Set<number>): Recipe {
     return { k: 'x', a: rename(ref.a, add(t1, d) as Off, true)!, b: rename(ref.b, add(t2, d) as Off, true)!, near: clean(add(ref.near, d)) };
   };
 
-  // A p-snap lay on stroke s's old translate t: in copy d it lies on the copy carrying t + d.
+  // A p-snap is stroke s's point at f in old translate t: in copy d it lies on the copy carrying
+  // t + d. The translate is the whole old period from s's own point at f to `near`, not the
+  // translate passing nearest: where copies of s touch, two pass through the point.
   const pRef = (ref: Extract<SnapRef, { k: 'p' }>, d: Off): SnapRef => {
-    const t: Off = translatesOf(o, ref.s, fromLattice(g.skeleton, ref.near))[0]?.t ?? [0, 0];
+    const at = fromLattice(g.skeleton, ref.near);
+    const p0 = strokePoint(o.byId.get(ref.s), ref.f[0] / ref.f[1], g.skeleton.rotationDeg);
+    let t: Off = translatesOf(o, ref.s, at)[0]?.t ?? [0, 0];
+    if (p0) {
+      const { A, B } = o.per, w: Vec2 = [at[0] - p0[0], at[1] - p0[1]], det = A[0] * B[1] - A[1] * B[0];
+      t = [Math.round((w[0] * B[1] - w[1] * B[0]) / det) * N, Math.round((A[0] * w[1] - A[1] * w[0]) / det) * M];
+    }
     return { k: 'p', s: rename(ref.s, add(t, d) as Off, true)!, f: ref.f, near: clean(add(ref.near, d)) };
   };
 

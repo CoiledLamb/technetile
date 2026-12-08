@@ -78,4 +78,19 @@ describe('stroke-point snaps in the editor', () => {
     if ('error' in back) throw new Error(back.error);
     expect(buildArrangement(back.recipe.geometry)).toEqual(buildArrangement(r.geometry));
   });
+
+  test('repeat grow: where neighbouring circles touch, the copy is the one whose fraction lands there', () => {
+    const inscribed = stamp(arc('u1', g(0, 0, [1, 2], [1, 2]), g(0, 0, [1, 2], [1, 1])), 1); // r ½ cell: touches its neighbours
+    const fromLeft = stamp(seg('u2', P('u1', [1, 2], [0, 0.5]), g(0, 0, [1, 2], [1, 1])), 2);   // (0,150) → (150,300)
+    const fromRight = stamp(seg('u3', P('u1', [0, 1], [1, 0.5]), g(0, 0, [1, 2], [0, 1])), 3);  // (300,150) → (150,0)
+    const r = recipe([inscribed, fromLeft, fromRight]);
+    const faces = buildArrangement(r.geometry).torus.faces.length;
+    for (const [n, m] of [[2, 1], [1, 2], [2, 2]] as const) {
+      const grown = setRepeat(r, n, m, builtOf(r.geometry));
+      if ('error' in grown) throw new Error(grown.error);
+      const a = buildArrangement(grown.recipe.geometry);
+      expect(a.notices).toEqual([]);
+      expect(a.torus.faces.length, `${n}×${m}`).toBe(n * m * faces);
+    }
+  });
 });
