@@ -2,6 +2,8 @@
 // and the 3D channel buttons, over the 3D stage. Below 900 px the sidebar and the bar's edit buttons
 // are hidden by CSS and the canvas is view-only. Later tasks write into the handles.
 
+import { ICON, WORDMARK } from './wordmark';
+
 export const NARROW_QUERY = '(max-width: 899px)';
 /** From this width the 2D and 3D stages sit side by side; below it one shows at a time, chosen by the tabs. */
 export const WIDE_QUERY = '(min-width: 1400px)';
@@ -32,7 +34,7 @@ export function buildLayout(host: HTMLElement): Layout {
   const side = el('aside', 'side');
   const header = el('header', '');
   const h1 = el('h1', '');
-  h1.textContent = 'technetile';
+  h1.innerHTML = ICON + WORDMARK + '<span class="vh">technetile</span>'; // the outline shows; the text is for readers
   header.append(h1);
   const sidebar = el('div', 'sidebar', 'sidebar');
   side.append(header, sidebar);
