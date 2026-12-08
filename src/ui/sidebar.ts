@@ -5,10 +5,10 @@
 
 import { periodNotice } from '../editor/bakePack';
 import type { Built, Failed } from '../editor/kernelClient';
-import type { Recipe } from '../editor/recipe';
+import { latticeCircleSteps, MAX_CIRCLE_STEPS, MIN_CIRCLE_STEPS, type Recipe } from '../editor/recipe';
 import { BEVELS, DEFAULT_SURFACE, extentOf, setSurface, texelDensity, type Bevel, type Surface } from '../editor/surface';
 import {
-  failedRepeat, presentRepeat, requestRepeat, retryRepeat, setSkeleton, setSnapDensity, type PendingRepeat,
+  failedRepeat, presentRepeat, requestRepeat, retryRepeat, setCircleSteps, setSkeleton, setSnapDensity, type PendingRepeat,
 } from '../editor/skeletonEdits';
 import { MAX_REPEAT, type LatticeType, type Rat, type Skeleton, type SnapDensity } from '../kernel/index';
 import { icon } from './icons';
@@ -153,6 +153,12 @@ export function createSidebar(d: SidebarDeps): Sidebar {
   rm.addEventListener('change', onRepeat);
 
   const snap = group(SNAPS, v => d.commit(setSnapDensity(d.recipe(), v)), 'frac');
+  // Polar snaps: points round every full circle. A value out of range shows the present's again.
+  const cs = num(MIN_CIRCLE_STEPS, MAX_CIRCLE_STEPS, '1');
+  cs.addEventListener('change', () => {
+    const next = setCircleSteps(d.recipe(), Number(cs.value));
+    if (next !== d.recipe()) d.commit(next); else sync(d.recipe());
+  });
 
   // Surface: `input` previews a valid value, `change` commits it (an error shows and nothing is stored).
   const gw = num(0, 20, '0.5'), gd = num(0, 10, '0.5'), bs = num(0, 20, '0.5');
@@ -221,6 +227,7 @@ export function createSidebar(d: SidebarDeps): Sidebar {
       dropRow, splitRow, dropErr,
       row('repeat', [pre('x', rn, 'repeat x'), pre('y', rm, 'repeat y', 'cells')]), repErr, repNote,
       row('snap', [snap.el]),
+      row('circle', [pre('', cs, 'points round a circle', 'pts')]),
     ),
     section('surface',
       row('grout', [pre('w', gw, 'grout width'), pre('d', gd, 'grout depth', 'mm')]),
@@ -268,6 +275,7 @@ export function createSidebar(d: SidebarDeps): Sidebar {
     fillSplit(iy, sk.intervals?.y);
     if (!pending) { rn.value = String(r.geometry.repeat[0]); rm.value = String(r.geometry.repeat[1]); }
     for (const [v, b] of snap.btns) b.setAttribute('aria-pressed', String(v === r.snapDensity));
+    cs.value = String(r.circleSteps ?? latticeCircleSteps(sk.lattice));
   }
 
   function setBuilt(b: Built): void {
