@@ -5,6 +5,7 @@
 
 import type { Built, Failed } from '../editor/kernelClient';
 import type { Recipe } from '../editor/recipe';
+import { DEFAULT_SURFACE, extentOf, setSurface, texelDensity, type Bevel, type Surface } from '../editor/surface';
 import {
   failedRepeat, presentRepeat, requestRepeat, retryRepeat, setSkeleton, setSnapDensity, type PendingRepeat,
 } from '../editor/skeletonEdits';
@@ -16,6 +17,8 @@ export interface SidebarDeps {
   recipe(): Recipe;
   built(): Built | null;
   commit(r: Recipe): void;
+  preview(s: Surface): void;       // a live surface value that is not committed
+  rect(): { wMm: number; hMm: number } | null; // the built texture period, null when there is none
   focusCanvas(): void; // focus returns here after a button click
 }
 export interface Sidebar {
@@ -30,6 +33,7 @@ const LATTICES: LatticeType[] = ['square', 'triangle', 'hexagon'];
 const DROPS: [Rat, string][] = [[[0, 1], '0'], [[1, 2], '½'], [[1, 3], '⅓']];
 const SNAPS: [2 | 3 | 4, string][] = [[2, '½'], [3, '⅓'], [4, '¼']];
 const SPLITS: [Rat | null, string][] = [[null, '–'], [[1, 4], '¼'], [[1, 3], '⅓'], [[1, 2], '½'], [[2, 3], '⅔'], [[3, 4], '¾']];
+const BEVELS: Bevel[] = ['square', 'chamfer', 'round', 'pillow'];
 const PERIOD_NOTICE = /texture period/;
 
 const ratKey = (r: Rat | undefined | null): string => (r ? `${r[0]}/${r[1]}` : '');
@@ -81,7 +85,8 @@ export function createSidebar(d: SidebarDeps): Sidebar {
   const show = (el: HTMLElement, text: string): void => { el.textContent = text; el.hidden = text === ''; };
 
   const latErr = errLine(), cellErr = errLine(), dropErr = errLine(), repErr = errLine(), repNote = errLine();
-  const errors = [latErr, cellErr, dropErr, repErr];
+  const surfErr = errLine();
+  const errors = [latErr, cellErr, dropErr, repErr, surfErr];
   const clearErrors = (): void => { for (const e of errors) show(e, ''); };
 
   /** Run an edit: an error shows at `where`, a recipe commits (a no-op commit changes nothing). */
@@ -138,6 +143,32 @@ export function createSidebar(d: SidebarDeps): Sidebar {
 
   const snap = group(SNAPS, v => d.commit(setSnapDensity(d.recipe(), v)), 'frac');
 
+  // Surface: `input` previews a valid value, `change` commits it (an error shows and nothing is stored).
+  const gw = num(0, 20, '0.5'), gd = num(0, 10, '0.5'), bs = num(0, 20, '0.5');
+  const tx = num(1, 16, '1'), ty = num(1, 16, '1');
+  const bevelSel = mk('select', '');
+  bevelSel.setAttribute('aria-label', 'bevel profile');
+  bevelSel.replaceChildren(...BEVELS.map(b => { const o = mk('option', '', b); o.value = b; return o; }));
+  bs.setAttribute('aria-label', 'bevel size');
+  const autoBtn = mk('button', '', 'auto');
+  autoBtn.title = 'automatic texture size';
+  const density = mk('span', '');
+  const surfaceEdit = (field: 'groutMm' | 'groutDepthMm' | 'bevelMm' | 'bevel' | 'extent', commit: boolean): void => {
+    const parse = (i: HTMLInputElement): number => (i.value === '' ? NaN : Number(i.value));
+    const patch: Parameters<typeof setSurface>[1] = field === 'extent' ? { extent: [parse(tx), parse(ty)] }
+      : field === 'bevel' ? { bevel: bevelSel.value as Bevel }
+      : { [field]: parse(field === 'groutMm' ? gw : field === 'groutDepthMm' ? gd : bs) };
+    const out = setSurface(d.recipe(), patch);
+    if (!commit) { if ('recipe' in out) d.preview(out.recipe.surface); return; }
+    apply(out, surfErr);
+  };
+  for (const [el, f] of [[gw, 'groutMm'], [gd, 'groutDepthMm'], [bs, 'bevelMm'], [tx, 'extent'], [ty, 'extent']] as const) {
+    el.addEventListener('input', () => surfaceEdit(f, false));
+    el.addEventListener('change', () => surfaceEdit(f, true));
+  }
+  bevelSel.addEventListener('change', () => surfaceEdit('bevel', true));
+  autoBtn.addEventListener('click', () => { apply(setSurface(d.recipe(), { extent: null }), surfErr); d.focusCanvas(); });
+
   const presetsHost = mk('section', 'grp presets');
 
   const chPre = pre('h', ch, 'cell h');
@@ -154,6 +185,12 @@ export function createSidebar(d: SidebarDeps): Sidebar {
       row('repeat', [pre('x', rn, 'repeat x'), pre('y', rm, 'repeat y')], 'cells'), repErr, repNote,
       row('snap', [snap.el]),
     ),
+    section('Surface',
+      row('grout', [pre('w', gw, 'grout width'), pre('d', gd, 'grout depth')], 'mm'),
+      row('bevel', [bevelSel, bs], 'mm'),
+      row('texture', [pre('x', tx, 'texture x'), pre('y', ty, 'texture y')], 'reps'), surfErr,
+      row('', [autoBtn, density]),
+    ),
   );
 
   const fillSplit = (s: HTMLSelectElement, cur: Rat | undefined): void => {
@@ -164,7 +201,19 @@ export function createSidebar(d: SidebarDeps): Sidebar {
     s.value = cur ? ratKey(hit ? hit[0] : cur) : '';
   };
 
+  /** The surface fields and the px/m readout from `r`; the texture counts are the auto ones while none are stored. */
+  function fillSurface(r: Recipe): void {
+    const sf = r.surface ?? DEFAULT_SURFACE, rect = d.rect();
+    gw.value = fmt(sf.groutMm); gd.value = fmt(sf.groutDepthMm); bs.value = fmt(sf.bevelMm);
+    bevelSel.value = sf.bevel;
+    const ext = rect ? extentOf(sf, rect) : sf.extent;
+    tx.value = ext ? String(ext[0]) : ''; ty.value = ext ? String(ext[1]) : '';
+    autoBtn.setAttribute('aria-pressed', String(!sf.extent));
+    density.textContent = rect && ext ? `${texelDensity(rect, ext)} px/m` : '–';
+  }
+
   function sync(r: Recipe): void {
+    fillSurface(r);
     pending = presentRepeat(pending, r);
     const sk = r.geometry.skeleton, square = sk.lattice === 'square';
     for (const [v, b] of lat.btns) b.setAttribute('aria-pressed', String(v === sk.lattice));
@@ -189,6 +238,7 @@ export function createSidebar(d: SidebarDeps): Sidebar {
     pending = retry.pending;
     if (retry.result) apply(retry.result, repErr);
     if (!pending) sync(d.recipe());
+    fillSurface(d.recipe());
   }
 
   function setFailed(f: Failed): void {

@@ -206,6 +206,8 @@ async function start(): Promise<void> {
     recipe: () => hist().present(),
     built: () => latestBuilt,
     commit,
+    preview: () => undefined, // Task 10 wires the live surface preview
+    rect: () => latestBuilt?.arrangement.rect ?? null,
     focusCanvas,
   });
 

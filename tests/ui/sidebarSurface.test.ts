@@ -1,0 +1,102 @@
+// The sidebar's Surface section, with a minimal fake DOM (the suite runs in node).
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { GREY_CUBE, type Recipe } from '../../src/editor/recipe';
+import { DEFAULT_SURFACE, type Surface } from '../../src/editor/surface';
+import { createSidebar } from '../../src/ui/sidebar';
+
+vi.mock('../../src/ui/icons', () => ({ icon: () => new FakeEl('svg') }));
+
+type L = (e: unknown) => void;
+class FakeEl {
+  tag: string; className = ''; textContent = ''; title = ''; hidden = false; type = ''; value = ''; min = ''; max = ''; step = '';
+  children: FakeEl[] = []; listeners: Record<string, L[]> = {}; attrs: Record<string, string> = {};
+  classList = { toggle: (_c: string, _on?: boolean) => undefined };
+  constructor(tag: string) { this.tag = tag; }
+  setAttribute(k: string, v: string) { this.attrs[k] = v; }
+  all(): FakeEl[] { return [this, ...this.children.flatMap(c => c.all())]; }
+  addEventListener(t: string, f: L) { (this.listeners[t] ??= []).push(f); }
+  append(...c: FakeEl[]) { this.children.push(...c); }
+  replaceChildren(...c: FakeEl[]) { this.children = c; }
+  fire(t: string) { for (const f of this.listeners[t] ?? []) f({}); }
+}
+beforeEach(() => { vi.stubGlobal('document', { createElement: (t: string) => new FakeEl(t) }); });
+afterEach(() => vi.unstubAllGlobals());
+
+function setup(rect: { wMm: number; hMm: number } | null = { wMm: 300, hMm: 300 }, surface?: Surface) {
+  const host = new FakeEl('aside');
+  let present: Recipe = { ...GREY_CUBE, surface: surface ?? { ...DEFAULT_SURFACE } };
+  const commits: Recipe[] = [], previews: Surface[] = [];
+  const sb = createSidebar({
+    host: host as unknown as HTMLElement,
+    recipe: () => present, built: () => null,
+    commit: r => { commits.push(r); present = r; sb.sync(r); },
+    preview: s => previews.push(s), rect: () => rect, focusCanvas: () => undefined,
+  });
+  const byLabel = (l: string) => host.all().find(e => e.attrs['aria-label'] === l)!;
+  const section = host.all().find(e => e.tag === 'section' && e.children[0]?.textContent === 'Surface')!;
+  const err = section.children.find(c => c.className === 'sd-err')!;
+  const auto = host.all().find(e => e.tag === 'button' && e.textContent === 'auto')!;
+  const readout = host.all().find(e => e.tag === 'span' && /px\/m|^–$/.test(e.textContent))!;
+  return { host, sb, byLabel, err, auto, readout, commits, previews, set: (r: Recipe) => { present = r; sb.sync(r); } };
+}
+const type = (el: FakeEl, v: string, ev: 'input' | 'change') => { el.value = v; el.fire(ev); };
+
+test('typing previews without committing; change commits once', () => {
+  const { byLabel, commits, previews } = setup();
+  const gw = byLabel('grout width');
+  type(gw, '5', 'input');
+  expect(previews.map(s => s.groutMm)).toEqual([5]);
+  expect(commits).toHaveLength(0);
+  type(gw, '99', 'input'); // invalid: skipped
+  expect(previews).toHaveLength(1);
+  type(gw, '5', 'change');
+  expect(commits).toHaveLength(1);
+  expect(commits[0].surface.groutMm).toBe(5);
+  expect(gw.step).toBe('0.5');
+  expect(byLabel('texture x').step).toBe('1');
+});
+
+test('an out-of-range grout shows 0–20 mm and commits nothing', () => {
+  const { byLabel, err, commits, host } = setup();
+  type(byLabel('grout width'), '25', 'change');
+  expect(commits).toHaveLength(0);
+  expect(err.textContent).toBe('0–20 mm');
+  expect(err.hidden).toBe(false);
+  type(byLabel('grout depth'), '11', 'change');
+  expect(err.textContent).toBe('0–10 mm');
+  type(byLabel('grout width'), '4', 'change');
+  expect(commits).toHaveLength(1);
+  expect(err.hidden).toBe(true);
+  expect(host.all().some(e => e.attrs['aria-label'] === 'bevel profile')).toBe(true);
+});
+
+test('auto clears the extent; editing x stores both counts', () => {
+  const { byLabel, auto, commits } = setup({ wMm: 300, hMm: 150 }); // auto: 5 x 10
+  expect(auto.attrs['aria-pressed']).toBe('true');
+  expect([byLabel('texture x').value, byLabel('texture y').value]).toEqual(['5', '10']);
+  type(byLabel('texture x'), '3', 'change');
+  expect(commits[0].surface.extent).toEqual([3, 10]);
+  expect(auto.attrs['aria-pressed']).toBe('false');
+  auto.fire('click');
+  expect(commits[1].surface.extent).toBeUndefined();
+  expect(auto.attrs['aria-pressed']).toBe('true');
+  type(byLabel('texture y'), '17', 'change');
+  expect(commits).toHaveLength(2);
+});
+
+test('sync shows the present surface', () => {
+  const { byLabel, set, readout } = setup({ wMm: 300, hMm: 300 });
+  set({ ...GREY_CUBE, surface: { groutMm: 4.5, groutDepthMm: 1, bevel: 'pillow', bevelMm: 2, extent: [2, 4] } });
+  expect(byLabel('grout width').value).toBe('4.5');
+  expect(byLabel('grout depth').value).toBe('1');
+  expect(byLabel('bevel profile').value).toBe('pillow');
+  expect(byLabel('bevel size').value).toBe('2');
+  expect([byLabel('texture x').value, byLabel('texture y').value]).toEqual(['2', '4']);
+  expect(readout.textContent).toBe('853 px/m'); // 1024 px over a 1.2 m long side
+});
+
+test('no rectangular period: the readout shows a dash', () => {
+  const { readout, byLabel } = setup(null, { ...DEFAULT_SURFACE, extent: [2, 3] });
+  expect(readout.textContent).toBe('–');
+  expect(byLabel('texture x').value).toBe('2');
+});
