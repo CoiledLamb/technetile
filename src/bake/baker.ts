@@ -39,7 +39,7 @@ import { srgbToLinear } from '../editor/srgb';
 import { extentOf, PLACEHOLDER, previewSize, reachMm, type Surface } from '../editor/surface';
 import { linearColour, veinParams, type Marble } from '../editor/material';
 import { packPieces, tieMm, type PackedPieces } from './pieces';
-import { ALBEDO_FRAG, AO_FRAG, BASE_FRAG, HEIGHT_FRAG, MARBLE_FRAG, NORMAL_FRAG, PROFILE, QUAD_VERT, READ_FRAG, SURFACE_FRAG } from './shaders';
+import { ALBEDO_FRAG, AO_FRAG, BASE_FRAG, HEIGHT_FRAG, MARBLE_FRAG, NORMAL_FRAG, PROFILE, QUAD_VERT, READ_FRAG, SURFACE_FRAG, VEIN_FAST_MM, VEIN_FOOT_CAP_MM } from './shaders';
 import { packVeins, type PackedVeins } from './veinPack';
 import { growVeins, slabSize } from './veins';
 
@@ -83,8 +83,8 @@ const MAPS: { name: MapName; format: PixelFormat; type: TextureDataType; nearest
 /** Polished and honed ground roughness; veins add VEIN_ROUGH (plan 4a, Global Constraints). */
 const FINISH_ROUGH = { polished: 0.08, honed: 0.4 } as const;
 
-/** How far a vein reaches: its halo out to 2 × (1.5 w + 1), the edge noise, half a footprint, at w = 2 × widthMm. */
-const veinReach = (widthMm: number, footMm: number): number => { const w = 2 * widthMm; return 3 * w + 2 + 0.75 * (0.6 * w + 0.3) + footMm / 2; };
+/** How far a vein reaches (the shader's uVNear), at its widest w = 2 × widthMm: the halo to 1.85 × (w + 0.8), the edge noise, half a capped footprint. */
+const veinNear = (widthMm: number): number => { const w = 2 * widthMm; return 1.85 * (w + 0.8) + 0.75 * (0.6 * w + 0.3) + VEIN_FOOT_CAP_MM / 2; };
 
 const levelSize = (size: [number, number], k: number): [number, number] => [Math.max(1, size[0] >> k), Math.max(1, size[1] >> k)];
 
@@ -153,7 +153,7 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     uPEdgesW: { value: 1 }, uPSidesW: { value: 1 }, uPInstW: { value: 1 }, uPStartsW: { value: 1 }, uPItemsW: { value: 1 }, uPCount: { value: 0 },
     uPGrid: { value: new Vector2(1, 1) }, uFallback: { value: -1 }, uTie: { value: 1e-3 },
     uSlab: { value: new Vector2() }, uVSegs: { value: null }, uVStarts: { value: null }, uVItems: { value: null },
-    uVSegsW: { value: 1 }, uVStartsW: { value: 1 }, uVItemsW: { value: 1 }, uVGrid: { value: new Vector2(1, 1) }, uVReach: { value: 0 },
+    uVSegsW: { value: 1 }, uVStartsW: { value: 1 }, uVItemsW: { value: 1 }, uVGrid: { value: new Vector2(1, 1) }, uVNear: { value: 0 },
     uSlab1: { value: new Vector2() }, uVSegs1: { value: null }, uVStarts1: { value: null }, uVItems1: { value: null },
     uVSegsW1: { value: 1 }, uVStartsW1: { value: 1 }, uVItemsW1: { value: 1 }, uVGrid1: { value: new Vector2(1, 1) },
     uBaseCol: { value: new Vector3() }, uVeinCol: { value: new Vector3() }, uFineCol: { value: new Vector3() },
@@ -182,7 +182,7 @@ export function createBaker(renderer: WebGLRenderer): Baker {
   }
 
   /** Uploads the pieces and veins for the marble pass; returns the textures to dispose. */
-  function uploadMarble(m: Marble, pk: PackedPieces, vk: PackedVeins, vk1: PackedVeins, reach: number, debug: boolean): DataTexture[] {
+  function uploadMarble(m: Marble, pk: PackedPieces, vk: PackedVeins, vk1: PackedVeins, near: number, debug: boolean): DataTexture[] {
     const u = marbleMat.uniforms;
     const pe = dataTexture(pk.edges, Math.max(2, 2 * pk.count), 4);
     const ps = dataTexture(pk.sides, Math.max(2, 2 * pk.count), 4);
@@ -215,7 +215,7 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     u.uVItems.value = vit.tex; u.uVItemsW.value = vit.w;
     (u.uVGrid.value as Vector2).set(vk.grid.nx, vk.grid.ny);
     (u.uSlab.value as Vector2).set(vk.slabMm[0], vk.slabMm[1]);
-    u.uVReach.value = reach;
+    u.uVNear.value = near;
     (u.uBaseCol.value as Vector3).set(...linearColour(m.colours.base));
     (u.uVeinCol.value as Vector3).set(...linearColour(m.colours.vein));
     (u.uFineCol.value as Vector3).set(...linearColour(m.colours.fine));
@@ -289,16 +289,14 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     if (mt) {
       try {
         const slab = slabSize(extentMm);
-        let maxFoot = 0;
-        for (let k = 0; k < levels; k++) maxFoot = Math.max(maxFoot, footprint(k));
-        const vReach = veinReach(mt.widthMm, maxFoot);
+        const near = veinNear(mt.widthMm), vReach = near + VEIN_FAST_MM;
         const pk = packPieces(arr, extentMm, mt, slab);
         let wraps = false;
         for (let i = 0; i < pk.instanceCount; i++) wraps ||= pk.instances[8 * i + 4] > 0.5;
         // Pieces that wrap the texture read a network periodic on the extent; grown only when there are some.
         const vk = veinsFor(mt, slab, vReach);
         const vk1 = wraps ? veinsFor(mt, extentMm, vReach) : vk;
-        marbleTex = uploadMarble(mt, pk, vk, vk1, vReach, req.debugInstances === true);
+        marbleTex = uploadMarble(mt, pk, vk, vk1, near, req.debugInstances === true);
         marble = new WebGLRenderTarget(size[0], size[1], { type: HalfFloatType, format: RGBAFormat, depthBuffer: false, generateMipmaps: false, minFilter: NearestFilter, magFilter: NearestFilter });
         albedoMarbleMat.uniforms.uMarble.value = surfaceMarbleMat.uniforms.uMarble.value = marble.texture;
       } catch (e) {

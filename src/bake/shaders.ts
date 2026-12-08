@@ -3,6 +3,11 @@
 
 import { AO_RADIUS_MM, GROOVE_DEPTH_MM, GROOVE_W_MM, INLAY_W_MM } from '../editor/surface';
 
+/** The marble's vein box filter is at most this wide (mm); a coarser texel averages more sub-samples instead. */
+export const VEIN_FOOT_CAP_MM = 4;
+/** Texels with a half-diagonal up to this (mm) gather their nearby veins once; the vein bins reach this much further. */
+export const VEIN_FAST_MM = 3;
+
 const f = (x: number): string => (Number.isInteger(x) ? `${x}.0` : `${x}`);
 
 export const QUAD_VERT = /* glsl */ `void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }`;
@@ -189,7 +194,11 @@ export const BASE_FRAG = `${EDGE_LIB}void main() {
  * holds its CPU twin); the point is turned into that instance's window on the slab and shaded there:
  * a cloudy ground, then veins as a crisp core box-filtered over the sub-sample footprint plus a soft
  * halo, their distance broken up by fine noise. Out: (Σ w·rgb, Σ w·roughness) / n, linear.
- * With uDebug, R is the instance index at the texel centre (−1 where it lies in a joint's grout).
+ * With uDebug, R is the instance index at the texel centre (−1 within half a grout width of an edge).
+ *
+ * Speed: a texel with no piece edge within reach is whole piece in one instance, so it finds that
+ * instance once, shades the smooth ground once (on a fine texel) and gathers the few veins near it
+ * once; only its vein cores are evaluated per sub-sample. Texels near an edge do everything per sub-sample.
  */
 export const MARBLE_FRAG = `${EDGE_LIB}
 uniform vec2 uExtentMm;
@@ -205,12 +214,15 @@ uniform sampler2D uVSegs, uVSegs1;
 uniform isampler2D uVStarts, uVItems, uVStarts1, uVItems1;
 uniform int uVSegsW, uVStartsW, uVItemsW, uVSegsW1, uVStartsW1, uVItemsW1;
 uniform ivec2 uVGrid, uVGrid1;
-uniform float uVReach;
+uniform float uVNear;       // how far a vein reaches: its halo, edge noise and half a capped footprint
 
 uniform vec3 uBaseCol, uVeinCol, uFineCol;
 uniform float uCloud, uRough;
 uniform uint uSeed;
 uniform int uDebug;
+
+const float FOOT_CAP = ${f(VEIN_FOOT_CAP_MM)};  // a vein's box filter is at most this wide; coarse texels average many sub-samples
+const float H_FAST = ${f(VEIN_FAST_MM)};        // texels with a half-diagonal up to this gather their veins once
 
 // --- Piece instances -------------------------------------------------------------------------
 
@@ -256,9 +268,10 @@ float probeDist(int e, vec2 p, float L) {
   return length(p - c - r * vec2(cos(t), sin(t)));
 }
 
-// (instance, ref x, ref y): the piece instance at p (mm in [0, extent)); instance −1 in none.
-vec3 instanceAt(vec2 p) {
-  if (uPCount == 0) return vec3(uFallback, 0.0, 0.0);
+// (instance, ref x, ref y, distance to the nearest piece edge): the piece instance at p (mm in [0, extent));
+// instance −1 in none.
+vec4 instanceAt(vec2 p) {
+  if (uPCount == 0) return vec4(uFallback, 0.0, 0.0, 1e30);
   vec2 binSize = uExtentMm / vec2(uPGrid);
   ivec2 bin = clamp(ivec2(floor(p / binSize)), ivec2(0), uPGrid - 1);
   int b = bin.y * uPGrid.x + bin.x;
@@ -270,7 +283,7 @@ vec3 instanceAt(vec2 p) {
     float d = edgeDS(e, p).x;
     if (d < bd) { sd = bd; bd = d; be = e; } else if (d < sd) sd = d;
   }
-  if (be < 0) return vec3(-1.0, 0.0, 0.0);
+  if (be < 0) return vec4(-1.0, 0.0, 0.0, 1e30);
   if (sd <= bd + uTie) {
     float L = bd;
     for (int q = q0; q < q1; q++) {
@@ -286,7 +299,7 @@ vec3 instanceAt(vec2 p) {
     }
   }
   float s = edgeDS(be, p).y;
-  return texelFetch(uPSides, at(2 * be + (s >= 0.0 ? 0 : 1), uPSidesW), 0).xyz;
+  return vec4(texelFetch(uPSides, at(2 * be + (s >= 0.0 ? 0 : 1), uPSidesW), 0).xyz, bd);
 }
 
 // --- Noise, periodic on the slab ----------------------------------------------------------------
@@ -312,97 +325,169 @@ float pnoise(vec2 q, vec2 slab, float cellMm, uint s) {
 int vStart(int b, bool w) { return w ? texelFetch(uVStarts1, at(b, uVStartsW1), 0).r : texelFetch(uVStarts, at(b, uVStartsW), 0).r; }
 int vItem(int k, bool w) { return w ? texelFetch(uVItems1, at(k, uVItemsW1), 0).r : texelFetch(uVItems, at(k, uVItemsW), 0).r; }
 vec4 vSeg(int i, bool w) { return w ? texelFetch(uVSegs1, at(i, uVSegsW1), 0) : texelFetch(uVSegs, at(i, uVSegsW), 0); }
-
-// (linear rgb, roughness) at point q of the slab, or of the extent when w.
-vec4 shade(vec2 q, bool w) {
+int vBin(vec2 q, bool w) {
   vec2 slab = w ? uSlab1 : uSlab;
   ivec2 grid = w ? uVGrid1 : uVGrid;
-  // Ground: value mottles at three scales; saturation follows the base's own hue, never the vein's.
+  ivec2 bin = clamp(ivec2(floor(mod(q, slab) / (slab / vec2(grid)))), ivec2(0), grid - 1);
+  return bin.y * grid.x + bin.x;
+}
+
+// Ground: value mottles at three scales; saturation follows the base's own hue, never the vein's.
+vec3 groundAt(vec2 q, bool w) {
+  vec2 slab = w ? uSlab1 : uSlab;
   float cloud = 0.5 * (pnoise(q, slab, 420.0, uSeed) - 0.5) + 0.3 * (pnoise(q, slab, 160.0, uSeed + 1u) - 0.5) + 0.2 * (pnoise(q, slab, 55.0, uSeed + 2u) - 0.5);
   float tint = pnoise(q, slab, 300.0, uSeed + 3u) - 0.5;
   float luma = dot(uBaseCol, vec3(0.2126, 0.7152, 0.0722));
-  vec3 ground = (uBaseCol + (uBaseCol - luma) * tint * 0.6 * uCloud) * (1.0 + uCloud * 0.48 * cloud);
+  return (uBaseCol + (uBaseCol - luma) * tint * 0.6 * uCloud) * (1.0 + uCloud * 0.48 * cloud);
+}
 
-  // Veins.
-  float disp = (pnoise(q, slab, 2.4, uSeed + 4u) - 0.5) + 0.5 * (pnoise(q, slab, 0.9, uSeed + 5u) - 0.5);
-  vec2 vbin = slab / vec2(grid);
-  ivec2 bin = clamp(ivec2(floor(q / vbin)), ivec2(0), grid - 1);
-  int b = bin.y * grid.x + bin.x;
-  int q0 = vStart(b, w), q1 = vStart(b + 1, w);
-  float bold = 0.0, fine = 0.0;
-  for (int k = q0; k < q1; k++) {
-    int s = vItem(k, w);
-    vec4 s0 = vSeg(2 * s, w), s1 = vSeg(2 * s + 1, w);
-    vec2 a = s0.xy, ab = s0.zw - a;
-    float l2 = dot(ab, ab);
-    float t = l2 > 0.0 ? clamp(dot(q - a, ab) / l2, 0.0, 1.0) : 0.0;
-    float d = length(q - a - t * ab);
-    if (d > uVReach) continue;
-    float vw = mix(s1.x, s1.y, t);
-    float tier = floor(s1.z * 0.5);
-    float it = mix(s1.z - 2.0 * tier, s1.w, t);
-    float dd = d + disp * (0.6 * vw + 0.3);
-    float core = stripBox(dd, uFoot, 0.5 * vw);
-    float hr = 1.5 * vw + 1.0;
-    float halo = 0.3 * exp(-(dd * dd) / (hr * hr));
-    float v = it * (core + (1.0 - core) * halo);
-    if (tier < 1.5) bold = max(bold, v); else fine = max(fine, v);
-  }
+// One vein segment's (bold, fine) at q: a crisp core box-filtered over the footprint, a soft halo, the
+// distance broken up by fine noise (computed by the caller once a segment is near, in *disp).
+void veinSeg(vec2 q, int s, bool w, inout float bold, inout float fine, inout float disp) {
+  vec4 s0 = vSeg(2 * s, w), s1 = vSeg(2 * s + 1, w);
+  vec2 a = s0.xy, ab = s0.zw - a;
+  float l2 = dot(ab, ab);
+  float t = l2 > 0.0 ? clamp(dot(q - a, ab) / l2, 0.0, 1.0) : 0.0;
+  float d = length(q - a - t * ab);
+  if (d > uVNear) return;
+  if (disp > 9.0) { vec2 slab = w ? uSlab1 : uSlab; disp = (pnoise(q, slab, 2.4, uSeed + 4u) - 0.5) + 0.5 * (pnoise(q, slab, 0.9, uSeed + 5u) - 0.5); }
+  float vw = mix(s1.x, s1.y, t);
+  float tier = floor(s1.z * 0.5);
+  float it = mix(s1.z - 2.0 * tier, s1.w, t);
+  float dd = d + disp * (0.6 * vw + 0.3);
+  float core = stripBox(dd, min(uFoot, FOOT_CAP), 0.5 * vw);
+  float hr = vw + 0.8;
+  float halo = 0.3 * exp(-(dd * dd) / (hr * hr));
+  float v = it * (core + (1.0 - core) * halo);
+  if (tier < 1.5) bold = max(bold, v); else fine = max(fine, v);
+}
+
+vec4 finishVeins(vec3 ground, float bold, float fine) {
   vec3 col = mix(ground, uVeinCol, bold);
   col = mix(col, uFineCol, fine * (1.0 - bold));
   return vec4(col, uRough + 0.05 * max(bold, fine));
 }
 
+// (linear rgb, roughness) at point q of the slab, or of the extent when w: every vein in q's bin.
+vec4 shade(vec2 q, bool w) {
+  int b = vBin(q, w);
+  float bold = 0.0, fine = 0.0, disp = 10.0;
+  for (int k = vStart(b, w); k < vStart(b + 1, w); k++) veinSeg(q, vItem(k, w), w, bold, fine, disp);
+  return finishVeins(groundAt(q, w), bold, fine);
+}
+
+// The base pass's grout and inlay weights at p, mod the texture period.
+vec2 groutInlay(vec2 p) {
+  vec2 pr = mod(p, uRect);
+  ivec2 bin = clamp(ivec2(floor(pr / (uRect / vec2(uGrid)))), ivec2(0), uGrid - 1);
+  int b = bin.y * uGrid.x + bin.x;
+  int q0 = texelFetch(uStarts, at(b, uStartsW), 0).r;
+  int q1 = texelFetch(uStarts, at(b + 1, uStartsW), 0).r;
+  float grout = 0.0, inlay = 0.0;
+  for (int q = q0; q < q1; q++) {
+    int e = texelFetch(uItems, at(q, uItemsW), 0).r;
+    vec4 e0 = texelFetch(uEdges, at(2 * e, uEdgesW), 0);
+    vec4 e1 = texelFetch(uEdges, at(2 * e + 1, uEdgesW), 0);
+    float d = e0.x < 0.5 ? distSeg(pr, e0.zw, e1.xy) : distArc(pr, e0.zw, e1.x, e1.y, e1.z);
+    int role = int(e0.y + 0.5);
+    if (role == 0) grout = max(grout, stripBox(d, uFoot, uGroutHalf));
+    else if (role == 1) inlay = max(inlay, stripBox(d, uFoot, INLAY_HALF));
+  }
+  return vec2(grout, inlay);
+}
+
+// The instance's window: q on its slab (unreduced), and which network it reads.
+vec2 windowAt(vec4 inst, vec2 pe, vec2 ref) {
+  float c = cos(inst.z), s = sin(inst.z);
+  vec2 d = pe - ref;
+  return vec2(c * d.x - s * d.y, s * d.x + c * d.y) + inst.xy;
+}
+
+const int NEAR = 16;
+
 void main() {
   ivec2 texel = ivec2(gl_FragCoord.xy);
-  vec2 binSize = uRect / vec2(uGrid);
   float n = float(uS * uS);
-  if (uDebug == 1) {
-    vec2 p = mod((vec2(texel) + 0.5) * uTexel, uExtentMm);
-    vec2 pr = mod(p, uRect);
-    ivec2 bin = clamp(ivec2(floor(pr / binSize)), ivec2(0), uGrid - 1);
-    int b = bin.y * uGrid.x + bin.x;
-    float grout = 0.0;
-    for (int q = texelFetch(uStarts, at(b, uStartsW), 0).r; q < texelFetch(uStarts, at(b + 1, uStartsW), 0).r; q++) {
-      int e = texelFetch(uItems, at(q, uItemsW), 0).r;
-      vec4 e0 = texelFetch(uEdges, at(2 * e, uEdgesW), 0), e1 = texelFetch(uEdges, at(2 * e + 1, uEdgesW), 0);
-      float d = e0.x < 0.5 ? distSeg(pr, e0.zw, e1.xy) : distArc(pr, e0.zw, e1.x, e1.y, e1.z);
-      if (int(e0.y + 0.5) == 0 && d < uGroutHalf) grout = 1.0;
-    }
-    pc_fragColor = vec4(grout > 0.0 ? -1.0 : instanceAt(p).x, 0.0, 0.0, 1.0);
+  vec2 pc = mod((vec2(texel) + 0.5) * uTexel, uExtentMm);
+  // Fast path: no piece edge within reach of the texel, so every sub-sample is whole piece, in one instance.
+  float hd = 0.5 * length(uTexel);
+  vec4 ii = instanceAt(pc);
+  bool whole = ii.w > hd + max(uGroutHalf, INLAY_HALF) + uFoot;
+  if (uDebug == 1) { // the instance at the texel centre, −1 within half a grout width of an edge
+    pc_fragColor = vec4(ii.w < uGroutHalf ? -1.0 : ii.x, 0.0, 0.0, 1.0);
     return;
   }
   vec4 sum = vec4(0.0);
+  if (whole && ii.x >= 0.0) {
+    int ix = int(ii.x + 0.5);
+    vec4 inst = texelFetch(uPInst, at(2 * ix, uPInstW), 0);
+    bool w = texelFetch(uPInst, at(2 * ix + 1, uPInstW), 0).x > 0.5;
+    vec2 qc = windowAt(inst, pc, ii.yz);
+    float c = cos(inst.z), s = sin(inst.z);
+    // The ground is smooth at a fine texel: once per texel. Coarse texels average it per sub-sample.
+    bool fineTexel = hd <= H_FAST;
+    vec3 g = fineTexel ? groundAt(qc, w) : vec3(0.0);
+    // The veins near the texel, gathered once; a busy texel or a coarse one reads its bins per sub-sample.
+    int near[NEAR];
+    int nn = 0;
+    if (fineTexel) {
+      int b = vBin(qc, w);
+      for (int k = vStart(b, w); k < vStart(b + 1, w) && nn <= NEAR; k++) {
+        int sg = vItem(k, w);
+        vec4 s0 = vSeg(2 * sg, w);
+        vec2 a = s0.xy, ab = s0.zw - a;
+        float l2 = dot(ab, ab);
+        // Distance from the texel centre, in the bin's frame: q is not reduced, so take it mod the slab first.
+        vec2 qm = mod(qc, w ? uSlab1 : uSlab);
+        float t = l2 > 0.0 ? clamp(dot(qm - a, ab) / l2, 0.0, 1.0) : 0.0;
+        if (length(qm - a - t * ab) > uVNear + hd) continue;
+        if (nn < NEAR) near[nn] = sg;
+        nn++;
+      }
+    }
+    vec2 shift = qc - mod(qc, w ? uSlab1 : uSlab);
+    for (int sy = 0; sy < uS; sy++) {
+      for (int sx = 0; sx < uS; sx++) {
+        vec2 p = (vec2(texel) + (vec2(sx, sy) + 0.5) / float(uS)) * uTexel;
+        vec2 d = mod(p, uExtentMm) - pc;
+        vec2 q = qc + vec2(c * d.x - s * d.y, s * d.x + c * d.y);
+        vec4 m;
+        if (fineTexel && nn <= NEAR) {
+          float bold = 0.0, fine = 0.0, disp = 10.0;
+          vec2 ql = q - shift; // in the gathered segments' frame
+          for (int k = 0; k < nn; k++) veinSeg(ql, near[k], w, bold, fine, disp);
+          m = finishVeins(g, bold, fine);
+        } else if (fineTexel) {
+          vec2 ql = mod(q, w ? uSlab1 : uSlab);
+          float bold = 0.0, fine = 0.0, disp = 10.0;
+          int b = vBin(ql, w);
+          for (int k = vStart(b, w); k < vStart(b + 1, w); k++) veinSeg(ql, vItem(k, w), w, bold, fine, disp);
+          m = finishVeins(g, bold, fine);
+        } else {
+          m = shade(mod(q, w ? uSlab1 : uSlab), w);
+        }
+        sum += m;
+      }
+    }
+    sum.rgb *= 1.0 + 0.06 * inst.w;
+    sum.a = clamp(sum.a + n * 0.03 * inst.w, 0.0, n);
+    pc_fragColor = sum / n;
+    return;
+  }
+  // Near an edge: every sub-sample finds its own weights and instance.
   for (int sy = 0; sy < uS; sy++) {
     for (int sx = 0; sx < uS; sx++) {
       vec2 p = (vec2(texel) + (vec2(sx, sy) + 0.5) / float(uS)) * uTexel;
-      vec2 pr = mod(p, uRect);
-      ivec2 bin = clamp(ivec2(floor(pr / binSize)), ivec2(0), uGrid - 1);
-      int b = bin.y * uGrid.x + bin.x;
-      int q0 = texelFetch(uStarts, at(b, uStartsW), 0).r;
-      int q1 = texelFetch(uStarts, at(b + 1, uStartsW), 0).r;
-      float grout = 0.0, inlay = 0.0;
-      for (int q = q0; q < q1; q++) {
-        int e = texelFetch(uItems, at(q, uItemsW), 0).r;
-        vec4 e0 = texelFetch(uEdges, at(2 * e, uEdgesW), 0);
-        vec4 e1 = texelFetch(uEdges, at(2 * e + 1, uEdgesW), 0);
-        float d = e0.x < 0.5 ? distSeg(pr, e0.zw, e1.xy) : distArc(pr, e0.zw, e1.x, e1.y, e1.z);
-        int role = int(e0.y + 0.5);
-        if (role == 0) grout = max(grout, stripBox(d, uFoot, uGroutHalf));
-        else if (role == 1) inlay = max(inlay, stripBox(d, uFoot, INLAY_HALF));
-      }
-      float w = 1.0 - grout - inlay * (1.0 - grout);
+      vec2 gi = groutInlay(p);
+      float w = 1.0 - gi.x - gi.y * (1.0 - gi.x);
       if (w <= 0.0) continue;
       vec2 pe = mod(p, uExtentMm);
-      vec3 ii = instanceAt(pe);
-      if (ii.x < 0.0) continue;
-      int ix = int(ii.x + 0.5);
+      vec4 jj = instanceAt(pe);
+      if (jj.x < 0.0) continue;
+      int ix = int(jj.x + 0.5);
       vec4 inst = texelFetch(uPInst, at(2 * ix, uPInstW), 0);
-      bool wraps = texelFetch(uPInst, at(2 * ix + 1, uPInstW), 0).x > 0.5;
-      float c = cos(inst.z), s = sin(inst.z);
-      vec2 d = pe - ii.yz;
-      vec2 q = mod(vec2(c * d.x - s * d.y, s * d.x + c * d.y) + inst.xy, wraps ? uSlab1 : uSlab);
-      vec4 m = shade(q, wraps);
+      bool wr = texelFetch(uPInst, at(2 * ix + 1, uPInstW), 0).x > 0.5;
+      vec4 m = shade(mod(windowAt(inst, pe, jj.yz), wr ? uSlab1 : uSlab), wr);
       m.rgb *= 1.0 + 0.06 * inst.w;
       m.a = clamp(m.a + 0.03 * inst.w, 0.0, 1.0);
       sum += w * m;

@@ -157,12 +157,15 @@ describe('baker: marble', () => {
   test('a large extent bakes or throws bake data too large', () => {
     const built = builtOf(preset('hex-penny'));
     try {
-      withMaps(baker.bake({ built, surface: surf({ extent: [16, 16] }), sizePx: [256, 256], material: MARBLE_DEFAULT }), m => {
+      // What can grow too large is the piece and vein data, which the texture size and surface don't change.
+      // A wide joint keeps the sub-samples per texel low (they grow until one spans a joint's reach), so
+      // SwiftShader, which runs this on the CPU, takes seconds rather than a minute.
+      withMaps(baker.bake({ built, surface: surf({ extent: [16, 16], groutMm: 20, bevelMm: 20 }), sizePx: [64, 64], material: MARBLE_DEFAULT }), m => {
         expect(m.levels).toBeGreaterThan(1);
-        expect(m.read('albedo', 0).w).toBe(256); // waits for the GPU, so the bake's work ends inside this test
+        expect(m.read('albedo', 0).w).toBe(64); // waits for the GPU, so the bake's work ends inside this test
       });
     } catch (e) {
       expect(String(e)).toMatch(/bake data too large/);
     }
-  }, 300_000); // SwiftShader runs this one on the CPU: about a minute
+  }, T);
 });

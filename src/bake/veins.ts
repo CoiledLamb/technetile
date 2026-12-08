@@ -66,7 +66,7 @@ function noise1(seed: number): (s: number) => number {
   };
 }
 
-const STEP_MM = 8;
+const STEP_MM = 12;
 const MAX_MAIN = 14;
 const MAX_HAIR = 360;
 
@@ -108,7 +108,7 @@ export function growVeins(p: VeinParams, slabMm: [number, number]): VeinNetwork 
     const pinch = noise1(hash32(seed, 11, i));
     const lengthMm = Math.min(W, SLAB_MM[0]) * (0.55 + 0.7 * rng());
     const heading = (rng() - 0.5) * 0.5;
-    const pts = walk(rng, { x, y, heading, lengthMm, step: STEP_MM, wander: 0.09, turn: 0.06 },
+    const pts = walk(rng, { x, y, heading, lengthMm, step: STEP_MM, wander: 0.11, turn: 0.08 },
       (s, t) => p.widthMm * (0.45 + 0.9 * wn(s / 260)) * (0.55 + 0.45 * smooth(clamp(pinch(s / 90) * 1.6, 0, 1))) * (0.25 + 0.75 * taper(t, 0.08, 0.08)),
       (px, py, t) => (0.35 + 0.65 * busy(px, py)) * (0.3 + 0.7 * taper(t, 0.05, 0.05)));
     veins.push({ tier: 0, pts });
@@ -155,7 +155,7 @@ export function growVeins(p: VeinParams, slabMm: [number, number]): VeinNetwork 
     const lengthMm = 25 + 200 * rng() * rng();
     const w0 = hairW * (0.6 + 0.8 * rng());
     const i0 = 0.45 + 0.55 * rng();
-    veins.push({ tier: 2, pts: walk(rng, { x, y, heading, lengthMm, step: 4, wander: 0.35, turn: 0.2 },
+    veins.push({ tier: 2, pts: walk(rng, { x, y, heading, lengthMm, step: 6, wander: 0.35, turn: 0.2 },
       (_s, t) => w0 * (0.3 + 0.7 * taper(t, 0.2, 0.3)), (_x, _y, t) => i0 * taper(t, 0.15, 0.25)) });
   }
   return { slabMm: [W, H], veins };
