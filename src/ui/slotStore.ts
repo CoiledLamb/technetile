@@ -65,31 +65,97 @@ function readDiskIndex(storage: Storage): DiskIndex {
   return index ? { index } : { bad: raw };
 }
 
-/** The old single autosave becomes own slot "Mine 1" (or opens the equal built-in/plain). The old key
- *  goes only after the new entries are written; an unparseable one is left untouched. */
-export function migrateLegacy(storage: Storage, builtins: BuiltinSlot[], onNotice: (line: string) => void = () => {}): void {
-  let raw: string | null;
+function makeEntry(raw: string): Entry {
+  let error = 'bad payload';
   try {
-    if (storage.getItem(INDEX_KEY) !== null) return;
-    raw = storage.getItem(LEGACY_KEY);
-  } catch { return; }
-  if (raw === null) return;
-  let json: unknown;
-  try { json = JSON.parse(raw); } catch { onNotice('autosave: bad payload'); return; }
-  const parsed = parseRecipe(json);
-  if ('error' in parsed) { onNotice(`autosave: ${parsed.error}`); return; }
-  const r = parsed.recipe;
-  const same = builtins.find(b => sameRecipe(b.recipe, r));
+    const p = parseRecipe(JSON.parse(raw));
+    if ('recipe' in p) return { raw, recipe: p.recipe, error: null };
+    error = p.error;
+  } catch { /* unparseable text */ }
+  return { raw, recipe: null, error };
+}
+
+/** Numbers n of every `technetile.slot.own-<n>` key in storage. */
+function storedOwnNumbers(storage: Storage): number[] {
+  const out: number[] = [];
   try {
-    if (same) {
-      storage.setItem(INDEX_KEY, JSON.stringify({ ...emptyIndex(), open: same.id }));
-    } else {
-      storage.setItem(`${SLOT_PREFIX}own-1`, JSON.stringify(r));
-      const own: OwnSlot = { id: 'own-1', name: null, auto: autoName('Mine', [], 'migrated'), tab: r.geometry.skeleton.lattice };
-      storage.setItem(INDEX_KEY, JSON.stringify({ version: 1, open: 'own-1', own: [own], nextOwn: 2 } satisfies SlotIndex));
+    for (let i = 0; i < storage.length; i++) {
+      const m = /^own-(\d+)$/.exec((storage.key(i) ?? '').slice(SLOT_PREFIX.length));
+      if ((storage.key(i) ?? '').startsWith(SLOT_PREFIX) && m) out.push(Number(m[1]));
     }
-    storage.removeItem(LEGACY_KEY);
-  } catch { onNotice('autosave: full'); }
+  } catch { /* unreadable storage: nothing to scan */ }
+  return out.sort((a, b) => a - b);
+}
+
+/** Never hand out an own number whose recipe key exists; with `recover`, list own recipes the index lost
+ *  (auto name "Mine k", tab from the recipe's own lattice, "square" when unparseable). */
+function reconcile(storage: Storage, ix: SlotIndex, recover: boolean, deleted: Set<SlotId>): SlotIndex {
+  const nums = storedOwnNumbers(storage);
+  let own = ix.own;
+  if (recover) {
+    own = [...own];
+    for (const n of nums) {
+      const id = `own-${n}`;
+      if (own.some(o => o.id === id) || deleted.has(id)) continue;
+      let raw: string | null = null;
+      try { raw = storage.getItem(SLOT_PREFIX + id); } catch { /* skip */ }
+      if (raw === null) continue;
+      const e = makeEntry(raw);
+      own.push({ id, name: null, auto: autoName('Mine', own.map(o => o.auto), 'migrated'), tab: e.recipe?.geometry.skeleton.lattice ?? 'square' });
+    }
+  }
+  return { ...ix, own, nextOwn: Math.max(ix.nextOwn, ...nums.map(n => n + 1)) };
+}
+
+/** The index on disk (a bad or missing one is rebuilt from the own recipe keys), without writing. */
+function loadIndex(storage: Storage, onNotice: (line: string) => void): SlotIndex {
+  const d = readDiskIndex(storage);
+  if (d && 'index' in d) return reconcile(storage, d.index, false, new Set());
+  if (d) onNotice('slots: bad payload');
+  return reconcile(storage, emptyIndex(), true, new Set());
+}
+
+/** Writes the index; a bad one on disk is first copied to a backup key. Throws when storage refuses. */
+function writeIndex(storage: Storage, ix: SlotIndex): void {
+  const d = readDiskIndex(storage);
+  if (d && 'bad' in d && storage.getItem(BAD_INDEX_KEY) === null) storage.setItem(BAD_INDEX_KEY, d.bad);
+  storage.setItem(INDEX_KEY, JSON.stringify(ix));
+}
+
+/** The old single autosave becomes own slot "Mine 1" (or just goes, when an own slot already holds it;
+ *  an equal built-in/plain is opened when there was no index). Only the legacy key's removal marks it done,
+ *  and it goes after the new entries are written; an unparseable one is left untouched. Returns the index
+ *  the store should start from, which holds the migrated slot even if writing the index failed. */
+export function migrateLegacy(storage: Storage, builtins: BuiltinSlot[], onNotice: (line: string) => void = () => {}): SlotIndex {
+  const hadIndex = readDiskIndex(storage) !== null;
+  const base = loadIndex(storage, onNotice);
+  let raw: string | null;
+  try { raw = storage.getItem(LEGACY_KEY); } catch { return base; }
+  if (raw === null) return base;
+  let json: unknown;
+  try { json = JSON.parse(raw); } catch { onNotice('autosave: bad payload'); return base; }
+  const parsed = parseRecipe(json);
+  if ('error' in parsed) { onNotice(`autosave: ${parsed.error}`); return base; }
+  const r = parsed.recipe;
+  const gone = (): void => { try { storage.removeItem(LEGACY_KEY); } catch { onNotice('autosave: full'); } };
+  const held = base.own.some(o => { try { const v = storage.getItem(SLOT_PREFIX + o.id); const e = v === null ? null : makeEntry(v); return e?.recipe != null && sameRecipe(e.recipe, r); } catch { return false; } });
+  if (held) { gone(); return base; }
+  const same = builtins.find(b => sameRecipe(b.recipe, r));
+  if (same) {
+    const next = hadIndex ? base : { ...base, open: same.id };
+    try { writeIndex(storage, next); } catch { onNotice('autosave: full'); return next; }
+    gone();
+    return next;
+  }
+  const id = `own-${base.nextOwn}`;
+  try { storage.setItem(SLOT_PREFIX + id, JSON.stringify(r)); } catch { onNotice('autosave: full'); return base; }
+  const next: SlotIndex = {
+    version: 1, open: id, nextOwn: base.nextOwn + 1,
+    own: [...base.own, { id, name: null, auto: autoName('Mine', base.own.map(o => o.auto), 'migrated'), tab: r.geometry.skeleton.lattice }],
+  };
+  try { writeIndex(storage, next); } catch { onNotice('autosave: full'); return next; }
+  gone();
+  return next;
 }
 
 export function createSlotStore(
@@ -106,31 +172,15 @@ export function createSlotStore(
   let deleted = new Set<SlotId>();
 
   if (storage === null) notice('autosave: off');
-  else migrateLegacy(storage, builtins, notice);
-
-  let idx = emptyIndex();
-  if (storage !== null) {
-    const d = readDiskIndex(storage);
-    if (d && 'index' in d) idx = d.index;
-    else if (d) notice('slots: bad payload');
-  }
+  let idx = storage === null ? emptyIndex() : migrateLegacy(storage, builtins, notice);
 
   function entry(id: SlotId): Entry | null {
     const hit = cache.get(id);
     if (hit !== undefined) return hit;
     let raw: string | null = null;
     if (storage) { try { raw = storage.getItem(SLOT_PREFIX + id); } catch { raw = null; } }
-    let e: Entry | null = null;
-    if (raw !== null) {
-      let error: string | null = null;
-      let recipe: Recipe | null = null;
-      try {
-        const p = parseRecipe(JSON.parse(raw));
-        if ('recipe' in p) recipe = p.recipe; else error = p.error;
-      } catch { error = 'bad payload'; }
-      e = recipe ? { raw, recipe, error: null } : { raw, recipe: null, error: error ?? 'bad payload' };
-      if (e.error !== null) notice(`slot ${id}: ${e.error}`);
-    }
+    const e = raw === null ? null : makeEntry(raw);
+    if (e && e.error !== null) notice(`slot ${id}: ${e.error}`);
     cache.set(id, e);
     return e;
   }
@@ -147,23 +197,18 @@ export function createSlotStore(
   /** Re-read the index on disk, merge ours into it, write the result. Memory is updated even if the write fails. */
   function commit(next: SlotIndex): SlotIndex {
     if (!storage) { idx = next; return idx; }
-    const d = readDiskIndex(storage);
-    let merged = next;
-    if (d && 'index' in d) merged = mergeIndex(d.index, next, deleted);
-    else if (d) { // never overwrite an unreadable index without keeping its text
-      try { if (storage.getItem(BAD_INDEX_KEY) === null) storage.setItem(BAD_INDEX_KEY, d.bad); } catch { notice('autosave: full'); }
-    }
-    idx = merged;
-    put(INDEX_KEY, JSON.stringify(merged));
+    idx = merged(storage, next);
+    try { writeIndex(storage, idx); } catch { notice('autosave: full'); }
     return idx;
   }
 
-  /** The index as it would be if written now: disk merged with ours, for numbering. */
-  function fresh(): SlotIndex {
-    if (!storage) return idx;
-    const d = readDiskIndex(storage);
-    return d && 'index' in d ? mergeIndex(d.index, idx, deleted) : idx;
+  /** Disk and ours combined; a bad or missing disk index is rebuilt from the own recipe keys. */
+  function merged(s: Storage, mine: SlotIndex): SlotIndex {
+    const d = readDiskIndex(s);
+    return d && 'index' in d ? reconcile(s, mergeIndex(d.index, mine, deleted), false, deleted) : reconcile(s, mine, true, deleted);
   }
+  /** The index as it would be if written now, for numbering. */
+  function fresh(): SlotIndex { return storage ? merged(storage, idx) : idx; }
 
   events?.addEventListener('storage', e => {
     if (e.key === null) cache.clear();
@@ -171,9 +216,9 @@ export function createSlotStore(
     if (e.key === null || e.key === INDEX_KEY) {
       if (storage) {
         const d = readDiskIndex(storage);
-        if (d === null) idx = { ...emptyIndex(), open: idx.open, nextOwn: idx.nextOwn };
-        else if ('index' in d) idx = mergeIndex(d.index, { ...emptyIndex(), open: idx.open, nextOwn: idx.nextOwn }, new Set());
+        const keep = { ...emptyIndex(), open: idx.open, nextOwn: idx.nextOwn };
         deleted = new Set();
+        idx = d && 'index' in d ? reconcile(storage, mergeIndex(d.index, keep, deleted), false, deleted) : reconcile(storage, keep, true, deleted);
       }
     } else if (!e.key.startsWith(SLOT_PREFIX)) return;
     for (const cb of listeners) cb();
@@ -239,9 +284,8 @@ export function createSlotStore(
     restore(saved) {
       const { slot } = saved;
       if (saved.raw !== null) {
-        cache.delete(slot.id);
+        cache.set(slot.id, makeEntry(saved.raw)); // kept in memory even if the write fails
         put(SLOT_PREFIX + slot.id, saved.raw);
-        if (!storage) cache.set(slot.id, { raw: saved.raw, recipe: null, error: 'bad payload' });
       } else if (saved.recipe) store.write(slot.id, saved.recipe);
       deleted.delete(slot.id);
       commit({ ...idx, own: [...idx.own.filter(o => o.id !== slot.id), slot] });

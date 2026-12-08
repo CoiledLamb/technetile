@@ -15,12 +15,13 @@ const starter = builtins.find(b => b.kind === 'builtin')!;
 class FakeStorage {
   m = new Map<string, string>();
   failSet = false;
+  failKey: string | null = null;
   log: string[] = [];
   get length(): number { return this.m.size; }
   key(i: number): string | null { return [...this.m.keys()][i] ?? null; }
   getItem(k: string): string | null { return this.m.get(k) ?? null; }
   setItem(k: string, v: string): void {
-    if (this.failSet) throw new Error('QuotaExceededError');
+    if (this.failSet || k === this.failKey) throw new Error('QuotaExceededError');
     this.log.push(`set ${k}`); this.m.set(k, v);
   }
   removeItem(k: string): void { this.log.push(`remove ${k}`); this.m.delete(k); }
@@ -212,13 +213,81 @@ describe('slot store', () => {
     expect(open(p).store.index().open).toBe('plain-square');
   });
 
-  test('migration does not run when an index already exists', () => {
+  test('migration: a legacy recipe present next to an existing index is still migrated, once', () => {
     const s = new FakeStorage();
     open(s).store.setOpen('plain-hexagon');
     s.setItem('technetile.recipe', JSON.stringify(edited(3)));
     const { store } = open(s);
-    expect(store.index().own).toEqual([]);
+    expect(store.index().own.map(o => o.id)).toEqual(['own-1']);
+    expect(s.getItem('technetile.recipe')).toBeNull();
+    expect(open(s).store.index().own).toHaveLength(1);
+  });
+
+  test('migration: recipe written but index write fails - the slot is open now and survives the next successful write', () => {
+    const s = new FakeStorage();
+    s.setItem('technetile.recipe', JSON.stringify(edited(3)));
+    s.failKey = 'technetile.slots';
+    const { store, notices } = open(s);
+    expect(notices).toEqual(['autosave: full']);
+    expect(store.index().open).toBe('own-1');
+    expect(store.recipe('own-1')).toEqual(edited(3));
     expect(s.getItem('technetile.recipe')).not.toBeNull();
+    s.failKey = null;
+    store.setOpen('plain-hexagon');
+    expect(open(s).store.index().own.map(o => o.id)).toEqual(['own-1']);
+    expect(s.getItem('technetile.recipe')).toBeNull(); // the next start finds an own slot holding it and lets the key go
+    expect(open(s).store.index().own).toHaveLength(1);
+  });
+
+  test('migration: a legacy key left behind by a failed index write is not migrated twice', () => {
+    const s = new FakeStorage();
+    s.setItem('technetile.recipe', JSON.stringify(edited(3)));
+    s.failKey = 'technetile.slots';
+    open(s);
+    s.failKey = null;
+    const again = open(s).store;
+    expect(again.index().own.map(o => o.id)).toEqual(['own-1']);
+    expect(s.getItem('technetile.recipe')).toBeNull();
+  });
+
+  test('a corrupt index keeps every own recipe reachable and createOwn never reuses an existing key', () => {
+    const s = new FakeStorage();
+    s.setItem('technetile.slots', '{broken');
+    s.setItem('technetile.slot.own-1', JSON.stringify(edited(3)));
+    s.setItem('technetile.slot.own-4', JSON.stringify({ ...edited(4), geometry: { ...GREY_CUBE.geometry, skeleton: { ...GREY_CUBE.geometry.skeleton, lattice: 'hexagon' } } }));
+    s.setItem('technetile.slot.own-7', '{not json');
+    const { store } = open(s);
+    expect(store.index().own.map(o => [o.id, o.tab, o.auto])).toEqual([['own-1', 'square', 'Mine 1'], ['own-4', 'hexagon', 'Mine 2'], ['own-7', 'square', 'Mine 3']]);
+    expect(store.index().nextOwn).toBe(8);
+    const id = store.createOwn(edited(3), 'square', 'Mine 4');
+    expect(id).toBe('own-8');
+    expect(s.getItem('technetile.slot.own-1')).toBe(JSON.stringify(edited(3)));
+    expect(s.getItem('technetile.slot.own-7')).toBe('{not json');
+    expect(open(s).store.index().own.map(o => o.id)).toEqual(['own-1', 'own-4', 'own-7', 'own-8']);
+  });
+
+  test('a missing index with own recipe keys present keeps them reachable and createOwn never reuses an existing key', () => {
+    const s = new FakeStorage();
+    s.setItem('technetile.slot.own-1', JSON.stringify(edited(3)));
+    s.setItem('technetile.slot.own-2', JSON.stringify(edited(4)));
+    const { store } = open(s);
+    expect(store.index().own.map(o => o.id)).toEqual(['own-1', 'own-2']);
+    expect([...store.yours()].sort()).toEqual(['own-1', 'own-2']);
+    expect(store.createOwn(edited(3), 'square', 'x')).toBe('own-3');
+    expect(store.recipe('own-1')).toEqual(edited(3));
+    expect(store.recipe('own-2')).toEqual(edited(4));
+  });
+
+  test('restore of a broken slot on full storage keeps its raw text', () => {
+    const s = new FakeStorage();
+    s.setItem('technetile.slots', JSON.stringify({ version: 1, open: 'plain-square', own: [{ id: 'own-1', name: null, auto: 'Mine 1', tab: 'square' }], nextOwn: 2 }));
+    s.setItem('technetile.slot.own-1', '{not json');
+    const { store } = open(s);
+    const saved = store.remove('own-1');
+    s.failSet = true;
+    store.restore(saved);
+    expect(store.broken('own-1')).toBe('bad payload');
+    expect(store.remove('own-1').raw).toBe('{not json');
   });
 
   test('storage unavailable: everything works in memory', () => {
