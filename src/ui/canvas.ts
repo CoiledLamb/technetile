@@ -117,6 +117,8 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
   let hoverRaf = 0;
   let dpr = 1;
   let layer: HTMLCanvasElement | null = null;
+  let base: HTMLCanvasElement | null = null; // the still picture, see draw()
+  let baseKey: unknown[] | null = null;
   function layerCtx(): CanvasRenderingContext2D {
     layer ??= document.createElement('canvas');
     if (layer.width !== canvas.width || layer.height !== canvas.height) { layer.width = canvas.width; layer.height = canvas.height; }
@@ -144,9 +146,7 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
   function draw(): void {
     const c = ctx!;
     c.setTransform(1, 0, 0, 1, 0, 0);
-    c.fillStyle = colors.bg;
-    c.fillRect(0, 0, canvas.width, canvas.height);
-    if (!paths) return;
+    if (!paths) { c.fillStyle = colors.bg; c.fillRect(0, 0, canvas.width, canvas.height); return; }
     const p = paths;
     const s = view.pxPerMm;
     const k = s * dpr; // device px per mm
@@ -160,126 +160,161 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
       const dx = i * A[0] + j * B[0], dy = i * A[1] + j * B[1];
       t.setTransform(k, 0, 0, -k, dpr * view.w / 2 + (dx - view.cx) * k, dpr * view.h / 2 + (view.cy - dy) * k);
     };
-    const each = (fn: () => void): void => { for (const [i, j] of copies) { place(c, i, j); fn(); } };
     const px = (n: number): number => n / s; // CSS px → mm under the transform (dpr is in the transform)
+
+    // The still picture (everything a hover does not change) is cached: zoomed far out it is tens of
+    // thousands of period copies, too slow to redraw on every pointer move.
+    const key = [p, view.cx, view.cy, view.pxPerMm, view.w, view.h, dpr, canvas.width, canvas.height, state.selection, state.selectedClass, isViewOnly()];
+    base ??= document.createElement('canvas');
+    if (!baseKey || baseKey.length !== key.length || baseKey.some((x, n) => x !== key[n])) {
+      baseKey = key;
+      if (base.width !== canvas.width || base.height !== canvas.height) { base.width = canvas.width; base.height = canvas.height; }
+      drawStill(base.getContext('2d')!);
+    }
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.drawImage(base, 0, 0);
     c.lineJoin = 'round';
     c.lineCap = 'butt';
     c.setLineDash([]);
+    drawHover();
+    c.setTransform(1, 0, 0, 1, 0, 0);
 
-    const pickedFaces = new Set(state.selection?.faces ?? []);
-    each(() => {
-      c.fillStyle = colors.fill;
-      const picked = (f: Paths['faces'][number]): boolean => f.cls === state.selectedClass || pickedFaces.has(f.id);
-      for (const f of p.faces) if (!picked(f)) c.fill(f.path, 'evenodd');
-      if (state.selectedClass !== undefined || pickedFaces.size > 0) {
-        c.fillStyle = colors.tint;
-        for (const f of p.faces) if (picked(f)) c.fill(f.path, 'evenodd');
-      }
-    });
-    c.strokeStyle = colors.fg;
-    c.lineWidth = px(WIDTH.ink);
-    each(() => c.stroke(p.joint));
-    c.lineWidth = px(WIDTH.inlay);
-    each(() => c.stroke(p.inlay));
-    if (p.hasGroove) {
-      // Double line: a wide ink stroke with its core cut out of a transparent layer, so whatever fill
-      // lies under the groove shows through.
-      const l = layerCtx();
-      l.setTransform(1, 0, 0, 1, 0, 0);
-      l.clearRect(0, 0, layer!.width, layer!.height);
-      l.lineJoin = 'round';
-      l.lineCap = 'butt';
-      l.globalCompositeOperation = 'source-over';
-      l.strokeStyle = colors.fg;
-      l.lineWidth = px(WIDTH.grooveOuter);
-      for (const [i, j] of copies) { place(l, i, j); l.stroke(p.groove); }
-      l.globalCompositeOperation = 'destination-out';
-      l.lineWidth = px(WIDTH.grooveInner);
-      for (const [i, j] of copies) { place(l, i, j); l.stroke(p.groove); }
+    function drawStill(c: CanvasRenderingContext2D): void {
+      const each = (fn: () => void): void => { for (const [i, j] of copies) { place(c, i, j); fn(); } };
       c.setTransform(1, 0, 0, 1, 0, 0);
-      c.drawImage(layer!, 0, 0);
-    }
+      c.fillStyle = colors.bg;
+      c.fillRect(0, 0, canvas.width, canvas.height);
+      c.lineJoin = 'round';
+      c.lineCap = 'butt';
+      c.setLineDash([]);
 
-    c.strokeStyle = colors.guide;
-    c.lineWidth = px(WIDTH.ink);
-    c.setLineDash(DASH_GUIDE.map(px));
-    for (const [i, j] of guideCopies) { place(c, i, j); c.stroke(p.guides); }
-    c.setLineDash([]);
-    // A sliver is hatched whole in the accent (a solid tint would read as selected). Hatch lines
-    // are in device px, under a clip in mm.
-    const hatch = (x0: number, y0: number, x1: number, y1: number): void => {
-      c.setTransform(1, 0, 0, 1, 0, 0);
-      c.strokeStyle = colors.accent;
-      c.lineWidth = dpr;
-      c.beginPath();
-      const step = HATCH_PX * dpr, h = y1 - y0, start = x0 - h - ((x0 - h) % step);
-      for (let x = start; x < x1; x += step) { c.moveTo(x, y1); c.lineTo(x + h, y0); }
-      c.stroke();
-    };
-    if (p.sliver) for (const [i, j] of copies) {
-      place(c, i, j);
-      c.save();
-      c.clip(p.sliver, 'evenodd');
-      hatch(0, 0, canvas.width, canvas.height);
-      c.restore();
-    }
-    c.strokeStyle = colors.accent;
-    c.lineWidth = px(WIDTH.hair);
-    place(c, 0, 0);
-    c.stroke(p.outline); // the base repeat unit only, once
-    if (state.hoverFace !== undefined) {
-      const f = p.faces.find(q => q.id === state.hoverFace);
-      if (f) { c.lineWidth = px(WIDTH.hover); each(() => c.stroke(f.path)); }
-    }
-    if (state.selection && state.selection.edges.length > 0 && !isViewOnly()) {
-      const sp = new Path2D();
-      for (const id of state.selection.edges) for (const cv of p.edgeCurves[id] ?? []) addCurve(sp, cv);
-      c.strokeStyle = colors.accent;
-      c.lineWidth = px(WIDTH.edge);
-      each(() => c.stroke(sp));
-    }
-    if (state.edgeHover && !isViewOnly()) {
-      const eh = state.edgeHover;
-      const hp = new Path2D();
-      for (const cv of eh.curves) addCurve(hp, cv);
-      c.strokeStyle = colors.accent;
-      c.lineWidth = px(WIDTH.edge);
-      each(() => c.stroke(hp));
-      if (eh.mark !== false) {
-        // The ×: two short lines in CSS px, constant size at every zoom.
-        c.setTransform(dpr, 0, 0, dpr, 0, 0);
-        c.lineWidth = WIDTH.cross;
-        c.beginPath();
-        for (const [i, j] of copies) {
-          const [x, y] = toPx(view, [eh.mid[0] + i * A[0] + j * B[0], eh.mid[1] + i * A[1] + j * B[1]]);
-          c.moveTo(x - X_HALF_PX, y - X_HALF_PX); c.lineTo(x + X_HALF_PX, y + X_HALF_PX);
-          c.moveTo(x - X_HALF_PX, y + X_HALF_PX); c.lineTo(x + X_HALF_PX, y - X_HALF_PX);
+      const pickedFaces = new Set(state.selection?.faces ?? []);
+      each(() => {
+        c.fillStyle = colors.fill;
+        const picked = (f: Paths['faces'][number]): boolean => f.cls === state.selectedClass || pickedFaces.has(f.id);
+        for (const f of p.faces) if (!picked(f)) c.fill(f.path, 'evenodd');
+        if (state.selectedClass !== undefined || pickedFaces.size > 0) {
+          c.fillStyle = colors.tint;
+          for (const f of p.faces) if (picked(f)) c.fill(f.path, 'evenodd');
         }
+      });
+      c.strokeStyle = colors.fg;
+      c.lineWidth = px(WIDTH.ink);
+      each(() => c.stroke(p.joint));
+      c.lineWidth = px(WIDTH.inlay);
+      each(() => c.stroke(p.inlay));
+      if (p.hasGroove) {
+        // Double line: a wide ink stroke with its core cut out of a transparent layer, so whatever fill
+        // lies under the groove shows through.
+        const l = layerCtx();
+        l.setTransform(1, 0, 0, 1, 0, 0);
+        l.clearRect(0, 0, layer!.width, layer!.height);
+        l.lineJoin = 'round';
+        l.lineCap = 'butt';
+        l.globalCompositeOperation = 'source-over';
+        l.strokeStyle = colors.fg;
+        l.lineWidth = px(WIDTH.grooveOuter);
+        for (const [i, j] of copies) { place(l, i, j); l.stroke(p.groove); }
+        l.globalCompositeOperation = 'destination-out';
+        l.lineWidth = px(WIDTH.grooveInner);
+        for (const [i, j] of copies) { place(l, i, j); l.stroke(p.groove); }
+        c.setTransform(1, 0, 0, 1, 0, 0);
+        c.drawImage(layer!, 0, 0);
+      }
+
+      c.strokeStyle = colors.guide;
+      c.lineWidth = px(WIDTH.ink);
+      c.setLineDash(DASH_GUIDE.map(px));
+      for (const [i, j] of guideCopies) { place(c, i, j); c.stroke(p.guides); }
+      c.setLineDash([]);
+      // A sliver is hatched whole in the accent (a solid tint would read as selected). Hatch lines
+      // are in device px, under a clip in mm.
+      const hatch = (x0: number, y0: number, x1: number, y1: number): void => {
+        c.setTransform(1, 0, 0, 1, 0, 0);
+        c.strokeStyle = colors.accent;
+        c.lineWidth = dpr;
+        c.beginPath();
+        const step = HATCH_PX * dpr, h = y1 - y0, start = x0 - h - ((x0 - h) % step);
+        for (let x = start; x < x1; x += step) { c.moveTo(x, y1); c.lineTo(x + h, y0); }
+        c.stroke();
+      };
+      if (p.sliver) for (const [i, j] of copies) {
+        place(c, i, j);
+        c.save();
+        c.clip(p.sliver, 'evenodd');
+        hatch(0, 0, canvas.width, canvas.height);
+        c.restore();
+      }
+      c.strokeStyle = colors.accent;
+      c.lineWidth = px(WIDTH.hair);
+      place(c, 0, 0);
+      c.stroke(p.outline); // the base repeat unit only, once
+      if (state.selection && state.selection.edges.length > 0 && !isViewOnly()) {
+        const sp = new Path2D();
+        for (const id of state.selection.edges) for (const cv of p.edgeCurves[id] ?? []) addCurve(sp, cv);
+        c.strokeStyle = colors.accent;
+        c.lineWidth = px(WIDTH.edge);
+        each(() => c.stroke(sp));
+      }
+      c.setTransform(1, 0, 0, 1, 0, 0);
+    }
+
+    function drawHover(): void {
+      /** One path holding `src` in every visible period copy, for one stroke call. */
+      const tiled = (src: Path2D): Path2D => {
+        const t = new Path2D();
+        for (const [i, j] of copies) t.addPath(src, new DOMMatrix([1, 0, 0, 1, i * A[0] + j * B[0], i * A[1] + j * B[1]]));
+        return t;
+      };
+      if (state.hoverFace !== undefined) {
+        const f = p.faces.find(q => q.id === state.hoverFace);
+        if (f) { c.strokeStyle = colors.accent; c.lineWidth = px(WIDTH.hover); place(c, 0, 0); c.stroke(tiled(f.path)); }
+      }
+      if (state.edgeHover && !isViewOnly()) {
+        const eh = state.edgeHover;
+        const hp = new Path2D();
+        for (const cv of eh.curves) addCurve(hp, cv);
+        c.strokeStyle = colors.accent;
+        c.lineWidth = px(WIDTH.edge);
+        place(c, 0, 0);
+        c.stroke(tiled(hp));
+        if (eh.mark !== false) {
+          // The ×: two short lines in CSS px, constant size at every zoom.
+          c.setTransform(dpr, 0, 0, dpr, 0, 0);
+          c.lineWidth = WIDTH.cross;
+          c.beginPath();
+          for (const [i, j] of copies) {
+            const [x, y] = toPx(view, [eh.mid[0] + i * A[0] + j * B[0], eh.mid[1] + i * A[1] + j * B[1]]);
+            c.moveTo(x - X_HALF_PX, y - X_HALF_PX); c.lineTo(x + X_HALF_PX, y + X_HALF_PX);
+            c.moveTo(x - X_HALF_PX, y + X_HALF_PX); c.lineTo(x + X_HALF_PX, y - X_HALF_PX);
+          }
+          c.stroke();
+        }
+      }
+      if (preview.length && !isViewOnly()) {
+        const pp = new Path2D();
+        for (const cv of preview) addCurve(pp, cv);
+        place(c, 0, 0);
+        c.strokeStyle = colors.accent;
+        c.lineWidth = px(WIDTH.hair);
+        c.stroke(pp);
+      }
+      if (state.snaps && snapSource && !isViewOnly()) {
+        // Markers in CSS px, constant size at every zoom: hairline ink squares, the nearest filled with the accent.
+        c.setTransform(dpr, 0, 0, dpr, 0, 0);
+        c.lineWidth = 1;
+        c.strokeStyle = colors.fg;
+        c.fillStyle = colors.accent;
+        const h = SNAP_MARKER_PX / 2;
+        c.beginPath(); // one stroke for every marker: zoomed out there are thousands
+        state.snaps.pts.forEach((q, n) => {
+          const [x, y] = toPx(view, q);
+          if (n === state.snaps!.nearest) c.fillRect(x - h, y - h, 2 * h, 2 * h);
+          c.rect(Math.round(x - h) + 0.5, Math.round(y - h) + 0.5, 2 * h, 2 * h);
+        });
         c.stroke();
       }
     }
-    if (preview.length && !isViewOnly()) {
-      const pp = new Path2D();
-      for (const cv of preview) addCurve(pp, cv);
-      place(c, 0, 0);
-      c.strokeStyle = colors.accent;
-      c.lineWidth = px(WIDTH.hair);
-      c.stroke(pp);
-    }
-    if (state.snaps && snapSource && !isViewOnly()) {
-      // Markers in CSS px, constant size at every zoom: hairline ink squares, the nearest filled with the accent.
-      c.setTransform(dpr, 0, 0, dpr, 0, 0);
-      c.lineWidth = 1;
-      c.strokeStyle = colors.fg;
-      c.fillStyle = colors.accent;
-      const h = SNAP_MARKER_PX / 2;
-      state.snaps.pts.forEach((q, n) => {
-        const [x, y] = toPx(view, q);
-        if (n === state.snaps!.nearest) c.fillRect(x - h, y - h, 2 * h, 2 * h);
-        c.strokeRect(Math.round(x - h) + 0.5, Math.round(y - h) + 0.5, 2 * h, 2 * h);
-      });
-    }
-    c.setTransform(1, 0, 0, 1, 0, 0);
   }
 
   function schedule(): void {
@@ -429,7 +464,7 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
       state = { ...state, edgeHover: h };
       schedule();
     },
-    invalidate: schedule,
+    invalidate() { baseKey = null; schedule(); },
     fit() { doFit(); schedule(); },
     centreOn(p) { view = { ...view, cx: p[0], cy: p[1] }; schedule(); },
     setSpace(held) {
@@ -445,7 +480,7 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
     canvas,
     spaceHeld: () => space,
     view: () => view,
-    redrawMs() { const t = performance.now(); draw(); return performance.now() - t; },
+    redrawMs() { baseKey = null; const t = performance.now(); draw(); return performance.now() - t; },
     dispose() { ro.disconnect(); if (raf) cancelAnimationFrame(raf); if (hoverRaf) cancelAnimationFrame(hoverRaf); },
   };
 }

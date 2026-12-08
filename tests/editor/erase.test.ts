@@ -224,3 +224,18 @@ describe('coincident curves split each other and erase as one', () => {
     expect(total(spanPieces(arr, h).map(i => arr.planar.edges[i]))).toBeCloseTo(Math.PI / 2 * 75, 4);
   });
 });
+
+test('erasing passes over a guide other strokes hang on, so nothing lights up that would not go', async () => {
+  const { createEraseTracker } = await import('../../src/editor/eraseTracker');
+  const r = withStrokes(GREY_CUBE, [stamp({ ...seg('u1', g(0, 0, [1, 2], [0, 1]), g(0, 0, [1, 2], [1, 1])), guide: true }, 1)]);
+  const cand = intersectionSnapCandidates(r.geometry, [[-10, -10], [310, 310]]).find(c => c.ref.k === 'x' && (c.ref.a === 'u1' || c.ref.b === 'u1'))!;
+  const r2 = withStrokes(r, [stamp(seg('u2', g(0, 0, [0, 1], [0, 1]), cand.ref), 2)]);
+  const arr2 = buildArrangement(r2.geometry);
+  const tr = createEraseTracker();
+  const t = tr.target(arr2, r2.geometry, r2);
+  expect(tr.peek(t, [152, 150], 5)?.kind).not.toBe('guide');
+  expect(hitEdge(arr2, r2, [152, 150], 5)).toMatchObject({ kind: 'guide', stroke: 'u1' }); // select still finds it
+  // an unreferenced guide is still offered
+  const t1 = tr.target(buildArrangement(r.geometry), r.geometry, r);
+  expect(tr.peek(t1, [152, 150], 5)).toMatchObject({ kind: 'guide', stroke: 'u1' });
+});

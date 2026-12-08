@@ -67,8 +67,9 @@ function nearest(period: Arrangement['period'], c: Curve, box: [Vec2, Vec2], cur
 /**
  * The nearest real planar edge, or guide, within maxMm of the cursor (mm, any period copy); the
  * nearest wins and an edge beats a guide at equal distance. `r` is the recipe `arr` was built from.
+ * Guides whose stroke `skipGuide` names are passed over, as if not there.
  */
-export function hitEdge(arr: Arrangement, r: Recipe, cursor: Vec2, maxMm: number): EdgeHit | GuideHit | null {
+export function hitEdge(arr: Arrangement, r: Recipe, cursor: Vec2, maxMm: number, skipGuide?: (stroke: string) => boolean): EdgeHit | GuideHit | null {
   if (!(maxMm > 0)) return null;
   const c = cacheOf(arr);
   let edge: { id: number; d: number; copy: [number, number] } | null = null;
@@ -78,7 +79,9 @@ export function hitEdge(arr: Arrangement, r: Recipe, cursor: Vec2, maxMm: number
     if (n && (!edge || n.d < edge.d)) edge = { id, d: n.d, copy: n.copy };
   });
   let guide: { k: number; d: number } | null = null;
+  const skipIds = skipGuide && arr.guides.length > 0 ? guideIds(arr, r, c) : null;
   arr.guides.forEach((cv, k) => {
+    if (skipIds && skipGuide!(skipIds[k])) return;
     const n = nearest(arr.period, cv, c.guideBox[k], cursor, maxMm);
     if (n && (!guide || n.d < guide.d)) guide = { k, d: n.d };
   });

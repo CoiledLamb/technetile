@@ -7,7 +7,7 @@
 import type { Arrangement, Vec2 } from '../kernel/index';
 import { curveMid, hitEdge, spanPieces, strokeKey, type EdgeHit, type GuideHit } from './hit';
 import { sameRecipe, type Recipe } from './recipe';
-import { wholeStroke } from './tools/erase';
+import { referencedBy, wholeStroke } from './tools/erase';
 
 export interface EraseTarget { arr: Arrangement; r: Recipe }
 export interface EraseTracker {
@@ -43,7 +43,8 @@ export function createEraseTracker(): EraseTracker {
     });
   };
   const peek: EraseTracker['peek'] = (t, cursor, maxMm) => {
-    const hit = hitEdge(t.arr, t.r, cursor, maxMm);
+    // A guide other strokes hang on cannot be erased (eraseWhole keeps it): it is not offered.
+    const hit = hitEdge(t.arr, t.r, cursor, maxMm, id => referencedBy(t.r.geometry.strokes, id));
     return hit?.kind === 'edge' && isGone(t.arr, hit.planarEdge) ? null : hit;
   };
   return {
