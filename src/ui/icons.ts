@@ -1,0 +1,25 @@
+// The tool bar's icons: one 16 × 16 family (stroke 1.35, round caps and joins, currentColor), so a
+// pressed button's colour reaches its icon. Constant markup only; nothing from a recipe goes in here.
+
+export type IconName = 'segment' | 'line' | 'circle' | 'arc' | 'erase' | 'select' | 'guide' | 'undo' | 'redo' | 'fit';
+
+const BODY: Record<IconName, string> = {
+  segment: '<line x1="3.5" y1="12.5" x2="12.5" y2="3.5"/><circle cx="3.5" cy="12.5" r="1.6" fill="currentColor" stroke="none"/><circle cx="12.5" cy="3.5" r="1.6" fill="currentColor" stroke="none"/>',
+  line: '<line x1="1.8" y1="14.2" x2="14.2" y2="1.8"/><circle cx="5.5" cy="10.5" r="1.5" fill="currentColor" stroke="none"/><circle cx="10.5" cy="5.5" r="1.5" fill="currentColor" stroke="none"/>',
+  circle: '<circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="1.3" fill="currentColor" stroke="none"/>',
+  arc: '<path d="M3 12.5 A9.5 9.5 0 0 1 12.5 3"/><circle cx="3" cy="12.5" r="1.5" fill="currentColor" stroke="none"/><circle cx="12.5" cy="3" r="1.5" fill="currentColor" stroke="none"/><circle cx="12.5" cy="12.5" r="1.1" fill="currentColor" stroke="none" opacity="0.45"/>',
+  erase: '<path d="M6 13.5 L2.5 10 L8.5 4 L13 8.5 L8 13.5 Z"/><line x1="6.2" y1="6.3" x2="10.7" y2="10.8"/><line x1="8" y1="13.5" x2="13.5" y2="13.5"/>',
+  select: '<path d="M3.5 2.5 L3.5 12.2 L6.4 9.5 L8.6 13.5 L10 12.8 L7.8 8.8 L11.8 8.8 Z"/>',
+  guide: '<line x1="5.5" y1="2" x2="5.5" y2="14" stroke-dasharray="2 2"/><line x1="2" y1="10.5" x2="14" y2="10.5" stroke-dasharray="2 2"/><circle cx="5.5" cy="10.5" r="1.6" fill="currentColor" stroke="none"/>',
+  undo: '<path d="M5.5 3.5 L2.5 6.5 L5.5 9.5"/><path d="M3 6.5 H9.5 A3.25 3.25 0 0 1 9.5 13 H6"/>',
+  redo: '<path d="M10.5 3.5 L13.5 6.5 L10.5 9.5"/><path d="M13 6.5 H6.5 A3.25 3.25 0 0 0 6.5 13 H10"/>',
+  fit: '<path d="M2.5 5.5 V2.5 H5.5"/><path d="M10.5 2.5 H13.5 V5.5"/><path d="M13.5 10.5 V13.5 H10.5"/><path d="M5.5 13.5 H2.5 V10.5"/><rect x="6" y="6" width="4" height="4" opacity="0.55"/>',
+};
+
+/** The icon as an element to put in a button (hidden from screen readers: the button carries the name). */
+export function icon(name: IconName): HTMLElement {
+  const e = document.createElement('span');
+  e.className = 'icon';
+  e.innerHTML = `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${BODY[name]}</svg>`;
+  return e;
+}

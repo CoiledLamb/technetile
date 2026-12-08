@@ -6,12 +6,14 @@ import { starters } from './starters';
 
 type L = (e: unknown) => void;
 class FakeEl {
-  tag: string; className = ''; textContent = ''; hidden = false; type = '';
+  tag: string; className = ''; textContent = ''; innerHTML = ''; hidden = false; type = '';
   children: FakeEl[] = []; listeners: Record<string, L[]> = {}; attrs: Record<string, string> = {};
   classList = { toggle: (_c: string, _on?: boolean) => undefined };
   setAttribute(k: string, v: string) { this.attrs[k] = v; }
   /** Own text plus the children's, as the DOM's textContent would read. */
   text(): string { return this.textContent + this.children.map(c => c.text()).join(''); }
+  /** The accessible name, then the visible text: 'segmentS' for the segment tool's icon and key. */
+  label(): string { return (this.attrs['aria-label'] ?? '') + this.text(); }
   all(): FakeEl[] { return [this, ...this.children.flatMap(c => c.all())]; }
   constructor(tag: string) { this.tag = tag; }
   addEventListener(t: string, f: L) { (this.listeners[t] ??= []).push(f); }
@@ -46,7 +48,7 @@ function setup() {
   bar.setNotes(['a note']);
   const noteBtn = host.all().find(c => c.className.includes('sb-notes'))!;
   const panel = host.all().find(c => c.className.includes('sb-panel'))!;
-  const button = (label: string) => host.all().find(c => c.tag === 'button' && c.text() === label)!;
+  const button = (label: string) => host.all().find(c => c.tag === 'button' && c.label() === label)!;
   return { host, bar, noteBtn, panel, focusCanvas, calls, button };
 }
 
@@ -66,6 +68,15 @@ test('every bar button does its action, then hands focus back to the canvas', ()
   expect(focusCanvas).toHaveBeenCalledTimes(labels.length);
 });
 
+test('a named button shows its icon and key, not its name', () => {
+  const { button } = setup();
+  for (const [l, key] of [['segmentS', 'S'], ['guideG', 'G'], ['undo', ''], ['fitF', 'F']]) {
+    const b = button(l);
+    expect(b.text()).toBe(key);
+    expect(b.all().some(c => c.innerHTML.startsWith('<svg'))).toBe(true);
+  }
+});
+
 test('the symmetry button shows the mode; the pressed tool and toggles are marked', () => {
   const { bar, button, host } = setup();
   expect(button('offM').attrs['aria-pressed']).toBe('false');
@@ -74,7 +85,7 @@ test('the symmetry button shows the mode; the pressed tool and toggles are marke
   bar.setSymMode('full');
   expect(button('fullM').attrs['aria-pressed']).toBe('true');
   bar.setTool('arc', true);
-  const pressed = host.all().filter(c => c.attrs['aria-pressed'] === 'true').map(c => c.text());
+  const pressed = host.all().filter(c => c.attrs['aria-pressed'] === 'true').map(c => c.label());
   expect(pressed).toEqual(['arcA', 'guideG', 'fullM']);
 });
 

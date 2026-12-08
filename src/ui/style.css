@@ -95,6 +95,8 @@ button, input, select { font: inherit; color: inherit; }
 .bar .grpb button:last-child { border-right: 0; }
 .bar .grpb button:hover { background: var(--rule); }
 .bar .grpb button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.bar .icon { display: inline-flex; vertical-align: middle; }
+.bar .icon svg { display: block; }
 .bar kbd { color: var(--line); margin-left: 5px; font: inherit; }
 .bar button[aria-pressed="true"] kbd { color: var(--on-accent); }
 .read { flex: 1; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 4px 14px; padding: 4px 12px; color: var(--line); font-variant-numeric: tabular-nums; white-space: nowrap; }

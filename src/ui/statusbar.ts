@@ -6,6 +6,7 @@
 import { noticeList, nextWarning, symmetryLabel, warnings, type SymMode, type Warning } from '../editor/status';
 import type { Built } from '../editor/kernelClient';
 import type { Tool } from '../editor/tools/draw';
+import { icon, type IconName } from './icons';
 
 export interface StatusbarDeps {
   host: HTMLElement;
@@ -27,10 +28,7 @@ export interface Statusbar {
   dispose(): void;
 }
 
-const TOOLS: [Tool, string, string][] = [
-  ['segment', 'segment', 'S'], ['line', 'line', 'L'], ['circle', 'circle', 'C'],
-  ['arc', 'arc', 'A'], ['erase', 'erase', 'E'], ['select', 'select', 'V'],
-];
+const TOOLS: [Tool, string][] = [['segment', 'S'], ['line', 'L'], ['circle', 'C'], ['arc', 'A'], ['erase', 'E'], ['select', 'V']];
 const MODE: Record<SymMode, string> = { none: 'off', mirror: 'mirror', full: 'full' };
 
 export function createStatusbar(d: StatusbarDeps): Statusbar {
@@ -57,17 +55,26 @@ export function createStatusbar(d: StatusbarDeps): Statusbar {
     b.addEventListener('click', () => { act(); d.focusCanvas(); });
     return b;
   };
+  /** A bar button showing an icon: the name is its accessible label, not visible text. */
+  const iconBtn = (cls: string, name: IconName, key: string | null, act: () => void): HTMLButtonElement => {
+    const b = mk('button', cls);
+    b.setAttribute('aria-label', name);
+    b.append(icon(name));
+    if (key) b.append(kbd(key));
+    b.addEventListener('click', () => { act(); d.focusCanvas(); });
+    return b;
+  };
   const press = (b: HTMLElement, on: boolean): void => b.setAttribute('aria-pressed', String(on));
 
   const tools = mk('div', 'grpb ed');
   const toolBtns = new Map<Tool, HTMLButtonElement>();
-  for (const [t, name, key] of TOOLS) {
-    const b = btn('', name, key, () => d.onTool(t));
+  for (const [t, key] of TOOLS) {
+    const b = iconBtn('', t as IconName, key, () => d.onTool(t));
     toolBtns.set(t, b);
     tools.append(b);
   }
 
-  const guideBtn = btn('', 'guide', 'G', () => d.onGuide());
+  const guideBtn = iconBtn('', 'guide', 'G', () => d.onGuide());
   const symBtn = btn('', '', null, () => d.onSym());
   const symText = mk('span', '');
   symBtn.append(symText, kbd('M'));
@@ -76,9 +83,9 @@ export function createStatusbar(d: StatusbarDeps): Statusbar {
 
   const hist = mk('div', 'grpb');
   hist.append(
-    btn('ed', 'undo', null, () => d.onUndo()),
-    btn('ed', 'redo', null, () => d.onRedo()),
-    btn('', 'fit', 'F', () => d.onFit()),
+    iconBtn('ed', 'undo', null, () => d.onUndo()),
+    iconBtn('ed', 'redo', null, () => d.onRedo()),
+    iconBtn('', 'fit', 'F', () => d.onFit()),
   );
 
   const sym = mk('b', 'sb-sym');
