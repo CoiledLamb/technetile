@@ -23,7 +23,7 @@
 // - Mixed: shrink first, then grow.
 
 import { bbox, closestParam, translate, type Curve } from '../kernel/curves';
-import { erasureSpans, linePeriod, resolveStrokes, spanOf, strokePoint, translatesNear, type Resolved } from '../kernel/instantiate';
+import { erasureSpans, resolveStrokes, spanOf, strokeLinePeriod, strokePoint, translatesNear, type Resolved } from '../kernel/instantiate';
 import {
   fromLattice, GeometryError, latticeBasis, periodVectors, toLattice, validateGeometry,
   type EdgeRef, type EdgeRole, type Geometry, type Skeleton, type SnapRef, type Stroke, type Vec2,
@@ -117,7 +117,7 @@ const skel = (id: string): { fam: string; at: Off } | null => {
 
 const refPoint = (ref: SnapRef): Vec2 => (ref.k === 'g' ? [ref.i + ref.u[0] / ref.u[1], ref.j + ref.v[0] / ref.v[1]] : ref.near);
 const firstRef = (s: Stroke): SnapRef => (s.kind === 'arc' ? s.c : s.p);
-const refsOf = (s: Stroke): SnapRef[] => (s.kind === 'arc' ? [s.c, s.r, ...(s.from ? [s.from] : []), ...(s.to ? [s.to] : [])] : [s.p, s.q]);
+const refsOf = (s: Stroke): SnapRef[] => (s.kind === 'arc' ? [s.c, s.r, ...(s.from ? [s.from] : []), ...(s.to ? [s.to] : [])] : 'dir' in s ? [s.p] : [s.p, s.q]);
 function mapRefs(s: Stroke, f: (r: SnapRef) => SnapRef): Stroke {
   if (s.kind === 'arc') {
     const out = { ...s, c: f(s.c), r: f(s.r) };
@@ -125,6 +125,7 @@ function mapRefs(s: Stroke, f: (r: SnapRef) => SnapRef): Stroke {
     if (s.to) out.to = f(s.to);
     return out;
   }
+  if ('dir' in s) return { ...s, p: f(s.p) };
   return { ...s, p: f(s.p), q: f(s.q) };
 }
 const withSeq = <T extends object>(x: T, seq: number | undefined): T => (seq === undefined ? x : { ...x, seq });
@@ -167,10 +168,10 @@ function translatesOf(o: Old, id: string, pMm: Vec2): { t: Off; d: number }[] {
   return [];
 }
 
-/** The primitive lattice direction of a periodic line (g refs), or null for any other stroke. */
+/** The primitive lattice direction of a periodic line, or null for any other stroke. */
 function lineDir(s: Stroke, repeat: [number, number]): Off | null {
-  if (s.kind !== 'line' || s.p.k !== 'g' || s.q.k !== 'g') return null;
-  const lp = linePeriod(s.p, s.q, repeat);
+  if (s.kind !== 'line') return null;
+  const lp = strokeLinePeriod(s, repeat);
   return lp ? [lp.du, lp.dv] : null;
 }
 
@@ -383,7 +384,27 @@ function shrink(r0: Recipe, n: number, m: number): Recipe {
   // A cell owns its left and bottom sides: a point on x = 1 is in cell 1.
   const kept = (p: Vec2): boolean => mod(Math.floor(mod(p[0], N) + EPS), N) < n && mod(Math.floor(mod(p[1], M) + EPS), M) < m;
 
-  const alive = new Map<string, boolean>(g.strokes.map(s => [s.id, refsOf(s).some(ref => kept(refPoint(ref)))]));
+  // A periodic line is kept where it runs through a kept cell, wherever its refs lie: walk one line
+  // period from its anchor and test the middle of every stretch between cell sides.
+  const lineKept = (s: Stroke): boolean => {
+    if (s.kind !== 'line') return false;
+    const lp = strokeLinePeriod(s, [N, M]);
+    if (!lp) return false;
+    const p = refPoint(s.p), d: Off = [lp.du, lp.dv];
+    const ts = [0, lp.k];
+    for (const ax of [0, 1]) {
+      if (d[ax] === 0) continue;
+      const a = p[ax], b = p[ax] + lp.k * d[ax];
+      for (let c = Math.ceil(Math.min(a, b)); c <= Math.floor(Math.max(a, b)); c++) ts.push((c - a) / d[ax]);
+    }
+    ts.sort((x, y) => x - y);
+    for (let k = 0; k + 1 < ts.length; k++) {
+      const t = (ts[k] + ts[k + 1]) / 2;
+      if (ts[k + 1] - ts[k] > EPS && kept([p[0] + t * d[0], p[1] + t * d[1]])) return true;
+    }
+    return false;
+  };
+  const alive = new Map<string, boolean>(g.strokes.map(s => [s.id, refsOf(s).some(ref => kept(refPoint(ref))) || lineKept(s)]));
   const order = new Map(g.strokes.map((s, k) => [s.id, k]));
   /** What a ref to old stroke `id`, from the stroke at index `from`, names now; null: nothing. */
   const target = (id: string, from: number): string | null => {
@@ -413,7 +434,9 @@ function shrink(r0: Recipe, n: number, m: number): Recipe {
     const twin = S && kepts.find(t => {
       const T = o.byId.get(t.id);
       const v = T && (t.guide === true) === (s.guide === true) && (t.seq ?? 0) === (s.seq ?? 0) ? shiftBetween(o, S, T) : null;
-      return v !== null && mod(v[0], n) === 0 && mod(v[1], m) === 0 && !(mod(v[0], N) === 0 && mod(v[1], M) === 0);
+      // A line's copies also coincide when shifted along the line itself.
+      const dir = s.kind === 'line' && t.kind === 'line' ? lineDir(s, [N, M]) : null;
+      return v !== null && coincide(dir, [0, 0], v, n, m) && !coincide(dir, [0, 0], v, N, M);
     });
     if (twin) { alive.set(s.id, false); dupOf.set(s.id, twin.id); } else kepts.push(s);
   }

@@ -171,6 +171,7 @@ export function tiled(geom: Geometry, repeat: [number, number]): Geometry {
         : { k: 'p', s: id(r.s), f: r.f, near: [r.near[0] + i, r.near[1] + j] });
       for (const s of geom.strokes) {
         if (s.kind === 'arc') strokes.push({ ...s, id: id(s.id), c: sh(s.c), r: sh(s.r), ...(s.from && s.to ? { from: sh(s.from), to: sh(s.to) } : {}) });
+        else if ('dir' in s) strokes.push({ ...s, id: id(s.id), p: sh(s.p) });
         else strokes.push({ ...s, id: id(s.id), p: sh(s.p), q: sh(s.q) });
       }
     }

@@ -111,7 +111,7 @@ describe('replicate', () => {
     const out = replicate(r, builtOf(r.geometry), s, 'full');
     expect(out.skipped).toBe(0);
     expect(out.strokes).toHaveLength(2);
-    expect(out.strokes.every(x => x.kind === 'line' && x.p.k === 'g' && x.q.k === 'g')).toBe(true);
+    expect(out.strokes.every(x => x.kind === 'line' && !('dir' in x) && x.p.k === 'g' && x.q.k === 'g')).toBe(true);
     // a diagonal through the centre: its D4 images are itself and the other diagonal
     const d: Stroke = { id: 'u1', seq: 1, kind: 'line', p: g(0, 0, R(0, 1), R(0, 1)), q: g(1, 1, R(0, 1), R(0, 1)) };
     expect(replicate(r, builtOf(r.geometry), d, 'full').strokes).toHaveLength(2);
@@ -124,7 +124,7 @@ describe('replicate', () => {
     const out = replicate(r, builtOf(r.geometry), s, 'full');
     expect(out.skipped).toBeGreaterThan(0);
     for (const x of out.strokes) {
-      if (x.kind !== 'line' || x.p.k !== 'g' || x.q.k !== 'g') throw new Error('grid line expected');
+      if (x.kind !== 'line' || 'dir' in x || x.p.k !== 'g' || x.q.k !== 'g') throw new Error('grid line expected');
       expect(linePeriod(x.p, x.q, r.geometry.repeat)!.crossings).toBeLessThanOrEqual(MAX_LINE_CROSSINGS);
     }
     expect(() => validateGeometry({ ...r.geometry, strokes: out.strokes })).not.toThrow();

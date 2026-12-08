@@ -136,6 +136,7 @@ function mapRefs(s: Stroke, f: (r: SnapRef) => SnapRef): Stroke {
     if (s.to) out.to = f(s.to);
     return out;
   }
+  if ('dir' in s) return { ...s, p: f(s.p) };
   return { ...s, p: f(s.p), q: f(s.q) };
 }
 

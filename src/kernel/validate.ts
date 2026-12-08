@@ -13,7 +13,7 @@
 // x-snap) stay notices.
 
 import { GeometryError } from './errors';
-import { linePeriod } from './instantiate';
+import { dirPeriod, linePeriod } from './instantiate';
 import { show, validateSkeleton } from './lattice';
 import type { FaceRef, Geometry, SnapRef } from './types';
 
@@ -83,6 +83,11 @@ function checkEdgeRef(x: unknown, where: string): void {
   checkSeq(x, where);
 }
 
+const gcdAbs = (a: number, b: number): number => { a = Math.abs(a); b = Math.abs(b); while (b) [a, b] = [b, a % b]; return a; };
+function tooFine(crossings: number, where: string): void {
+  if (crossings > MAX_LINE_CROSSINGS) throw invalid(where, `periodic line crosses the period ${crossings} times (most ${MAX_LINE_CROSSINGS}); its direction is too steep or too fine`);
+}
+
 function checkStroke(x: unknown, where: string, repeat: [number, number]): void {
   if (!isObject(x)) throw invalid(where, 'stroke must be an object');
   if (typeof x.id !== 'string') throw invalid(where, 'id must be a string');
@@ -90,20 +95,27 @@ function checkStroke(x: unknown, where: string, repeat: [number, number]): void 
   if (!KINDS.includes(x.kind as string)) throw invalid(where, `unknown kind ${show(x.kind)}`);
   if (x.guide !== undefined && typeof x.guide !== 'boolean') throw invalid(where, 'guide must be a boolean');
   checkSeq(x, where);
+  if (x.dir !== undefined && x.kind !== 'line') throw invalid(where, 'only a line takes dir');
   if (x.kind === 'arc') {
     checkSnap(x.c, `${where}.c`);
     checkSnap(x.r, `${where}.r`);
     if (x.from !== undefined) checkSnap(x.from, `${where}.from`);
     if (x.to !== undefined) checkSnap(x.to, `${where}.to`);
+  } else if (x.kind === 'line' && x.dir !== undefined) {
+    checkSnap(x.p, `${where}.p`);
+    if (x.q !== undefined) throw invalid(where, 'a line takes q or dir, not both');
+    const d = x.dir;
+    if (!Array.isArray(d) || d.length !== 2 || !d.every(n => Number.isSafeInteger(n) && Math.abs(n) <= MAX_RAT_TERM) || gcdAbs(d[0], d[1]) !== 1) {
+      throw invalid(`${where}.dir`, 'must be a primitive lattice direction [du, dv] of integers');
+    }
+    tooFine(dirPeriod(d as [number, number], repeat).crossings, where);
   } else {
     checkSnap(x.p, `${where}.p`);
     checkSnap(x.q, `${where}.q`);
     const p = x.p as SnapRef, q = x.q as SnapRef;
     if (x.kind === 'line' && p.k === 'g' && q.k === 'g') {
       const lp = linePeriod(p, q, repeat);
-      if (lp !== null && lp.crossings > MAX_LINE_CROSSINGS) {
-        throw invalid(where, `periodic line crosses the period ${lp.crossings} times (most ${MAX_LINE_CROSSINGS}); its direction is too steep or too fine`);
-      }
+      if (lp !== null) tooFine(lp.crossings, where);
     }
   }
 }

@@ -70,14 +70,21 @@ describe('line', () => {
     expect(ok.stroke?.kind).toBe('line');
     expect(() => buildArrangement(withStrokes(grey().geometry, [ok.stroke!]))).not.toThrow();
   });
-  test('an x-snap click is ignored', () => {
+  test('from any snap: the second click sets a lattice direction, and only one along a lattice direction counts', () => {
     const x: Snap = { ref: { k: 'x', a: 'a', b: 'b', near: [0.5, 0.5] }, p: [150, 150] };
-    const out = drawClick(initDraw('line'), x, grey());
-    expect(out.state.pending).toEqual([]);
-    const first = drawClick(initDraw('line'), sn(0, 0), grey());
-    const second = drawClick(first.state, x, grey());
-    expect(second.stroke).toBeUndefined();
-    expect(second.state).toEqual(first.state);
+    const first = drawClick(initDraw('line'), x, grey());
+    expect(first.state.pending).toEqual([x]);
+    const across = drawClick(first.state, sn(1, 0.5), grey());
+    expect(across.stroke).toMatchObject({ kind: 'line', p: x.ref, dir: [1, 0] });
+    const slope: Snap = { ref: { k: 'x', a: 'a', b: 'c', near: [1.5, 1] }, p: [450, 300] }; // 2 across, 1 up
+    expect(drawClick(first.state, slope, grey()).stroke).toMatchObject({ dir: [2, 1] });
+    const off: Snap = { ref: { k: 'x', a: 'a', b: 'c', near: [0.83, 0.62] }, p: [150 + 100, 150 + 37.3] };
+    const none = drawClick(first.state, off, grey());
+    expect(none.stroke).toBeUndefined();
+    expect(none.state).toEqual(first.state);
+    // a grid first click and an x-snap second click: a direction line through the grid point
+    const g2 = drawClick(drawClick(initDraw('line'), sn(0, 0), grey()).state, x, grey());
+    expect(g2.stroke).toMatchObject({ kind: 'line', p: sn(0, 0).ref, dir: [1, 1] });
   });
   test('snapsNear gridOnly (the line tool) contains no x-snaps', () => {
     const geom: Geometry = withStrokes(GREY_CUBE.geometry, [seg('u1', g(0, 0, [0, 1], [0, 1]), g(1, 1, [1, 2], [1, 2]))]);
@@ -356,7 +363,7 @@ const copyCentre = (b: Built, i: number, j: number): Vec2 => {
   return [O[0] + (i + 0.5) * A[0] + (j + 0.5) * B[0], O[0 + 1] + (i + 0.5) * A[1] + (j + 0.5) * B[1]];
 };
 const refNums = (ref: SnapRef): number[] => ref.k === 'g' ? [ref.i, ref.j] : ref.near;
-const refsOf = (s: Stroke): SnapRef[] => s.kind === 'arc' ? [s.c, s.r, ...(s.from ? [s.from] : []), ...(s.to ? [s.to] : [])] : [s.p, s.q];
+const refsOf = (s: Stroke): SnapRef[] => s.kind === 'arc' ? [s.c, s.r, ...(s.from ? [s.from] : []), ...(s.to ? [s.to] : [])] : 'dir' in s ? [s.p] : [s.p, s.q];
 
 describe('snaps end to end (herringbone, period 4 cells)', () => {
   const geom = herring();

@@ -112,7 +112,7 @@ const refPoints = (g: Geometry): Vec2[] => {
     pts.push(r.k === 'g' ? [r.i + r.u[0] / r.u[1], r.j + r.v[0] / r.v[1]] : r.near);
   };
   for (const s of g.strokes) {
-    if (s.kind === 'arc') { add(s.c); add(s.r); add(s.from); add(s.to); } else { add(s.p); add(s.q); }
+    if (s.kind === 'arc') { add(s.c); add(s.r); add(s.from); add(s.to); } else { add(s.p); if (!('dir' in s)) add(s.q); }
   }
   for (const e of g.erasures) pts.push(e.near);
   for (const x of g.roles) pts.push(x.at.near);

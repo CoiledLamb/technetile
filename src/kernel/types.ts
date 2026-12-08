@@ -24,7 +24,9 @@ export type SnapRef =
 // against strokes with a lower `seq` (see instantiate.ts).
 export type Stroke =
   | { id: string; kind: 'seg'; p: SnapRef; q: SnapRef; guide?: boolean; seq?: number }
-  | { id: string; kind: 'line'; p: SnapRef; q: SnapRef; guide?: boolean; seq?: number } // periodic; p,q must be 'g'
+  | { id: string; kind: 'line'; p: SnapRef; q: SnapRef; guide?: boolean; seq?: number } // periodic through grid snaps p, q (both 'g')
+  // Periodic through p (any snap kind) along dir: a primitive lattice direction in cells, so it repeats.
+  | { id: string; kind: 'line'; p: SnapRef; dir: [number, number]; guide?: boolean; seq?: number }
   | { id: string; kind: 'arc'; c: SnapRef; r: SnapRef; from?: SnapRef; to?: SnapRef; guide?: boolean; seq?: number }; // both or neither of from/to
 
 export interface EdgeRef {

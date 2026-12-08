@@ -1,7 +1,7 @@
 // Pointer and keyboard input for the tools. The state machine itself is pure (editor/tools/draw.ts);
 // this wires it to the canvas and owns the one keydown listener.
 
-import { cancel, cycleSym, dropCursor, drawClick, drawMove, initDraw, isDrawingTool, preview, setTool, toggleGuide, type DrawState, type Tool } from '../editor/tools/draw';
+import { cancel, cycleSym, dropCursor, drawClick, drawMove, initDraw, isDrawingTool, lineThrough, preview, setTool, toggleGuide, type DrawState, type Tool } from '../editor/tools/draw';
 import type { Built } from '../editor/kernelClient';
 import { createEraseTracker, type EraseTarget } from '../editor/eraseTracker';
 import { spanPieces, type EdgeHit, type GuideHit } from '../editor/hit';
@@ -153,7 +153,10 @@ export function createInput(d: InputDeps): Input {
       const b = d.built();
       if (!b || !isDrawingTool(state.tool)) return []; // erase and select show no markers
       const r: Recipe = { version: 1, geometry: b.geometry, snapDensity: d.recipe().snapDensity };
-      return snapsNear(r, b, c, radiusMm, { gridOnly: state.tool === 'line' }); // a line needs grid refs
+      const all = snapsNear(r, b, c, radiusMm);
+      // A line's second click: only the snaps it can repeat through.
+      const first = state.tool === 'line' ? state.pending[0] : undefined;
+      return first ? all.filter(s => lineThrough(r, first, s) !== null) : all;
     },
     tolMm: () => d.built()?.arrangement.domain.tolMm ?? FALLBACK_TOL_MM,
   };

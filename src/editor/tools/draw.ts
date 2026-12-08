@@ -1,8 +1,8 @@
 // The drawing tools' state machine: clicks on snaps become strokes. Pure ES2022, no DOM; the
 // pointer and keyboard code lives in src/ui/input.ts.
 
-import type { Curve, Stroke, Vec2 } from '../../kernel/index';
-import { linePeriod } from '../../kernel/instantiate';
+import { fromLattice, type Curve, type Stroke, type Vec2 } from '../../kernel/index';
+import { dirPeriod, linePeriod } from '../../kernel/instantiate';
 import { MAX_LINE_CROSSINGS } from '../../kernel/validate';
 import { nextSeq, type Recipe } from '../recipe';
 import { normalizeStroke, type Snap } from '../snaps';
@@ -21,6 +21,38 @@ export interface DrawState {
 const TAU = 2 * Math.PI;
 const SAME_MM = 1e-3;   // two snaps closer than this are the same point
 const SAME_RAD = 1e-6;  // an arc end this close to the start angle is degenerate
+const MAX_DIR = 12;     // a direction line's lattice direction: steps up to this many cells each way
+const ON_LINE_MM = 1e-4; // a second click this close to a lattice direction from the first lies on it
+
+const gcd = (a: number, b: number): number => { a = Math.abs(a); b = Math.abs(b); while (b) [a, b] = [b, a % b]; return a; };
+/** Primitive lattice directions, one sign each, simplest first. */
+const DIRS: [number, number][] = [];
+for (let m = 1; m <= MAX_DIR; m++) for (let du = -m; du <= m; du++) for (let dv = -m; dv <= m; dv++) {
+  if (Math.max(Math.abs(du), Math.abs(dv)) !== m || gcd(du, dv) !== 1 || du < 0 || (du === 0 && dv < 0)) continue;
+  DIRS.push([du, dv]);
+}
+
+/**
+ * The periodic line a second click at `at` makes from `first`, or null when it can't repeat. Two
+ * grid snaps make a line through both, as before; otherwise the line runs through `first` (any
+ * snap) and must head along a lattice direction to reach `at`, which only sets that direction.
+ */
+export function lineThrough(r: Recipe, first: Snap, at: Snap): Stroke | null {
+  if (dist(first.p, at.p) < SAME_MM) return null;
+  const repeat = r.geometry.repeat;
+  if (first.ref.k === 'g' && at.ref.k === 'g') {
+    const lp = linePeriod(first.ref, at.ref, repeat); // the kernel refuses a line this fine
+    return lp !== null && lp.crossings > MAX_LINE_CROSSINGS ? null : { id: '', kind: 'line', p: first.ref, q: at.ref };
+  }
+  const sk = r.geometry.skeleton, o = fromLattice(sk, [0, 0]);
+  const w: Vec2 = [at.p[0] - first.p[0], at.p[1] - first.p[1]];
+  for (const dir of DIRS) {
+    const e = fromLattice(sk, dir), v: Vec2 = [e[0] - o[0], e[1] - o[1]];
+    if (Math.abs(v[0] * w[1] - v[1] * w[0]) / Math.hypot(v[0], v[1]) > ON_LINE_MM) continue;
+    return dirPeriod(dir, repeat).crossings > MAX_LINE_CROSSINGS ? null : { id: '', kind: 'line', p: first.ref, dir };
+  }
+  return null;
+}
 
 export function initDraw(tool: Tool = 'segment'): DrawState {
   return { tool, guide: false, pending: [], sweep: 0, lastAngle: null, sym: 'none' };
@@ -67,13 +99,9 @@ export function drawClick(s: DrawState, at: Snap, r: Recipe): { state: DrawState
       return finish({ id: '', kind: 'seg', p: first.ref, q: at.ref }, { ...s, pending: [at] });
     }
     case 'line': {
-      if (at.ref.k !== 'g') return { state: s }; // the kernel needs grid refs
       if (!first) return { state: { ...s, pending: [at] } };
-      if (dist(first.p, at.p) < SAME_MM) return { state: s };
-      if (first.ref.k !== 'g') return { state: s };
-      const lp = linePeriod(first.ref, at.ref, r.geometry.repeat); // the kernel refuses a line this fine
-      if (lp !== null && lp.crossings > MAX_LINE_CROSSINGS) return { state: s };
-      return finish({ id: '', kind: 'line', p: first.ref, q: at.ref }, cancel(s));
+      const made = lineThrough(r, first, at);
+      return made ? finish(made, cancel(s)) : { state: s };
     }
     case 'circle': {
       if (!first) return { state: { ...s, pending: [at] } };

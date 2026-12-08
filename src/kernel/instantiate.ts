@@ -237,26 +237,39 @@ const latticeRat = (r: GSnap): [Rat, Rat] => [ratAdd([r.i, 1], r.u), ratAdd([r.j
  * cells) is p's copy one line period on. `crossings` = k·|du|/N + k·|dv|/M is how often one
  * period of the line crosses the sides of F. null when p and q coincide.
  */
-export function linePeriod(p: GSnap, q: GSnap, repeat: [number, number]): { du: number; dv: number; k: number; crossings: number } | null {
+export function linePeriod(p: GSnap, q: GSnap, repeat: [number, number]): LinePeriod | null {
   const [pu, pv] = latticeRat(p), [qu, qv] = latticeRat(q);
   const [nu, du0] = ratSub(qu, pu), [nv, dv0] = ratSub(qv, pv);
   const den = lcm(du0, dv0);
   const iu = nu * (den / du0), iv = nv * (den / dv0);
   const h = gcd(iu, iv);
   if (h === 0) return null;
-  const du = iu / h, dv = iv / h; // primitive direction
+  return dirPeriod([iu / h, iv / h], repeat);
+}
+
+export type LinePeriod = { du: number; dv: number; k: number; crossings: number };
+
+/** linePeriod for a primitive lattice direction (du, dv) given outright. */
+export function dirPeriod([du, dv]: [number, number], repeat: [number, number]): LinePeriod {
   const [N, M] = repeat;
   const k = lcm(N / gcd(N, du), M / gcd(M, dv));
   return { du, dv, k, crossings: (k * Math.abs(du)) / N + (k * Math.abs(dv)) / M };
 }
 
-function lineGeometry(st: Extract<Stroke, { kind: 'line' }>, ctx: Ctx): Outcome {
-  if (st.p.k !== 'g' || st.q.k !== 'g') return { notice: `stroke ${st.id}: periodic line needs grid snaps` };
-  const lp = linePeriod(st.p, st.q, ctx.repeat);
+/** A periodic line's period, whichever form it takes; null when degenerate or not resolvable that way. */
+export function strokeLinePeriod(st: Extract<Stroke, { kind: 'line' }>, repeat: [number, number]): LinePeriod | null {
+  if ('dir' in st) return dirPeriod(st.dir, repeat);
+  return st.p.k === 'g' && st.q.k === 'g' ? linePeriod(st.p, st.q, repeat) : null;
+}
+
+function lineGeometry(st: Extract<Stroke, { kind: 'line' }>, ctx: Ctx, done: Map<string, Resolved>): Outcome {
+  if (!('dir' in st) && (st.p.k !== 'g' || st.q.k !== 'g')) return { notice: `stroke ${st.id}: periodic line needs grid snaps` };
+  const lp = strokeLinePeriod(st, ctx.repeat);
   if (lp === null) return { notice: `stroke ${st.id}: degenerate` };
   const { du, dv, k } = lp;
   const [N, M] = ctx.repeat;
-  const p = resolveGridSnap(ctx.s, st.p);
+  const p = snapPoint(st.p, ctx, done);
+  if (!p) return { notice: `stroke ${st.id}: snap did not resolve` };
   const q = add(p, shiftOf(ctx, (k * du) / N, (k * dv) / M)); // p + L, L a period vector
   if (dist(p, q) < ctx.tolMm) return { notice: `stroke ${st.id}: degenerate` };
   return { curves: [{ kind: 'seg', a: p, b: q }], closed: true };
@@ -272,7 +285,7 @@ function strokeGeometry(st: Stroke, ctx: Ctx, done: Map<string, Resolved>): Outc
     if (!(dist(p, q) >= tol)) return degenerate;
     return { curves: [{ kind: 'seg', a: p, b: q }], closed: false };
   }
-  if (st.kind === 'line') return lineGeometry(st, ctx);
+  if (st.kind === 'line') return lineGeometry(st, ctx, done);
   if ((st.from === undefined) !== (st.to === undefined)) return degenerate;
   const c = snapPoint(st.c, ctx, done), rp = snapPoint(st.r, ctx, done);
   const from = st.from && snapPoint(st.from, ctx, done), to = st.to && snapPoint(st.to, ctx, done);

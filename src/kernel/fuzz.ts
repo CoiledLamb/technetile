@@ -5,6 +5,7 @@
 // - Repeat N, M ∈ {1, 2}; snap density ∈ {2, 3, 4}.
 // - 1–3 gestures, each uniformly one of seg / line / arc / erase; 0–2 free guide strokes first
 //   (seg / line / arc with guide: true), which do not count as gestures.
+//   Half the lines run through any snap (as a seg end) along a small lattice direction.
 // - Every grid endpoint is a random `gridSnapCandidates` point of a random cell in the repeat unit
 //   or its ±1 neighbours (each endpoint draws its own cell). A segment endpoint is instead, with
 //   probability 0.3, an x-snap: a random intersection of the strokes drawn so far, from
@@ -56,6 +57,8 @@ const int = (rng: Rng, n: number): number => Math.floor(rng() * n); // uniform i
 const pick = <T>(rng: Rng, xs: readonly T[]): T => xs[int(rng, xs.length)];
 const DENSITIES = [2, 3, 4] as const;
 const STROKE_KINDS = ['seg', 'line', 'arc'] as const;
+const DIR_LINE_P = 0.5; // a line gesture through any snap along a lattice direction, else through two grid points
+const LINE_DIRS: [number, number][] = [[1, 0], [0, 1], [1, 1], [1, -1], [2, 1], [1, 2], [2, -1], [1, -2]];
 const GESTURES = ['seg', 'line', 'arc', 'erase'] as const;
 
 /** A random recipe on `preset`: 0–2 guides, then 1–3 gestures (see the header for the rules). */
@@ -85,6 +88,9 @@ export function randomGeometry(rng: Rng, preset: Skeleton): Geometry {
   const draw = (kind: (typeof STROKE_KINDS)[number], id: string, guide: boolean): Stroke => {
     const extra = guide ? { guide: true } : {};
     if (kind === 'seg') { const p = segPoint(); return { id, kind, p, q: segPoint(), ...extra }; }
+    if (kind === 'line' && rng() < DIR_LINE_P) { // through any snap, along a small lattice direction
+      return { id, kind, p: segPoint(), dir: pick(rng, LINE_DIRS), ...extra };
+    }
     if (kind === 'line') {
       // As the editor does: a line too fine for the kernel is not drawn (redraw its far end).
       const p = gridPoint();

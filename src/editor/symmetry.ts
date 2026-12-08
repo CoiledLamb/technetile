@@ -7,7 +7,7 @@ import {
   fromLattice, periodVectors, resolveGridSnap, toLattice,
   type Curve, type Skeleton, type SnapRef, type Stroke, type Symmetry, type Vec2,
 } from '../kernel/index';
-import { linePeriod } from '../kernel/instantiate';
+import { dirPeriod, linePeriod } from '../kernel/instantiate';
 import { MAX_LINE_CROSSINGS } from '../kernel/validate';
 import type { Built } from './kernelClient';
 import { nextSeq, type Recipe } from './recipe';
@@ -74,14 +74,16 @@ function pointOf(sk: Skeleton, ref: SnapRef): Vec2 {
   return ref.k === 'g' ? resolveGridSnap(sk, ref) : fromLattice(sk, ref.near);
 }
 
-/** A stroke's refs in a fixed order: seg/line [p, q]; arc [c, r] or [c, r, from, to]. */
+/** A stroke's refs in a fixed order: seg/line [p, q]; a direction line [p]; arc [c, r] or [c, r, from, to]. */
 function refsOf(s: Stroke): SnapRef[] {
-  if (s.kind !== 'arc') return [s.p, s.q];
+  if (s.kind !== 'arc') return 'dir' in s ? [s.p] : [s.p, s.q];
   return s.from && s.to ? [s.c, s.r, s.from, s.to] : [s.c, s.r];
 }
-function withRefs(s: Stroke, id: string, refs: SnapRef[]): Stroke {
+function withRefs(s: Stroke, id: string, refs: SnapRef[], dir?: [number, number]): Stroke {
   const extra = { seq: s.seq, ...(s.guide ? { guide: true } : {}) };
-  if (s.kind !== 'arc') return { id, kind: s.kind, p: refs[0], q: refs[1], ...extra };
+  if (s.kind === 'line' && dir) return { id, kind: 'line', p: refs[0], dir, ...extra };
+  if (s.kind === 'line') return { id, kind: 'line', p: refs[0], q: refs[1], ...extra };
+  if (s.kind === 'seg') return { id, kind: 'seg', p: refs[0], q: refs[1], ...extra };
   return refs.length === 4
     ? { id, kind: 'arc', c: refs[0], r: refs[1], from: refs[2], to: refs[3], ...extra }
     : { id, kind: 'arc', c: refs[0], r: refs[1], ...extra };
@@ -187,7 +189,7 @@ function sameShape(P: Period, a: Shape, b: Shape): boolean {
 
 // ---------------------------------------------------------------------------------------------
 
-interface Copy { refs: SnapRef[]; shape: Shape }
+interface Copy { refs: SnapRef[]; dir?: [number, number]; shape: Shape }
 
 /** The ops a mode applies: mirror is the identity and the near-vertical reflection; full is the whole stabiliser. */
 function opsFor(stab: Symmetry[], mode: CopyMode): Symmetry[] {
@@ -224,20 +226,33 @@ function images(r: Recipe, built: Built, s: Stroke, mode: CopyMode): { copies: C
   const { A, B } = periodVectors(sk, sr.geometry.repeat);
   const P: Period = { A, B, det: cross(A, B), tol };
 
+  // A direction line is drawn as p and p + one lattice step along dir.
+  const step = (dir: [number, number]): Vec2 => sub(fromLattice(sk, dir), fromLattice(sk, [0, 0]));
+  const dirOf = 'dir' in s ? s.dir : null;
   const pts = refsOf(s).map(ref => pointOf(sk, ref));
+  if (dirOf) pts.push(add(pts[0], step(dirOf)));
   const centre = cellCentre(sk, pts[0], pts[1]);
   const ops = opsFor(stabilizer(built.cellSymmetries, sr, centre), mode);
 
   const kept: Shape[] = [{ kind: s.kind, pts }];
   const copies: Copy[] = [];
   let skipped = 0;
-  const gridOnly = s.kind === 'line'; // the kernel's periodic lines need grid refs
+  const gridOnly = s.kind === 'line' && !dirOf; // a two-point periodic line needs grid refs
   for (const op of ops.slice(1)) {
     const img = pts.map(p => applySym(op, p));
     if (det(op) < 0 && img.length === 4) [img[2], img[3]] = [img[3], img[2]]; // a reflection turns a CCW arc around
     const shape: Shape = { kind: s.kind, pts: img };
     if (kept.some(k => sameShape(P, k, shape))) continue;
     kept.push(shape);
+    if (dirOf) { // the anchor snaps to anything; the direction's image is a lattice direction
+      const ref = snapAt(sr, built, img[0], tol, false);
+      const lv = sub(toLattice(sk, img[1]), toLattice(sk, img[0])), sign = Math.round(lv[0]) < 0 || (Math.round(lv[0]) === 0 && Math.round(lv[1]) < 0) ? -1 : 1;
+      const d: [number, number] = [sign * Math.round(lv[0]) || 0, sign * Math.round(lv[1]) || 0]; // one sign, as the draw tool stores it
+      if (!ref || Math.abs(sign * lv[0] - d[0]) > LAT_EPS || Math.abs(sign * lv[1] - d[1]) > LAT_EPS || dirPeriod(d, sr.geometry.repeat).crossings > MAX_LINE_CROSSINGS) { skipped++; continue; }
+      const a = pointOf(sk, ref);
+      copies.push({ refs: [ref], dir: d, shape: { kind: s.kind, pts: [a, add(a, step(d))] } });
+      continue;
+    }
     const snapped: SnapRef[] = [];
     for (const q of img) {
       const ref = snapAt(sr, built, q, tol, gridOnly);
@@ -265,7 +280,7 @@ export function replicate(r: Recipe, built: Built, s: Stroke, mode: CopyMode): {
     let id = `u${seq}.${n++}`;
     while (used.has(id)) id = `u${seq}.${n++}`;
     used.add(id);
-    strokes.push(normalizeStroke(r, withRefs({ ...s, seq }, id, c.refs)));
+    strokes.push(normalizeStroke(r, withRefs({ ...s, seq }, id, c.refs, c.dir)));
   }
   return { strokes, skipped };
 }
