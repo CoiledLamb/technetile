@@ -243,3 +243,42 @@ test('erasing passes over a guide other strokes hang on, so nothing lights up th
   const t1 = tr.target(buildArrangement(r.geometry), r.geometry, r);
   expect(tr.peek(t1, [152, 150], 5)).toMatchObject({ kind: 'guide', stroke: 'u1' });
 });
+
+test('whole-erasing a skeleton line after its crossing is gone clears the span that wraps the seam', () => {
+  // panel and fillet: periodic lines at 1/6 and 5/6 both ways; erase sk.h whole, then sk.v whole.
+  // Once sk.h is gone, sk.v's pieces 250..300 and 0..50 are one torus edge across the cell seam.
+  const L = (id: string, p: Parameters<typeof g>, q: Parameters<typeof g>): Stroke => ({ id, kind: 'line', p: g(...p), q: g(...q), seq: Number(id.slice(1)) });
+  let r = withStrokes(GREY_CUBE, [
+    L('u1', [0, -1, [1, 6], [1, 1]], [0, 0, [1, 6], [1, 1]]),
+    L('u2', [-1, 0, [1, 1], [1, 6]], [0, 0, [1, 1], [1, 6]]),
+    L('u3', [0, -1, [5, 6], [1, 1]], [0, 0, [5, 6], [1, 1]]),
+    L('u4', [-1, 0, [1, 1], [5, 6]], [0, 0, [1, 1], [5, 6]]),
+  ]);
+  for (const id of ['sk.h.0.0', 'sk.v.0.0']) {
+    const arr = buildArrangement(r.geometry);
+    const e = carrying(arr, id);
+    expect(e.length).toBeGreaterThan(0);
+    r = eraseWhole(r, arr, edgeHitAt(arr, r, e[0]));
+  }
+  const after = buildArrangement(r.geometry);
+  expect(carrying(after, 'sk.h.0.0')).toHaveLength(0);
+  expect(carrying(after, 'sk.v.0.0')).toHaveLength(0);
+  expect(after.torus.faces).toHaveLength(4);
+});
+
+test('erasing one edge that wraps the cell seam removes all of it', () => {
+  const L = (id: string, p: Parameters<typeof g>, q: Parameters<typeof g>): Stroke => ({ id, kind: 'line', p: g(...p), q: g(...q), seq: Number(id.slice(1)) });
+  let r = withStrokes(GREY_CUBE, [
+    L('u1', [0, -1, [1, 6], [1, 1]], [0, 0, [1, 6], [1, 1]]),
+    L('u2', [-1, 0, [1, 1], [1, 6]], [0, 0, [1, 1], [1, 6]]),
+  ]);
+  let arr = buildArrangement(r.geometry);
+  r = eraseWhole(r, arr, edgeHitAt(arr, r, carrying(arr, 'sk.h.0.0')[0]));
+  arr = buildArrangement(r.geometry);
+  const v = carrying(arr, 'sk.v.0.0');
+  expect(v).toHaveLength(1);
+  r = eraseEdge(r, edgeHitAt(arr, r, v[0]), arr);
+  const after = buildArrangement(r.geometry);
+  expect(carrying(after, 'sk.v.0.0')).toHaveLength(0);
+  expect(after.notices).toEqual([]);
+});
