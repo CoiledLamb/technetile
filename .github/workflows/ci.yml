@@ -4,6 +4,13 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: '0 9 * * *' # nightly full tier, 3 AM US Central
+
+# PRs and branch pushes run the fast tier. Nightly, manual runs and pushes to
+# main run the full tier (tests/tier.ts): every fuzz and variety recipe.
+env:
+  TEST_TIER: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main') && 'full' || 'fast' }}
 
 # A newer push to the same branch cancels the older run; main always finishes.
 concurrency:
