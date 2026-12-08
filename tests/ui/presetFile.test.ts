@@ -29,7 +29,7 @@ test('backs up your own presets with their names, and nothing else', () => {
   s.createOwn(cell(200), 'square', 'plain 2');
   const b = s.createOwn(cell(250), 'square', 'plain 3');
   s.rename(b, 'Big');
-  const f = JSON.parse(presetsFile(s, builtins));
+  const f = JSON.parse(presetsFile(s, builtins).text);
   expect(f.technetile).toBe('presets');
   expect(f.version).toBe(1);
   expect(f.presets.map((p: { name: string }) => p.name)).toEqual(['plain 2', 'Big']);
@@ -40,7 +40,7 @@ test('loading adds each preset as your own, under its lattice, and keeps the ope
   const a = store();
   a.createOwn(cell(200), 'square', 'plain 2');
   a.createOwn(hex, 'square', 'Hexes');
-  const file = presetsFile(a, builtins);
+  const file = presetsFile(a, builtins).text;
   const b = store();
   const open = b.index().open;
   expect(loadPresetsFile(b, file)).toEqual({ added: 2, skipped: 0 });
@@ -52,7 +52,7 @@ test('loading adds each preset as your own, under its lattice, and keeps the ope
 test('loading the same file twice adds nothing the second time', () => {
   const a = store();
   a.createOwn(cell(200), 'square', 'plain 2');
-  const file = presetsFile(a, builtins);
+  const file = presetsFile(a, builtins).text;
   expect(loadPresetsFile(a, file)).toEqual({ added: 0, skipped: 0 });
   expect(a.index().own).toHaveLength(1);
 });
@@ -99,4 +99,29 @@ test('askToKeep asks the browser once, only with work to keep, and not when alre
   await new Promise(r => setTimeout(r, 0));
   expect(calls).toEqual(['persisted']);
   expect(() => askToKeep()({}, true)).not.toThrow();
+});
+
+test('backup counts own presets storage cannot read, and leaves their text in storage', () => {
+  const storage = new FakeStorage();
+  const a = createSlotStore(storage as unknown as Storage, builtins, () => {}, undefined);
+  a.createOwn(cell(200), 'square', 'good');
+  const bad = a.createOwn(cell(250), 'square', 'bad');
+  storage.setItem(`technetile.slot.${bad}`, '{"version":9}');
+  const b = createSlotStore(storage as unknown as Storage, builtins, () => {}, undefined);
+  const f = presetsFile(b, builtins);
+  expect(f.left).toBe(1);
+  expect(JSON.parse(f.text).presets.map((p: { name: string }) => p.name)).toEqual(['good']);
+  expect(storage.getItem(`technetile.slot.${bad}`)).toBe('{"version":9}');
+});
+
+test('a preset held only by a copy that may be discarded is still loaded', () => {
+  const s = store();
+  const copy = s.createOwn(cell(200), 'square', 'plain 2');
+  const file = JSON.stringify({ technetile: 'presets', version: 1, presets: [{ name: 'kept', recipe: cell(200) }] });
+  expect(loadPresetsFile(s, file, id => id === copy)).toEqual({ added: 1, skipped: 0 });
+});
+
+test('askToKeep survives a storage API that throws', () => {
+  const nav = { storage: { persisted: () => { throw new Error('no'); }, persist: async () => true } };
+  expect(() => askToKeep()(nav as never, true)).not.toThrow();
 });

@@ -223,9 +223,14 @@ async function start(): Promise<void> {
     onAction: a => {
       if (a === 'save') switchSlot(() => { sess.saveAsNew(); return true; });
       else if (a === 'remove') switchSlot(() => { sess.remove(); return true; });
-      else if (a === 'backup') download(PRESET_FILE_NAME, presetsFile(store, builtins));
+      else if (a === 'backup') {
+        persistence.flush(); // the last edit's debounced save goes in too
+        const f = presetsFile(store, builtins);
+        if (f.left > 0) notice(`backup: ${f.left} unreadable left out`);
+        download(PRESET_FILE_NAME, f.text);
+      }
       else if ('load' in a) {
-        const r = loadPresetsFile(store, a.load);
+        const r = loadPresetsFile(store, a.load, id => sess.mayDiscard(id));
         if ('error' in r) notice(`load: ${r.error}`);
         else if (r.skipped > 0) notice(`load: ${r.skipped} unreadable`);
         presets.sync();

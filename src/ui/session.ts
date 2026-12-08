@@ -21,6 +21,8 @@ export interface Session {
   forkForEdit(): boolean;
   /** An unchanged copy made by forkForEdit this session is deleted silently (no undo-remove). The open id stays. */
   discardIfUnchanged(): boolean;
+  /** True for a copy forkForEdit made this session: discardIfUnchanged may still delete it. */
+  mayDiscard(id: SlotId): boolean;
   /** Own: deletes it and opens the plain of its tab. Returns the open id. */
   remove(): SlotId;
   /** True if the last action was a remove and nothing was committed since. */
@@ -114,6 +116,7 @@ export function createSession(store: SlotStore, builtins: BuiltinSlot[]): Sessio
       switchTo(id);
       return true;
     },
+    mayDiscard: id => copies.has(id),
     discardIfUnchanged() { return discard(); },
     remove() {
       if (!isOwn(current)) return current;
