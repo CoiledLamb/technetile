@@ -282,7 +282,7 @@ uniform ivec3 uVOff;
 uniform ivec2 uVGrid, uVGrid1;
 
 uniform vec3 uBaseCol, uVeinCol, uFineCol;
-uniform float uCloud, uGrain, uContrast, uRough;
+uniform float uCloud, uGrain, uContrast, uFracture, uRough;
 uniform int uDebug;
 // The ground and wash fields of each network's slab (fieldFrag below), and the size of their texels in mm.
 uniform sampler2D uFieldG, uFieldV, uFieldG1, uFieldV1;
@@ -402,6 +402,12 @@ vec3 groundAt(vec2 q, bool w, out vec3 fv) {
   vec3 col = (uBaseCol + (uBaseCol - luma) * tint * 0.6 * uCloud) * (1.0 + (0.9 * uCloud + 1.1 * uCloud * uCloud * uCloud) * cloud);
   // Dark specks are warmer than light ones: blue moves most, red least.
   col = mix(col, uFineCol, fv.r * mix(0.35, 1.0, uContrast));
+  // A strongly fractured stone has smoke in the fine colour hugging its cracks: the crack field read a few
+  // mip levels coarser is that, blurred, for one more fetch.
+  if (uFracture > 0.3) {
+    float smoke = (w ? textureLod(uFieldV1, uv, lod + 3.5) : textureLod(uFieldV, uv, lod + 3.5)).b;
+    col = mix(col, uFineCol, min(1.0, 6.0 * smoke) * 0.75 * smoothstep(0.3, 0.7, uFracture));
+  }
   col *= 1.0 + (0.12 * uGrain + 0.6 * uGrain * uGrain * uGrain) * grain * vec3(0.8, 1.0, 1.35);
   return mix(col, uVeinCol, fv.g * uContrast * 0.85);
 }
@@ -573,7 +579,7 @@ export const FIELD_FRAG = `${NOISE_LIB}
 precision highp float;
 uniform vec2 uSlab, uFieldN;
 uniform int uWhich;
-uniform float uFracture, uWash, uStreak, uWidthMm, uContrast, uFieldMm;
+uniform float uFracture, uWash, uStreak, uSwirl, uWidthMm, uContrast, uFieldMm;
 
 // Cracks at q, 0–1: open hairlines that wander, mostly along the flow, and a few short dark gashes. Density
 // a runs from a sparse web (a ≈ 0.2) to a dense one (a ≈ 1). The web is warped cell borders, stretched along
@@ -641,9 +647,15 @@ float hairWeb(vec2 q, vec2 slab, float a) {
 }
 float cracksAt(vec2 q, vec2 slab, float a) {
   float cell = mix(150.0, 20.0, sqrt(a));
-  float big = crackNet(q, slab, cell, 0.3 + 3.0 * a * a * a, 0.7 - 0.3 * a, uSeed + 12u);
+  // Past the middle the big net closes into cells and its cracks swell and pinch along their run.
+  float swell = 0.3 + 1.4 * pnoise(q, slab, 0.35 * cell, uSeed + 14u);
+  float thick = 0.3 + 3.0 * a * a * a + 0.8 * uWidthMm * smoothstep(0.25, 0.4, a); // past a ≈ 0.3 the cracks are veins as wide as the vein width
+  float big = crackNet(q, slab, cell, thick * mix(1.0, swell, smoothstep(0.25, 0.5, a)), 0.7 - 1.2 * a, uSeed + 12u);
+  // Where a slow noise says so, the cells there split again, so cell sizes vary across the stone.
+  float split = smoothstep(0.5, 0.65, pnoise(q, slab, 2.5 * cell, uSeed + 15u)) * smoothstep(0.3, 0.6, a);
+  if (split > 0.0) big = max(big, split * crackNet(q, slab, 0.45 * cell, 0.6 * thick * swell, 0.7 - 1.2 * a, uSeed + 16u));
   float hw = hairWeb(q, slab, a);
-  float web = max(0.5 * big, 0.26 * hw);
+  float web = max(mix(0.5, 1.0, smoothstep(0.35, 0.7, a)) * big, 0.26 * (1.0 - 0.6 * smoothstep(0.4, 0.8, a)) * hw);
   return max(web, gashAt(q, slab, a));
 }
 
@@ -703,7 +715,37 @@ void main() {
     float seam = (1.0 - smoothstep(0.6, 1.4, e)) * smoothstep(0.25, 0.55, pnoise(qw, slab, 0.6 * cp, uSeed + 26u));
     seamAll = mix(0.7 * seam, edge * smoothstep(0.05, 0.4, zone), k);
   }
-  if (uFracture > 0.0) crack = cracksAt(q, slab, clamp(uFracture * (0.55 + 0.45 * pnoise(q, slab, 400.0, uSeed + 17u)), 0.0, 1.0));
+  // Swirl: the stone folded like stirred paint. Domain-warp the point twice (each warp fed by the last, so
+  // the folds curl into eddies), then cut a slow noise there into bands: light ones in the fine colour, dark
+  // ones in the vein colour, the base between. More swirl warps harder and packs the bands closer.
+  if (uSwirl > 0.0) {
+    vec2 sc = vec2(1.0 + 2.0 * uStreak, 1.0) * (160.0 + 20.0 * uWidthMm);
+    vec2 wq = q;
+    for (int l = 0; l < 2 * uOne; l++) {
+      uint sl = uSeed + 90u + 7u * uint(l);
+      wq = q + (0.5 + 1.5 * uSwirl) * sc.y * (vec2(fbm(wq, slab, sc, sl, 5, 0.5), fbm(wq, slab, sc, sl + 3u, 5, 0.5)) - 0.5);
+    }
+    float t = fbm(wq, slab, 0.8 * sc, uSeed + 105u, 5, 0.5);
+    float K = 3.0 + 9.0 * uSwirl;
+    float b = fract(t * K);
+    // Bands narrower than a texel or two fade to their mean instead of aliasing into moiré.
+    float fw = fwidth(t * K);
+    float soft = max(mix(0.1, 0.015, uContrast), 1.5 * fw), fade = 1.0 - smoothstep(0.15, 0.4, fw);
+    // Band edges wander, so the layers swell and pinch.
+    float j = 0.12 * (pnoise(wq, slab, 0.3 * sc, uSeed + 106u) - 0.5);
+    float light = smoothstep(0.4 + j - soft, 0.4 + j + soft, b) * (1.0 - smoothstep(0.6 - j, 0.6 - j + soft, b));
+    float dark = smoothstep(0.74 + j, 0.74 + j + soft, b) * (1.0 - smoothstep(0.88, 0.88 + soft, b));
+    // Fine layering inside the bands: faint light lines three to a band.
+    float b3 = fract(3.0 * t * K), fw3 = 3.0 * fw;
+    float hair = (1.0 - smoothstep(0.0, max(0.06, 1.5 * fw3), abs(b3 - 0.5))) * (1.0 - smoothstep(0.15, 0.4, fw3));
+    light = max(light, 0.35 * hair * pnoise(wq, slab, 0.15 * sc, uSeed + 108u));
+    light = mix(0.4, light, fade); dark = mix(0.15, dark, fade);
+    // A third of the bands drop out where a slower noise says so, so the pattern isn't regular stripes.
+    float keep = smoothstep(0.25, 0.45, pnoise(wq, slab, 2.0 * sc, uSeed + 107u));
+    p = max(p, uSwirl * light * mix(0.5, 1.0, keep));
+    seamAll = max(seamAll, uSwirl * dark * keep);
+  }
+  if (uFracture > 0.0) crack = cracksAt(q, slab, clamp(uFracture * (0.75 + 0.25 * pnoise(q, slab, 400.0, uSeed + 17u)), 0.0, 1.0));
   pc_fragColor = vec4(p, seamAll, crack, 1.0);
 }
 `;

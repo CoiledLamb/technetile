@@ -166,7 +166,7 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     uSlab: { value: new Vector2() }, uSlab1: { value: new Vector2() }, uVGrid: { value: new Vector2(1, 1) }, uVGrid1: { value: new Vector2(1, 1) },
     uVSegs: { value: null }, uVIdx: { value: null }, uVSegsW: { value: 1 }, uVIdxW: { value: 1 }, uVSegOff1: { value: 0 }, uVOff: { value: new Vector3() },
     uBaseCol: { value: new Vector3() }, uVeinCol: { value: new Vector3() }, uFineCol: { value: new Vector3() },
-    uCloud: { value: 0 }, uGrain: { value: 0 }, uContrast: { value: 0 }, uOne: { value: 1 }, uRough: { value: 0 }, uSeed: { value: 0 }, uDebug: { value: 0 },
+    uCloud: { value: 0 }, uGrain: { value: 0 }, uContrast: { value: 0 }, uFracture: { value: 0 }, uOne: { value: 1 }, uRough: { value: 0 }, uSeed: { value: 0 }, uDebug: { value: 0 },
     uFieldG: { value: null }, uFieldV: { value: null }, uFieldG1: { value: null }, uFieldV1: { value: null }, uFieldMm: { value: 1 },
   });
   const albedoMarbleMat = material(ALBEDO_FRAG, { ...albedoMat.uniforms, uMarble: { value: null }, uDebug: { value: 0 } });
@@ -181,7 +181,7 @@ export function createBaker(renderer: WebGLRenderer): Baker {
   const readMat = material(READ_FRAG, { uMap: { value: null }, uLevel: { value: 0 } });
   const fieldMat = material(FIELD_FRAG, {
     uSeed: { value: 0 }, uOne: { value: 1 }, uSlab: { value: new Vector2() }, uFieldN: { value: new Vector2() }, uWhich: { value: 0 },
-    uFracture: { value: 0 }, uWash: { value: 0 }, uStreak: { value: 0 }, uWidthMm: { value: 0 }, uContrast: { value: 0 }, uFieldMm: { value: 1 },
+    uFracture: { value: 0 }, uWash: { value: 0 }, uStreak: { value: 0 }, uSwirl: { value: 0 }, uWidthMm: { value: 0 }, uContrast: { value: 0 }, uFieldMm: { value: 1 },
   });
   const marbleDownMat = material(MARBLE_DOWN_FRAG, { uSrc: { value: null }, uSrcSize: { value: new Vector2() } });
   const mats = [baseMat, heightMat, albedoMat, surfaceMat, normalMat, aoMat, readMat, marbleMat, marbleDownMat, albedoMarbleMat, surfaceMarbleMat, fieldMat];
@@ -192,7 +192,7 @@ export function createBaker(renderer: WebGLRenderer): Baker {
   let fieldCache: Field[] = [];
   function fieldFor(m: Marble, slab: [number, number], texelMm: number): Field {
     const n: [number, number] = [Math.max(1, Math.ceil(slab[0] / texelMm)), Math.max(1, Math.ceil(slab[1] / texelMm))];
-    const key = JSON.stringify([m.seed, m.fracture, m.wash, m.streak, m.widthMm, m.contrast, slab, n]);
+    const key = JSON.stringify([m.seed, m.fracture, m.wash, m.streak, m.swirl, m.widthMm, m.contrast, slab, n]);
     const hit = fieldCache.find(c => c.key === key);
     if (hit) { fieldCache = [hit, ...fieldCache.filter(c => c !== hit)]; return hit; }
     const rt = (): WebGLRenderTarget => {
@@ -205,7 +205,7 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     u.uSeed.value = m.seed >>> 0;
     (u.uSlab.value as Vector2).set(slab[0], slab[1]);
     (u.uFieldN.value as Vector2).set(n[0], n[1]);
-    u.uFracture.value = m.fracture; u.uWash.value = m.wash; u.uStreak.value = m.streak; u.uWidthMm.value = m.widthMm; u.uContrast.value = m.contrast;
+    u.uFracture.value = m.fracture; u.uWash.value = m.wash; u.uStreak.value = m.streak; u.uSwirl.value = m.swirl; u.uWidthMm.value = m.widthMm; u.uContrast.value = m.contrast;
     u.uFieldMm.value = Math.max(slab[0] / n[0], slab[1] / n[1]);
     u.uWhich.value = 0; draw(fieldMat, f.g, 0);
     u.uWhich.value = 1; draw(fieldMat, f.v, 0);
@@ -269,6 +269,7 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     u.uCloud.value = m.cloud;
     u.uGrain.value = m.grain;
     u.uContrast.value = m.contrast;
+    u.uFracture.value = m.fracture;
     u.uRough.value = FINISH_ROUGH[m.finish];
     u.uSeed.value = m.seed >>> 0;
     u.uDebug.value = debug ? 1 : 0;
@@ -460,7 +461,12 @@ export function createBaker(renderer: WebGLRenderer): Baker {
         me.frustumCulled = false;
         s.add(me);
       }
-      await renderer.compileAsync(s, cam);
+      // Under a render target, as the bakes draw: on the canvas three would build other programs (with the
+      // output colour space and tone mapping), and the bake's own would still link on first use.
+      const rt = new WebGLRenderTarget(1, 1, { type: HalfFloatType, format: RGBAFormat, depthBuffer: false });
+      const prev = renderer.getRenderTarget();
+      renderer.setRenderTarget(rt);
+      try { await renderer.compileAsync(s, cam); } finally { renderer.setRenderTarget(prev); rt.dispose(); }
     },
     dispose() {
       for (const m of mats) m.dispose();

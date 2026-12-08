@@ -9,7 +9,7 @@ import { icon } from './icons';
 
 export interface MaterialPanelDeps { recipe(): Recipe; commit(r: Recipe): void; preview(l: Look): void; focusCanvas(): void }
 
-type Slider = 'veins' | 'branching' | 'alignment' | 'cloud' | 'grain' | 'contrast' | 'fracture' | 'wash' | 'streak';
+type Slider = 'veins' | 'branching' | 'alignment' | 'cloud' | 'grain' | 'contrast' | 'fracture' | 'wash' | 'streak' | 'swirl';
 type Field = 'widthMm' | 'flowDeg';
 type Colour = keyof Marble['colours'];
 
@@ -70,7 +70,7 @@ export function createMaterialPanel(host: HTMLElement, d: MaterialPanelDeps): { 
   });
 
   const sliders = {} as Record<Slider, HTMLInputElement>;
-  for (const k of ['veins', 'branching', 'alignment', 'cloud', 'grain', 'contrast', 'fracture', 'wash', 'streak'] as Slider[]) {
+  for (const k of ['veins', 'branching', 'alignment', 'cloud', 'grain', 'contrast', 'fracture', 'wash', 'streak', 'swirl'] as Slider[]) {
     const i = mk('input', '');
     i.type = 'range'; i.min = '0'; i.max = '1'; i.step = '0.01';
     i.setAttribute('aria-label', k); i.title = k;
@@ -134,6 +134,7 @@ export function createMaterialPanel(host: HTMLElement, d: MaterialPanelDeps): { 
     row('fracture', [sliders.fracture]),
     row('wash', [sliders.wash]),
     row('streak', [sliders.streak]),
+    row('swirl', [sliders.swirl]),
     row('cloud', [sliders.cloud]),
     row('grain', [sliders.grain]),
     row('finish', [finish.el]),
