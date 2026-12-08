@@ -26,7 +26,7 @@ export type { Domain } from './instantiate';
 export { gridSnapCandidates, resolveGridSnap } from './snaps';
 export { skeletonStrokes } from './skeleton';
 export { latticeBasis, periodVectors, lift, fromLattice, toLattice, rectPeriod, findRectPeriod } from './lattice';
-export { isSliver, SLIVER_MIN_ANGLE_DEG, SLIVER_MIN_WIDTH_MM } from './guards';
+export { isSliver, isThin, sharpCorners, SLIVER_MIN_ANGLE_DEG, SLIVER_MIN_WIDTH_MM } from './guards';
 export { GeometryError } from './errors';
 export { validateGeometry } from './validate';
 

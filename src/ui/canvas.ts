@@ -56,16 +56,18 @@ interface Colors { accent: string; bg: string; fg: string; fill: string; tint: s
 interface Paths {
   arr: Arrangement; // the cache key: arrangement.hash is a shape hash (scale- and position-blind), so it can't key geometry
   period: Arrangement['period'];
-  faces: { id: number; cls: number; path: Path2D; sliver: boolean }[];
+  faces: { id: number; cls: number; path: Path2D }[];
   guideOverflow: number; // mm the guides reach beyond F's box: their copies are drawn from further out
   hasGroove: boolean;
   edgeCurves: Curve[][]; // by torus edge id
-  joint: Path2D; inlay: Path2D; groove: Path2D; guides: Path2D; slivers: Path2D; outline: Path2D;
+  joint: Path2D; inlay: Path2D; groove: Path2D; guides: Path2D; thin: Path2D | null; outline: Path2D;
+  sharp: Vec2[]; // corners under 15°, in F: a ring each, the piece itself unmarked
 }
 
 const WIDTH = { ink: 1, grooveOuter: 4, grooveInner: 2, inlay: 3, hair: 1, hover: 2, edge: 3, cross: 1.5 };
 const DASH_GUIDE = [4, 4];
-const DASH_SLIVER = [6, 4];
+const HATCH_PX = 6;      // thin pieces: accent diagonals this far apart, in CSS px
+const SHARP_RING_PX = 6; // sharp corners: an accent ring of this radius, in CSS px
 
 function addCurve(p: Path2D, c: Curve): void {
   if (c.kind === 'seg') { p.moveTo(c.a[0], c.a[1]); p.lineTo(c.b[0], c.b[1]); return; }
@@ -79,19 +81,19 @@ function buildPaths(arr: Arrangement, scene: Scene): Paths {
     for (const r of rings) { p.moveTo(r[0][0], r[0][1]); for (let k = 1; k < r.length; k++) p.lineTo(r[k][0], r[k][1]); p.closePath(); }
     return p;
   };
-  const joint = new Path2D(), inlay = new Path2D(), groove = new Path2D(), guides = new Path2D(), slivers = new Path2D(), outline = new Path2D();
+  const joint = new Path2D(), inlay = new Path2D(), groove = new Path2D(), guides = new Path2D(), thin = new Path2D(), outline = new Path2D();
   for (const e of scene.edges) { const t = e.role === 'inlay' ? inlay : e.role === 'groove' ? groove : joint; for (const c of e.curves) addCurve(t, c); }
   for (const c of scene.guides) addCurve(guides, c);
   const faces = scene.faces.map(f => {
     const path = ringsPath(f.rings);
-    if (f.sliver) slivers.addPath(path);
-    return { id: f.id, cls: f.cls, path, sliver: f.sliver };
+    if (f.thin) thin.addPath(path);
+    return { id: f.id, cls: f.cls, path };
   });
   const o = scene.outline;
   outline.moveTo(o[0][0], o[0][1]);
   for (let k = 1; k < o.length; k++) outline.lineTo(o[k][0], o[k][1]);
   outline.closePath();
-  return { arr, period: arr.period, guideOverflow: curveOverflow(scene.guides, arr.period), hasGroove: scene.edges.some(e => e.role === 'groove'), edgeCurves: scene.edges.reduce<Curve[][]>((m, e) => { m[e.torusEdge] = e.curves; return m; }, []), faces, joint, inlay, groove, guides, slivers, outline };
+  return { arr, period: arr.period, guideOverflow: curveOverflow(scene.guides, arr.period), hasGroove: scene.edges.some(e => e.role === 'groove'), edgeCurves: scene.edges.reduce<Curve[][]>((m, e) => { m[e.torusEdge] = e.curves; return m; }, []), faces, joint, inlay, groove, guides, thin: scene.faces.some(f => f.thin) ? thin : null, outline, sharp: scene.sharp };
 }
 
 function readColors(): Colors {
@@ -204,10 +206,35 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
     c.lineWidth = px(WIDTH.ink);
     c.setLineDash(DASH_GUIDE.map(px));
     for (const [i, j] of guideCopies) { place(c, i, j); c.stroke(p.guides); }
-    c.strokeStyle = colors.accent;
-    c.setLineDash(DASH_SLIVER.map(px));
-    each(() => c.stroke(p.slivers));
     c.setLineDash([]);
+    // Thin pieces: the whole piece is at fault, so it is hatched (a solid tint would read as selected).
+    if (p.thin) for (const [i, j] of copies) {
+      place(c, i, j);
+      c.save();
+      c.clip(p.thin, 'evenodd');
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.strokeStyle = colors.accent;
+      c.lineWidth = dpr;
+      c.beginPath();
+      const step = HATCH_PX * dpr, w = canvas.width, h = canvas.height;
+      for (let x = -h; x < w; x += step) { c.moveTo(x, h); c.lineTo(x + h, 0); }
+      c.stroke();
+      c.restore();
+    }
+    // Sharp corners: only the corner is at fault, so only it is marked.
+    if (p.sharp.length > 0) {
+      c.setTransform(dpr, 0, 0, dpr, 0, 0);
+      c.strokeStyle = colors.accent;
+      c.lineWidth = WIDTH.cross;
+      c.beginPath();
+      for (const [i, j] of copies) for (const q of p.sharp) {
+        const [x, y] = toPx(view, [q[0] + i * A[0] + j * B[0], q[1] + i * A[1] + j * B[1]]);
+        c.moveTo(x + SHARP_RING_PX, y);
+        c.arc(x, y, SHARP_RING_PX, 0, 2 * Math.PI);
+      }
+      c.stroke();
+    }
+    c.strokeStyle = colors.accent;
     c.lineWidth = px(WIDTH.hair);
     place(c, 0, 0);
     c.stroke(p.outline); // the base repeat unit only, once

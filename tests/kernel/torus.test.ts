@@ -436,3 +436,13 @@ describe('locateFace on F\'s sides and in every period copy (Task 8 regression)'
     }
   });
 });
+
+test('corners: one per boundary vertex occurrence, the sharpest giving minAngleDeg', () => {
+  for (const geom of [greyCube(), runningBond(), centreTriangle(), octagonDot, { ...circleInTile(145), erasures: poured().erasures }]) {
+    const t = T(geom);
+    for (const f of t.faces) {
+      expect(f.corners).toHaveLength(f.boundaryDegrees.length);
+      expect(f.corners.length === 0 ? 180 : Math.min(...f.corners.map(c => c.angleDeg))).toBeCloseTo(f.minAngleDeg, 9);
+    }
+  }
+});
