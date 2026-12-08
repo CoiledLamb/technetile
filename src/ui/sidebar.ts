@@ -9,7 +9,7 @@ import {
   failedRepeat, presentRepeat, requestRepeat, retryRepeat, setSkeleton, setSnapDensity, type PendingRepeat,
 } from '../editor/skeletonEdits';
 import type { LatticeType, Rat, Skeleton } from '../kernel/index';
-import { LATTICE_GLYPHS } from '../editor/library';
+import { icon } from './icons';
 import { loadLibrary, menuSections } from './library';
 
 export interface SidebarDeps {
@@ -26,7 +26,7 @@ export interface Sidebar {
   setFailed(f: Failed): void;      // a build failed
 }
 
-const LATTICES = LATTICE_GLYPHS as [LatticeType, string][];
+const LATTICES: LatticeType[] = ['square', 'triangle', 'hexagon'];
 const DROPS: [Rat, string][] = [[[0, 1], '0'], [[1, 2], '½'], [[1, 3], '⅓']];
 const SNAPS: [2 | 3 | 4, string][] = [[2, '½'], [3, '⅓'], [4, '¼']];
 const SPLITS: [Rat | null, string][] = [[null, '–'], [[1, 4], '¼'], [[1, 3], '⅓'], [[1, 2], '½'], [[2, 3], '⅔'], [[3, 4], '¾']];
@@ -92,7 +92,8 @@ export function createSidebar(d: SidebarDeps): Sidebar {
   };
   const skel = (patch: Partial<Skeleton>, where: HTMLElement): void => apply(setSkeleton(d.recipe(), patch), where);
 
-  const lat = group(LATTICES, v => skel({ lattice: v }, latErr));
+  const lat = group(LATTICES.map((l): [LatticeType, string] => [l, '']), v => skel({ lattice: v }, latErr));
+  for (const [v, b] of lat.btns) { b.append(icon(`lat-${v}`)); b.setAttribute('aria-label', v); b.title = v; }
   const rotEl = mk('div', 'seg');
   const rot0 = mk('button', '', '0°'), rotX = mk('button', '');
   rot0.addEventListener('click', () => { skel({ rotationDeg: 0 }, latErr); d.focusCanvas(); });

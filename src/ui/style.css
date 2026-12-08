@@ -74,6 +74,8 @@ button, input, select { font: inherit; color: inherit; }
 .seg button:first-child { border-left: 0; }
 .seg button:hover { background: var(--rule); }
 .seg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.seg .icon { display: inline-flex; vertical-align: middle; }
+.seg .icon svg { display: block; }
 .seg.frac button, .side select.frac { font-size: 18px; line-height: 1; }
 .starters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--rule); border-left: 1px solid var(--rule); }
 .starters button {
