@@ -120,3 +120,43 @@ test('put answers later gets for that geometry', () => {
   expect('svg' in got[0] && got[0].svg.startsWith('<svg')).toBe(true);
   expect(workers).toHaveLength(0);
 });
+
+test('a failed build is remembered: later gets answer it without the worker', () => {
+  const { workers, clock, thumbs } = setup();
+  const got: Thumb[] = [];
+  thumbs.get(recipe(100), t => got.push(t));
+  workers[0].reply({ id: workers[0].posted[0].id, error: 'bad' });
+  thumbs.get(recipe(200), t => got.push(t));
+  clock.advance(2000); // a timeout is remembered too
+  thumbs.get(recipe(100), t => got.push(t));
+  thumbs.get(recipe(200), t => got.push(t));
+  expect(got).toEqual([{ error: 'bad' }, { error: 'timeout' }, { error: 'bad' }, { error: 'timeout' }]);
+  expect(workers[0].posted).toHaveLength(2);
+  expect(workers).toHaveLength(1); // nothing re-queued, so no new worker was spawned
+});
+
+test('put replaces a remembered failure', () => {
+  const { workers, thumbs } = setup();
+  const got: Thumb[] = [];
+  thumbs.get(recipe(100), t => got.push(t));
+  workers[0].reply({ id: workers[0].posted[0].id, error: 'bad' });
+  thumbs.put(recipe(100), buildArrangement(recipe(100).geometry));
+  thumbs.get(recipe(100), t => got.push(t));
+  expect('svg' in got[1]).toBe(true);
+});
+
+test('the cache keeps the most recently used pictures up to its limit', () => {
+  const workers: FakeWorker[] = [];
+  const thumbs = createThumbs(() => { const w = new FakeWorker(); workers.push(w); return w; }, new FakeClock(), { cacheLimit: 2 });
+  const got: Thumb[] = [];
+  thumbs.get(recipe(100), t => got.push(t)); workers[0].svg();
+  thumbs.get(recipe(200), t => got.push(t)); workers[0].svg();
+  thumbs.get(recipe(100), t => got.push(t)); // a hit makes 100 the most recent
+  thumbs.put(recipe(300), buildArrangement(recipe(300).geometry)); // over the limit: 200 goes
+  expect(workers[0].posted).toHaveLength(2);
+  thumbs.get(recipe(100), t => got.push(t));
+  thumbs.get(recipe(300), t => got.push(t));
+  expect(workers[0].posted).toHaveLength(2);
+  thumbs.get(recipe(200), t => got.push(t));
+  expect(workers[0].posted).toHaveLength(3);
+});

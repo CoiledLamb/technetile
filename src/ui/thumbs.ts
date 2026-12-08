@@ -1,7 +1,9 @@
 // Client of the thumbnail worker: a FIFO queue with one build in flight and a cache keyed by the
 // recipe's geometry, so preset pictures never compete with the editor's own builds. Callbacks for the
 // same uncached geometry share one build. A build over timeoutMs replaces the worker and is reported
-// as { error: 'timeout' }. Errors are not cached. No DOM or Worker types: main.ts adapts the real ones.
+// as { error: 'timeout' }. Failures are cached too, so a broken recipe is not rebuilt on every
+// refresh. The cache keeps the THUMB_CACHE_LIMIT most recently used pictures. No DOM or Worker types:
+// main.ts adapts the real ones.
 
 import { BUILD_TIMEOUT_MS, type Clock, type WorkerLike } from '../editor/kernelClient';
 import { thumbnailSvg } from '../editor/thumbnail';
@@ -15,11 +17,14 @@ export interface Thumbs {
   dispose(): void;
 }
 
+export const THUMB_CACHE_LIMIT = 300;
+
 interface Job { key: string; recipe: Recipe; cbs: ((t: Thumb) => void)[] }
 
-export function createThumbs(spawn: () => WorkerLike, clock: Clock, opts?: { timeoutMs?: number }): Thumbs {
+export function createThumbs(spawn: () => WorkerLike, clock: Clock, opts?: { timeoutMs?: number; cacheLimit?: number }): Thumbs {
   const timeoutMs = opts?.timeoutMs ?? BUILD_TIMEOUT_MS;
-  const cache = new Map<string, string>();
+  const cacheLimit = opts?.cacheLimit ?? THUMB_CACHE_LIMIT;
+  const cache = new Map<string, Thumb>(); // insertion order = recency, oldest first
   const queue: Job[] = [];
   let worker: WorkerLike | null = null;
   let inFlight: { id: number; job: Job; timer: unknown } | null = null;
@@ -43,8 +48,15 @@ export function createThumbs(spawn: () => WorkerLike, clock: Clock, opts?: { tim
     worker.postMessage({ id, geometry: job.recipe.geometry, opts: {} });
   }
 
+  function remember(key: string, t: Thumb): void {
+    cache.delete(key);
+    cache.set(key, t);
+    if (cache.size > cacheLimit) cache.delete(cache.keys().next().value as string);
+  }
+
   function finish(job: Job, t: Thumb): void {
     if (disposed) return;
+    remember(job.key, t);
     pump(); // dispatch the next build before any callback can re-enter get()
     for (const cb of job.cbs) cb(t);
   }
@@ -55,12 +67,7 @@ export function createThumbs(spawn: () => WorkerLike, clock: Clock, opts?: { tim
     const { job, timer } = inFlight;
     clock.clearTimeout(timer);
     inFlight = null;
-    if (typeof msg.svg === 'string') {
-      cache.set(job.key, msg.svg);
-      finish(job, { svg: msg.svg });
-    } else {
-      finish(job, { error: typeof msg.error === 'string' ? msg.error : 'internal' });
-    }
+    finish(job, typeof msg.svg === 'string' ? { svg: msg.svg } : { error: typeof msg.error === 'string' ? msg.error : 'internal' });
   }
 
   // Kill the worker, respawn it lazily, report the in-flight job as failed, then drain the queue.
@@ -78,8 +85,8 @@ export function createThumbs(spawn: () => WorkerLike, clock: Clock, opts?: { tim
     get(r, cb) {
       if (disposed) return;
       const key = JSON.stringify(r.geometry);
-      const svg = cache.get(key);
-      if (svg !== undefined) { cb({ svg }); return; }
+      const hit = cache.get(key);
+      if (hit !== undefined) { remember(key, hit); cb(hit); return; }
       const job = inFlight?.job.key === key ? inFlight.job : queue.find(j => j.key === key);
       if (job) { job.cbs.push(cb); return; }
       queue.push({ key, recipe: r, cbs: [cb] });
@@ -87,7 +94,7 @@ export function createThumbs(spawn: () => WorkerLike, clock: Clock, opts?: { tim
     },
     put(r, arr) {
       if (disposed) return;
-      cache.set(JSON.stringify(r.geometry), thumbnailSvg(arr, r.geometry.skeleton));
+      remember(JSON.stringify(r.geometry), { svg: thumbnailSvg(arr, r.geometry.skeleton) });
     },
     dispose() {
       disposed = true;
