@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { DEFAULT_SURFACE } from '../../src/editor/surface';
 import { hitEdge } from '../../src/editor/hit';
 import { GREY_CUBE, nextSeq, type Recipe } from '../../src/editor/recipe';
 import { sceneOf } from '../../src/editor/scene';
@@ -8,7 +9,7 @@ import { g, seg } from '../kernel/helpers';
 import { starters } from './starters';
 
 const REACH = 5; // mm
-const startRecipe = (name: string): Recipe => ({ version: 1, geometry: starters.find(s => s.name === name)!.geometry, snapDensity: 2 });
+const startRecipe = (name: string): Recipe => ({ version: 1, geometry: starters.find(s => s.name === name)!.geometry, snapDensity: 2, surface: DEFAULT_SURFACE });
 const build = (r: Recipe): Arrangement => buildArrangement(r.geometry);
 const withStrokes = (r: Recipe, strokes: Stroke[]): Recipe => ({ ...r, geometry: { ...r.geometry, strokes: [...r.geometry.strokes, ...strokes] } });
 const carrying = (arr: Arrangement, id: string) => arr.torus.edges.filter(e => e.strokes.includes(id));

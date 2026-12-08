@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { DEFAULT_SURFACE } from '../../src/editor/surface';
 import { cancel, dropCursor, drawClick, drawMove, initDraw, preview, setTool, toggleGuide, type DrawState } from '../../src/editor/tools/draw';
 import type { Built } from '../../src/editor/kernelClient';
 import { curveOverflow } from '../../src/editor/copies';
@@ -88,7 +89,7 @@ describe('line', () => {
   });
   test('snapsNear gridOnly (the line tool) contains no x-snaps', () => {
     const geom: Geometry = withStrokes(GREY_CUBE.geometry, [seg('u1', g(0, 0, [0, 1], [0, 1]), g(1, 1, [1, 2], [1, 2]))]);
-    const r: Recipe = { version: 1, geometry: geom, snapDensity: 2 };
+    const r: Recipe = { version: 1, geometry: geom, snapDensity: 2, surface: DEFAULT_SURFACE };
     const arrangement = buildArrangement(geom);
     const b: Built = { geometry: geom, arrangement, snaps: intersectionSnapCandidates(geom, [[-300, -300], [600, 600]]), cellSymmetries: [], ms: 0 };
     expect(snapsNear(r, b, [150, 150], 200).some(s => s.ref.k === 'x')).toBe(true);
@@ -367,7 +368,7 @@ const refsOf = (s: Stroke): SnapRef[] => s.kind === 'arc' ? [s.c, s.r, ...(s.fro
 
 describe('snaps end to end (herringbone, period 4 cells)', () => {
   const geom = herring();
-  const r: Recipe = { version: 1, geometry: geom, snapDensity: 2 };
+  const r: Recipe = { version: 1, geometry: geom, snapDensity: 2, surface: DEFAULT_SURFACE };
   const b = builtOf(geom);
   const { A, B } = b.arrangement.period;
   const R = 0.3 * Math.hypot(A[0], A[1]);

@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { DEFAULT_SURFACE } from '../../src/editor/surface';
 import { curveMid, hitEdge, type EdgeHit } from '../../src/editor/hit';
 import type { Built } from '../../src/editor/kernelClient';
 import { GREY_CUBE, type Recipe } from '../../src/editor/recipe';
@@ -15,7 +16,7 @@ import {
 import { starters } from './starters';
 
 const geomOf = (name: string): Geometry => starters.find(s => s.name === name)!.geometry;
-const recipeOf = (geometry: Geometry): Recipe => ({ version: 1, geometry, snapDensity: 2 });
+const recipeOf = (geometry: Geometry): Recipe => ({ version: 1, geometry, snapDensity: 2, surface: DEFAULT_SURFACE });
 const starter = (name: string): Recipe => recipeOf(geomOf(name));
 const builtOf = (r: Recipe): Built => ({ geometry: r.geometry, arrangement: buildArrangement(r.geometry), snaps: [], cellSymmetries: [], ms: 0 });
 const ok = (x: { recipe: Recipe } | { error: string }): Recipe => {

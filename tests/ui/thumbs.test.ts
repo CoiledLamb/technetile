@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { DEFAULT_SURFACE } from '../../src/editor/surface';
 import { createThumbs, type Thumb } from '../../src/ui/thumbs';
 import type { Clock, WorkerLike } from '../../src/editor/kernelClient';
 import type { Recipe } from '../../src/editor/recipe';
@@ -28,7 +29,7 @@ class FakeClock implements Clock {
   }
 }
 
-const recipe = (w: number): Recipe => ({ version: 1, geometry: { ...greyCube(), skeleton: { ...greyCube().skeleton, cellMm: [w, w] } }, snapDensity: 2 });
+const recipe = (w: number): Recipe => ({ version: 1, geometry: { ...greyCube(), skeleton: { ...greyCube().skeleton, cellMm: [w, w] } }, snapDensity: 2, surface: DEFAULT_SURFACE });
 
 function setup() {
   const workers: FakeWorker[] = [];

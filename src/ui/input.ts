@@ -77,7 +77,7 @@ export function createInput(d: InputDeps): Input {
   // Select: what was picked, where, and a face waiting for its merge neighbour.
   interface Pick { cursor: Vec2; at: [number, number]; reachMm: number; sel: Selection; armed: number | null }
   let pick: Pick | null = null;
-  const builtRecipe = (b: Built): Recipe => ({ version: 1, geometry: b.geometry, snapDensity: d.recipe().snapDensity });
+  const builtRecipe = (b: Built): Recipe => ({ version: 1, geometry: b.geometry, snapDensity: d.recipe().snapDensity, surface: d.recipe().surface });
   const modelOf = (p: Pick, arr: Arrangement): PopoverModel | null => {
     const { sel } = p;
     if (sel.faces.length > 0) return { kind: 'face', count: sel.faces.length, single: sel.single, merging: p.armed !== null };
@@ -152,7 +152,7 @@ export function createInput(d: InputDeps): Input {
     near(c, radiusMm) {
       const b = d.built();
       if (!b || !isDrawingTool(state.tool)) return []; // erase and select show no markers
-      const r: Recipe = { version: 1, geometry: b.geometry, snapDensity: d.recipe().snapDensity };
+      const r: Recipe = { version: 1, geometry: b.geometry, snapDensity: d.recipe().snapDensity, surface: d.recipe().surface };
       const all = snapsNear(r, b, c, radiusMm);
       // A line's second click: only the snaps it can repeat through.
       const first = state.tool === 'line' ? state.pending[0] : undefined;

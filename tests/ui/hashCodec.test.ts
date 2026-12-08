@@ -19,8 +19,8 @@ describe('hashCodec', () => {
     const back = await decodeRecipe('#' + hash);
     expect(back).toEqual({ recipe: parsed.recipe });
   });
-  test('grey cube is under 200 characters', async () => {
-    expect((await encodeRecipe(GREY_CUBE)).length).toBeLessThan(200);
+  test('grey cube is under 240 characters', async () => {
+    expect((await encodeRecipe(GREY_CUBE)).length).toBeLessThan(240);
   });
   test('garbage gives an error', async () => {
     expect('error' in await decodeRecipe('r=%%%')).toBe(true);

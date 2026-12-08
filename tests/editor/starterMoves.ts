@@ -4,12 +4,14 @@
 // Points are lattice coordinates of the skeleton's basis.
 
 import type { Recipe } from '../../src/editor/recipe';
+import { DEFAULT_SURFACE } from '../../src/editor/surface';
 import type { Skeleton, Vec2 } from '../../src/kernel';
 import type { Move } from './construct';
 
 const blank = (lattice: 'triangle' | 'hexagon', cell: number, repeat: [number, number], snapDensity: 2 | 3 | 4 = 2): Recipe => ({
   version: 1,
   snapDensity,
+  surface: DEFAULT_SURFACE,
   geometry: { skeleton: { lattice, cellMm: [cell, cell], rotationDeg: 0, drop: [0, 1] } as Skeleton, repeat, strokes: [], erasures: [], roles: [] },
 });
 

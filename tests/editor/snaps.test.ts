@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { DEFAULT_SURFACE } from '../../src/editor/surface';
 import type { Built } from '../../src/editor/kernelClient';
 import type { Recipe } from '../../src/editor/recipe';
 import { nearestSnap, normalizeStroke, snapsNear, type Snap } from '../../src/editor/snaps';
@@ -16,7 +17,7 @@ function builtOf(geometry: Geometry): Built {
   const snaps = intersectionSnapCandidates(geometry, [[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]]);
   return { geometry, arrangement, snaps, cellSymmetries: [], ms: 0 };
 }
-const recipeOf = (geometry: Geometry, snapDensity: 2 | 3 | 4 = 2): Recipe => ({ version: 1, geometry, snapDensity });
+const recipeOf = (geometry: Geometry, snapDensity: 2 | 3 | 4 = 2): Recipe => ({ version: 1, geometry, snapDensity, surface: DEFAULT_SURFACE });
 const copyCentre = (b: Built, i: number, j: number): Vec2 => {
   const { O, A, B } = b.arrangement.period;
   return [O[0] + (i + 0.5) * A[0] + (j + 0.5) * B[0], O[1] + (i + 0.5) * A[1] + (j + 0.5) * B[1]];

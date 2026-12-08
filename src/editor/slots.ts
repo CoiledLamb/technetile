@@ -5,6 +5,7 @@
 import type { LatticeType } from '../kernel/index';
 import type { LibraryEntry } from './library';
 import { GREY_CUBE, sameRecipe, type Recipe } from './recipe';
+import { DEFAULT_SURFACE } from './surface';
 
 export type SlotId = string;
 export type Tab = LatticeType;
@@ -20,7 +21,7 @@ const ownNumber = (id: SlotId): number => { const m = /^own-(\d+)$/.exec(id); re
 /** The empty tile of a tab: the grey cube, with only the lattice changed. */
 export function plainRecipe(tab: Tab): Recipe {
   const g = GREY_CUBE.geometry;
-  return { ...GREY_CUBE, geometry: { ...g, skeleton: { ...g.skeleton, cellMm: [...g.skeleton.cellMm], drop: [...g.skeleton.drop], lattice: tab }, repeat: [...g.repeat], strokes: [...g.strokes], erasures: [...g.erasures], roles: [...g.roles] } };
+  return { ...GREY_CUBE, surface: DEFAULT_SURFACE, geometry: { ...g, skeleton: { ...g.skeleton, cellMm: [...g.skeleton.cellMm], drop: [...g.skeleton.drop], lattice: tab }, repeat: [...g.repeat], strokes: [...g.strokes], erasures: [...g.erasures], roles: [...g.roles] } };
 }
 
 /** The three plains, then the library's entries in index order. */

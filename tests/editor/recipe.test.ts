@@ -2,6 +2,8 @@ import { describe, expect, test } from 'vitest';
 import { GREY_CUBE, MIGRATIONS, nextSeq, parseRecipe, sameRecipe, type Recipe } from '../../src/editor/recipe';
 import type { Geometry } from '../../src/kernel';
 import { starters } from './starters';
+import { loadEntries } from '../../src/ui/library';
+import { DEFAULT_SURFACE } from '../../src/editor/surface';
 
 const wrap = (geometry: Geometry): unknown => ({ version: 1, geometry, snapDensity: 2 });
 
@@ -72,5 +74,30 @@ describe('sameRecipe', () => {
     expect(sameRecipe(a, GREY_CUBE)).toBe(true);
     expect(sameRecipe({ ...a, snapDensity: 3 }, GREY_CUBE)).toBe(false);
     expect(sameRecipe({ ...a, geometry: { ...a.geometry, repeat: [2, 1] } }, GREY_CUBE)).toBe(false);
+  });
+});
+
+describe('surface in the recipe', () => {
+  const bare = { version: 1, geometry: GREY_CUBE.geometry };
+  test('a recipe without surface parses to the grey cube surface', () => {
+    const r = parseRecipe(bare);
+    if (!('recipe' in r)) throw new Error(r.error);
+    expect(r.recipe.surface).toEqual(DEFAULT_SURFACE);
+    expect('extent' in r.recipe.surface).toBe(false);
+  });
+  test('a partial surface keeps its own fields', () => {
+    const r = parseRecipe({ ...bare, surface: { groutMm: 5 } });
+    if (!('recipe' in r)) throw new Error(r.error);
+    expect(r.recipe.surface).toEqual({ ...DEFAULT_SURFACE, groutMm: 5 });
+  });
+  test.each([
+    { groutMm: 21 }, { groutDepthMm: -1 }, { bevel: 'ogee' }, { extent: [0, 1] }, { extent: [17, 1] }, { extent: [1.5, 2] }, { bevelMm: NaN },
+  ])('a bad surface is refused: %j', surface => {
+    expect(parseRecipe({ ...bare, surface })).toEqual({ error: 'bad surface' });
+  });
+  test.each(loadEntries().map(e => [e.name, e.recipe] as const))('a parsed recipe re-parses equal: %s', (_n, parsed) => {
+    const again = parseRecipe(JSON.parse(JSON.stringify(parsed)));
+    if (!('recipe' in again)) throw new Error(again.error);
+    expect(sameRecipe(again.recipe, parsed)).toBe(true);
   });
 });

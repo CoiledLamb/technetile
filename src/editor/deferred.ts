@@ -4,12 +4,13 @@
 
 import type { Built } from './kernelClient';
 import { sameRecipe, type Recipe } from './recipe';
+import { DEFAULT_SURFACE } from './surface';
 import type { Geometry } from '../kernel/index';
 
 export interface Tied { base: Recipe }
 
 const sameGeometry = (a: Geometry, b: Geometry): boolean => {
-  const wrap = (geometry: Geometry): Recipe => ({ version: 1, geometry, snapDensity: 2 });
+  const wrap = (geometry: Geometry): Recipe => ({ version: 1, geometry, snapDensity: 2, surface: DEFAULT_SURFACE });
   return sameRecipe(wrap(a), wrap(b));
 };
 

@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { DEFAULT_SURFACE } from '../../src/editor/surface';
 import type { Built } from '../../src/editor/kernelClient';
 import { blockedBySpace } from '../../src/editor/keys';
 import { GREY_CUBE, type Recipe } from '../../src/editor/recipe';
@@ -20,7 +21,7 @@ function builtOf(geometry: Geometry): Built {
   const cellSymmetries = buildArrangement({ skeleton: geometry.skeleton, repeat: [1, 1], strokes: [], erasures: [], roles: [] }).classified.symmetries;
   return { geometry, arrangement, snaps, cellSymmetries, ms: 0 };
 }
-const recipeOf = (geometry: Geometry, snapDensity: 2 | 3 | 4 = 2): Recipe => ({ version: 1, geometry, snapDensity });
+const recipeOf = (geometry: Geometry, snapDensity: 2 | 3 | 4 = 2): Recipe => ({ version: 1, geometry, snapDensity, surface: DEFAULT_SURFACE });
 const grey = (): Recipe => GREY_CUBE;
 const R = (n: number, d: number): Rat => [n, d];
 const stamped = (s: Stroke, seq = 1): Stroke => ({ ...s, id: `u${seq}`, seq });

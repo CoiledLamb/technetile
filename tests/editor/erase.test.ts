@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { DEFAULT_SURFACE } from '../../src/editor/surface';
 import { curveMid, hitEdge, spanPieces, type EdgeHit, type GuideHit } from '../../src/editor/hit';
 import { length as curveLength, type Curve } from '../../src/kernel/curves';
 import { eraseEdge, eraseWhole } from '../../src/editor/tools/erase';
@@ -7,7 +8,7 @@ import { buildArrangement, intersectionSnapCandidates, type Arrangement, type Ge
 import { g, seg, arc } from '../kernel/helpers';
 import { starters } from './starters';
 
-const recipeOf = (geometry: Geometry): Recipe => ({ version: 1, geometry, snapDensity: 2 });
+const recipeOf = (geometry: Geometry): Recipe => ({ version: 1, geometry, snapDensity: 2, surface: DEFAULT_SURFACE });
 const withStrokes = (r: Recipe, strokes: Stroke[]): Recipe => ({ ...r, geometry: { ...r.geometry, strokes: [...r.geometry.strokes, ...strokes] } });
 const stamp = (s: Stroke, seq: number): Stroke => ({ ...s, seq });
 const carrying = (arr: Arrangement, id: string) => arr.torus.edges.filter(e => e.strokes.includes(id));
