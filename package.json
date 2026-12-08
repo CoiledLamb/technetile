@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:gpu": "vitest run -c vitest.browser.config.ts",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.kernel.json --noEmit && tsc -p tsconfig.editor.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.kernel.json --noEmit && tsc -p tsconfig.editor.json --noEmit && tsc -p tsconfig.palette.json --noEmit"
   },
   "dependencies": {
     "polylabel": "^2.1.0",
