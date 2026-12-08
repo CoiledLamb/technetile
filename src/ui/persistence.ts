@@ -10,10 +10,30 @@ import type { Session } from './session';
 import type { SlotStore } from './slotStore';
 
 export const SAVE_DEBOUNCE_MS = 400;
+export const RELOAD_KEY = 'technetile.reload';
+
+/** Which slot this tab had open under which URL hash (sessionStorage: per tab, survives a reload). The hash is
+ *  set asynchronously, so a quick reload can find an old one; the pair says which slot that old hash meant. */
+function remember(reload: Storage | null, hash: string, id: SlotId): void {
+  try { reload?.setItem(RELOAD_KEY, JSON.stringify({ hash, id })); } catch { /* the hash alone still works */ }
+}
+function recall(reload: Storage | null): { hash: string; id: SlotId } | null {
+  try {
+    const j: unknown = JSON.parse(reload?.getItem(RELOAD_KEY) ?? 'null');
+    const o = j as { hash?: unknown; id?: unknown } | null;
+    return o && typeof o.hash === 'string' && typeof o.id === 'string' ? { hash: o.hash, id: o.id } : null;
+  } catch { return null; }
+}
 
 /** Picks the slot to open: a shared link's slot (a new "Shared k" when none matches), else the last open one. */
-export async function loadInitial(store: SlotStore, session: Session, builtins: BuiltinSlot[]): Promise<{ notices: string[] }> {
+export async function loadInitial(store: SlotStore, session: Session, builtins: BuiltinSlot[], reload: Storage | null = null): Promise<{ notices: string[] }> {
   const notices: string[] = [];
+  // A reload of this tab under the hash it last remembered reopens that slot, whatever the hash says now.
+  const last = recall(reload);
+  if (last && last.hash === location.hash && (store.index().own.some(o => o.id === last.id) || builtins.some(b => b.id === last.id))) {
+    session.open(last.id);
+    return { notices };
+  }
   let link: Recipe | null = null;
   if (location.hash.length > 1) {
     const r = await decodeRecipe(location.hash);
@@ -39,14 +59,20 @@ export interface Persistence {
   flush(): void;
 }
 
-export function createPersistence(store: SlotStore, session: Session, _onNotice: (line: string) => void): Persistence {
+export function createPersistence(store: SlotStore, session: Session, _onNotice: (line: string) => void, reload: Storage | null = null): Persistence {
   let pending: { id: SlotId; recipe: Recipe } | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let urlSeq = 0;
 
   function showInUrl(r: Recipe): void {
     const seq = ++urlSeq;
-    void encodeRecipe(r).then(h => { if (seq === urlSeq) window.history.replaceState(null, '', '#' + h); });
+    const id = session.openId();
+    remember(reload, location.hash, id); // until the new hash lands, the old one means this slot
+    void encodeRecipe(r).then(h => {
+      if (seq !== urlSeq) return;
+      window.history.replaceState(null, '', '#' + h);
+      remember(reload, '#' + h, id);
+    });
   }
 
   function save(): void {
@@ -66,6 +92,7 @@ export function createPersistence(store: SlotStore, session: Session, _onNotice:
     },
     opened() { showInUrl(session.history().present()); },
     flush() {
+      remember(reload, location.hash, session.openId());
       if (timer === undefined) return;
       clearTimeout(timer);
       save();

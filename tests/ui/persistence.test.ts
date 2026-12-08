@@ -32,14 +32,14 @@ afterEach(async () => { await settle(); vi.useRealTimers(); vi.unstubAllGlobals(
 const realSetTimeout = globalThis.setTimeout; // captured before the fake timers replace it
 async function settle(): Promise<void> { await new Promise<void>(r => realSetTimeout(r, 30)); }
 
-async function boot(storage: FakeStorage, hash = '') {
+async function boot(storage: FakeStorage, hash = '', tab = new FakeStorage()) {
   vi.stubGlobal('location', { hash });
   const notices: string[] = [];
   const store = createSlotStore(storage as unknown as Storage, builtins, n => notices.push(n), noEvents);
   const session = createSession(store, builtins);
-  const loaded = await loadInitial(store, session, builtins);
+  const loaded = await loadInitial(store, session, builtins, tab as unknown as Storage);
   notices.push(...loaded.notices);
-  const persistence = createPersistence(store, session, n => notices.push(n));
+  const persistence = createPersistence(store, session, n => notices.push(n), tab as unknown as Storage);
   return { store, session, persistence, notices };
 }
 
@@ -103,6 +103,41 @@ describe('persistence', () => {
     a.session.open('plain-hexagon');
     vi.advanceTimersByTime(SAVE_DEBOUNCE_MS * 2);
     expect(storage.getItem(SLOT_PREFIX + 'plain-hexagon')).toBeNull(); // opening never writes
+  });
+
+  test('a reload right after an edit reopens the edited slot, not a stale-link copy', async () => {
+    const storage = new FakeStorage(), tab = new FakeStorage();
+    const hash = '#' + await encodeRecipe(withDensity(GREY_CUBE, 3));
+    const a = await boot(storage, hash, tab);
+    const id = a.session.openId();
+    const edited = withDensity(GREY_CUBE, 2);
+    a.session.history().commit(edited);
+    a.persistence.changed();
+    a.persistence.flush(); // the page goes away before the new hash is encoded: the URL still holds `hash`
+    const b = await boot(storage, hash, tab);
+    expect(b.store.index().own).toHaveLength(1);
+    expect(b.session.openId()).toBe(id);
+    expect(b.session.history().present()).toEqual(edited);
+  });
+
+  test('opening a slot and reloading at once opens that slot', async () => {
+    const storage = new FakeStorage(), tab = new FakeStorage();
+    const hash = '#' + await encodeRecipe(withDensity(GREY_CUBE, 3));
+    const a = await boot(storage, hash, tab);
+    a.persistence.flush();
+    a.session.open('plain-triangle');
+    a.persistence.opened();
+    const b = await boot(storage, hash, tab);
+    expect(b.session.openId()).toBe('plain-triangle');
+    expect(b.store.index().own).toHaveLength(1);
+  });
+
+  test('a link pasted into a fresh tab still resolves as a link', async () => {
+    const storage = new FakeStorage();
+    const hash = '#' + await encodeRecipe(withDensity(GREY_CUBE, 3));
+    await boot(storage, hash, new FakeStorage());
+    const b = await boot(storage, hash, new FakeStorage());
+    expect(b.store.index().own).toHaveLength(1); // matched the slot it created, no second copy
   });
 
   test('a change in one slot is written to that slot even if another opened before the timer', async () => {

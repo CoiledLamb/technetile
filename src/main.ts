@@ -91,17 +91,21 @@ function storageOrNull(): Storage | null {
   try { return localStorage; } catch { return null; }
 }
 
+function reloadStorage(): Storage | null {
+  try { return sessionStorage; } catch { return null; }
+}
+
 async function start(): Promise<void> {
   const builtins = builtinSlots(loadEntries());
   const notice = (line: string): void => { startupNotices = [...startupNotices, line]; showNotes(); };
   const store = createSlotStore(storageOrNull(), builtins, notice);
   const sess = createSession(store, builtins);
   session = sess;
-  const loaded = await loadInitial(store, sess, builtins);
+  const loaded = await loadInitial(store, sess, builtins, reloadStorage());
   for (const n of loaded.notices) notice(n);
 
   const hist = (): History => sess.history();
-  const persistence = createPersistence(store, sess, notice);
+  const persistence = createPersistence(store, sess, notice, reloadStorage());
 
   /** Undo and redo dim when there is nothing to step (a pending undo-remove counts as something). */
   const refreshHistory = (): void => statusbar.setHistory(sess.canUndoRemove() || hist().canUndo(), hist().canRedo());
@@ -136,14 +140,15 @@ async function start(): Promise<void> {
     refreshHistory();
   };
   /** The opening sequence. Opening never writes the slot it opens. */
-  const openSlot = (id: SlotId): void => {
+  const switchSlot = (act: () => boolean): void => {
     persistence.flush();
     input?.cancelGesture();
-    if (sess.open(id)) shown();
+    if (act()) shown();
   };
+  const openSlot = (id: SlotId): void => switchSlot(() => sess.open(id));
   // Ctrl+Z brings back a removed slot first, else steps the open history.
   const undo = (): void => {
-    if (sess.undoRemove()) { persistence.flush(); input?.cancelGesture(); shown(); return; }
+    if (sess.canUndoRemove()) { switchSlot(() => sess.undoRemove()); return; }
     if (hist().undo()) changed();
   };
 
