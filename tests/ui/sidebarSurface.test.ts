@@ -100,3 +100,12 @@ test('no rectangular period: the readout shows a dash', () => {
   expect(readout.textContent).toBe('–');
   expect(byLabel('texture x').value).toBe('2');
 });
+
+test('a refused commit after a valid preview previews the present surface again', () => {
+  const { byLabel, commits, previews } = setup();
+  const gw = byLabel('grout width');
+  type(gw, '5', 'input');
+  type(gw, '25', 'change'); // out of range: refused
+  expect(commits).toHaveLength(0);
+  expect(previews.map(s => s.groutMm)).toEqual([5, DEFAULT_SURFACE.groutMm]);
+});

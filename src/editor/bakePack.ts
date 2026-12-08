@@ -2,7 +2,7 @@
 // plus a uniform bin grid, so the baker's shader reads only the edges near a texel. Pure ES2022.
 
 import { bbox, translate } from '../kernel/curves';
-import type { Vec2 } from '../kernel/index';
+import { NO_RECT_NOTICE, type Arrangement, type Vec2 } from '../kernel/index';
 import { periodCopies, curveOverflow } from './copies';
 import type { Built } from './kernelClient';
 import { sceneOf, type Scene } from './scene';
@@ -55,11 +55,22 @@ export function packEdges(scene: Scene, period: { A: Vec2; B: Vec2 }, rect: { wM
   return { rect: { wMm: w, hMm: h }, edges: Float32Array.from(flat), count, grid: { nx, ny, starts, items } };
 }
 
+/** The kernel's notice that the arrangement has no texture period to bake (none, or a too large one). */
+export function periodNotice(arr: Arrangement): string | null {
+  return arr.notices.find(n => /texture period/.test(n)) ?? null;
+}
+
 /** The texture period a bake covers; null when the arrangement has none (or a too large one). */
 export function bakeRect(built: Built): { wMm: number; hMm: number } | null {
   const arr = built.arrangement;
-  if (arr.rect === null || arr.notices.some(n => /texture period/.test(n))) return null;
+  if (arr.rect === null || periodNotice(arr) !== null) return null;
   return { wMm: arr.rect.wMm, hMm: arr.rect.hMm };
+}
+
+/** Why a build bakes nothing, in the kernel's own words; null when it bakes. */
+export function bakeNote(built: Built): string | null {
+  if (bakeRect(built) !== null) return null;
+  return periodNotice(built.arrangement) ?? NO_RECT_NOTICE;
 }
 
 /** The built arrangement's edges packed over its texture period; null when it has none (or a too large one). */

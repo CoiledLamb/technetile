@@ -1,11 +1,11 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { periodCopies, curveOverflow } from '../../src/editor/copies';
-import { bakeRect, packFor } from '../../src/editor/bakePack';
+import { bakeNote, bakeRect, packFor, periodNotice } from '../../src/editor/bakePack';
 import { GREY_CUBE, type Recipe } from '../../src/editor/recipe';
 import { sceneOf } from '../../src/editor/scene';
 import { closestParam, translate } from '../../src/kernel/curves';
-import type { Curve, Vec2 } from '../../src/kernel/index';
+import { NO_RECT_NOTICE, type Curve, type Vec2 } from '../../src/kernel/index';
 import { builtOf } from './construct';
 
 const DIR = new URL('../../starters/library/', import.meta.url);
@@ -117,5 +117,21 @@ describe('packEdges', () => {
     expect(packFor(real, 5.5)!.rect).toEqual(bakeRect(real));
     expect(bakeRect({ ...real, arrangement: { ...real.arrangement, rect: null } })).toBeNull();
     expect(bakeRect({ ...real, arrangement: { ...real.arrangement, notices: ['texture period covers 100 cells (> 64)'] } })).toBeNull();
+  });
+
+  test('periodNotice is the kernel notice bakeRect refuses on', () => {
+    const real = builtOf(GREY_CUBE);
+    expect(periodNotice(real.arrangement)).toBeNull();
+    const big = 'texture period covers 100 cells (> 64)';
+    expect(periodNotice({ ...real.arrangement, notices: ['some other notice', big] })).toBe(big);
+  });
+
+  test('bakeNote: the kernel notice for a build that bakes nothing, null for one that bakes', () => {
+    const real = builtOf(GREY_CUBE);
+    expect(bakeNote(real)).toBeNull();
+    const big = 'texture period covers 100 cells (> 64)';
+    expect(bakeNote({ ...real, arrangement: { ...real.arrangement, notices: [big] } })).toBe(big);
+    expect(bakeNote({ ...real, arrangement: { ...real.arrangement, rect: null, notices: [NO_RECT_NOTICE] } })).toBe(NO_RECT_NOTICE);
+    expect(bakeNote({ ...real, arrangement: { ...real.arrangement, rect: null, notices: [] } }), 'no notice given').toBe(NO_RECT_NOTICE);
   });
 });

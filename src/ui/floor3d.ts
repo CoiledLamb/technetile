@@ -91,7 +91,6 @@ export function createFloor(host: HTMLElement): Floor | { error: 'no-float' } {
     return { error: 'no-float' };
   }
   canvas.style.cssText = 'display: block; width: 100%; height: 100%';
-  host.append(canvas);
 
   const renderer = new WebGLRenderer({ canvas, context: gl });
   renderer.setClearColor(CLEAR);
@@ -99,8 +98,8 @@ export function createFloor(host: HTMLElement): Floor | { error: 'no-float' } {
   const scene = new Scene();
   const room = new RoomEnvironment();
   let env: WebGLRenderTarget | null = null;
+  /** At start and on a restore, when there is no environment (a loss releases it). */
   function buildEnvironment(): void {
-    env?.dispose();
     const pmrem = new PMREMGenerator(renderer);
     env = pmrem.fromScene(room, 0.04);
     pmrem.dispose();
@@ -255,7 +254,11 @@ export function createFloor(host: HTMLElement): Floor | { error: 'no-float' } {
 
   const onLost = (): void => {
     lost = true;
-    setMaps(null, range); // its textures went with the context
+    // Their GL objects went with the context. Released now, while GL calls on them are silent no-ops;
+    // released after the restore, the new context would refuse to delete the old context's objects.
+    setMaps(null, range);
+    env?.dispose();
+    env = null;
     if (frame !== 0) { cancelAnimationFrame(frame); frame = 0; }
   };
   const onRestore = (): void => {
@@ -269,6 +272,7 @@ export function createFloor(host: HTMLElement): Floor | { error: 'no-float' } {
   canvas.addEventListener('webglcontextlost', onLost);
   canvas.addEventListener('webglcontextrestored', onRestore);
 
+  host.append(canvas); // last: a setup that throws leaves no dead canvas in the pane
   return {
     renderer, canvas, setMaps, resize, resetView,
     setChannel(c) { channel = c; bind(); request(); },

@@ -5,11 +5,11 @@ import { createKernelClient, type Built, type WorkerLike } from './editor/kernel
 import type { History } from './editor/history';
 import { builtinSlots, type SlotId } from './editor/slots';
 import { sameRecipe, type Recipe } from './editor/recipe';
-import { bakeRect } from './editor/bakePack';
+import { bakeNote, bakeRect } from './editor/bakePack';
 import { createBakeQueue, type BakeQueue } from './editor/bakeQueue';
 import type { Channel } from './editor/channels';
 import { heightRange, sameSurface, type Surface } from './editor/surface';
-import type { Baker } from './bake/baker';
+import type { BakedMaps, Baker } from './bake/baker';
 import type { Floor } from './ui/floor3d';
 import { buildLayout } from './ui/layout';
 import { createCanvas } from './ui/canvas';
@@ -109,9 +109,18 @@ function bakeNow(s: Surface): void {
   const gl = f.floor.renderer.getContext();
   if (gl.isContextLost()) return; // the restore bakes again
   const t0 = performance.now();
-  const maps = f.baker.bake({ built: b, surface: s }); // null: no rectangular period, the floor shows nothing
+  let maps: BakedMaps | null;
+  try {
+    maps = f.baker.bake({ built: b, surface: s }); // null: no rectangular period, the floor shows nothing
+  } catch (e) {
+    console.error(e);
+    f.floor.setMaps(null, heightRange(s)); // never the last bake's maps under this recipe
+    layout.setNote3d(null);
+    return;
+  }
   if (import.meta.env.DEV) { gl.finish(); lastBakeMs = performance.now() - t0; }
   f.floor.setMaps(maps, heightRange(s));
+  layout.setNote3d(maps === null ? bakeNote(b) : null); // the kernel's notice says why the floor is empty
 }
 
 function load3d(): void {
@@ -122,13 +131,15 @@ function load3d(): void {
     if ('error' in floor) { layout.setNote3d('3D needs WebGL2 float render targets'); return; }
     // The baker keeps no GL objects of its own between bakes (its materials and quad are rebuilt by three
     // after a restore), so it survives a lost context; only the maps need baking again.
-    floor3d = { floor, baker: createBaker(floor.renderer), queue: createBakeQueue(bakeNow, fn => void requestAnimationFrame(() => fn())) };
+    let baker: Baker;
+    try { baker = createBaker(floor.renderer); } catch (e) { floor.dispose(); throw e; } // no dead pane left behind
+    floor3d = { floor, baker, queue: createBakeQueue(bakeNow, fn => void requestAnimationFrame(() => fn())) };
     floor.setChannel(channel);
     floor.onRestored(() => { if (bakedSurface) requestBake(bakedSurface); });
     new ResizeObserver(() => floor.resize()).observe(layout.view3d);
     const s = session?.history().present().surface;
     if (s) requestBake(s);
-  });
+  }).catch((e: unknown) => console.error(e));
 }
 
 const view2d = createCanvas(layout.canvas);

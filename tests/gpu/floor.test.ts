@@ -176,10 +176,13 @@ describe('3D floor', () => {
     ext!.restoreContext();
     await back;
     expect(restored).toBe(1);
+    const gl = floor.renderer.getContext();
+    expect(gl.getError(), 'no GL error from the restore').toBe(gl.NO_ERROR);
 
     expect(leftHalfOff(frame(floor), clear), 'hidden until re-baked').toBeLessThanOrEqual(1);
     floor.setMaps(bake(floor), [-2, 0]);
     expect(leftHalfOff(frame(floor), clear), 're-baked floor shows').toBeGreaterThan(10);
+    expect(gl.getError(), 'no GL error drawing it').toBe(gl.NO_ERROR);
   }, T);
 
   test('a baker made before a lost context bakes the same maps after the restore', async () => {

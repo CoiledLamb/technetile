@@ -44,6 +44,9 @@ export interface Arrangement {
   hash: string; notices: string[];
 }
 
+/** The notice of an arrangement with no rectangular texture period (rect null). */
+export const NO_RECT_NOTICE = 'no rectangular texture period within search range';
+
 const TOL_REL = 1e-6; // tolMm = TOL_REL·min(|a|, |b|), as everywhere in the kernel
 
 /** −0 → 0 throughout a freshly built value (JSON drops the sign of zero; toEqual does not). */
@@ -73,7 +76,7 @@ export function buildArrangement(g: Geometry): Arrangement {
   const hash = varietyHash(torus, classified);
   const guides = inst.resolved.filter(r => r.guide).flatMap(r => r.curves);
   const rect = findRectPeriod(g.skeleton, g.repeat);
-  const rectNotice = rect === null ? ['no rectangular texture period within search range']
+  const rectNotice = rect === null ? [NO_RECT_NOTICE]
     : periodTooLarge(rect.cells) ? [`texture period covers ${Math.round(rect.cells)} cells (> 64)`] : [];
   const arrangement: Arrangement = {
     period: { A: [domain.A[0], domain.A[1]], B: [domain.B[0], domain.B[1]], O: [domain.O[0], domain.O[1]] },

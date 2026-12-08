@@ -3,6 +3,7 @@
 // edits are editor/skeletonEdits.ts; this file only draws, listens and commits (one commit per
 // control change). An error shows under its control and changes nothing.
 
+import { periodNotice } from '../editor/bakePack';
 import type { Built, Failed } from '../editor/kernelClient';
 import type { Recipe } from '../editor/recipe';
 import { DEFAULT_SURFACE, extentOf, setSurface, texelDensity, type Bevel, type Surface } from '../editor/surface';
@@ -34,7 +35,6 @@ const DROPS: [Rat, string][] = [[[0, 1], '0'], [[1, 2], '½'], [[1, 3], '⅓']];
 const SNAPS: [2 | 3 | 4, string][] = [[2, '½'], [3, '⅓'], [4, '¼']];
 const SPLITS: [Rat | null, string][] = [[null, '–'], [[1, 4], '¼'], [[1, 3], '⅓'], [[1, 2], '½'], [[2, 3], '⅔'], [[3, 4], '¾']];
 const BEVELS: Bevel[] = ['square', 'chamfer', 'round', 'pillow'];
-const PERIOD_NOTICE = /texture period/;
 
 const ratKey = (r: Rat | undefined | null): string => (r ? `${r[0]}/${r[1]}` : '');
 const sameRat = (a: Rat, b: Rat): boolean => a[0] * b[1] === b[0] * a[1];
@@ -161,6 +161,7 @@ export function createSidebar(d: SidebarDeps): Sidebar {
     const out = setSurface(d.recipe(), patch);
     if (!commit) { if ('recipe' in out) d.preview(out.recipe.surface); return; }
     apply(out, surfErr);
+    if ('error' in out) d.preview(d.recipe().surface); // refused: back from any preview to what is stored
   };
   for (const [el, f] of [[gw, 'groutMm'], [gd, 'groutDepthMm'], [bs, 'bevelMm'], [tx, 'extent'], [ty, 'extent']] as const) {
     el.addEventListener('input', () => surfaceEdit(f, false));
@@ -233,7 +234,7 @@ export function createSidebar(d: SidebarDeps): Sidebar {
 
   function setBuilt(b: Built): void {
     failed = null;
-    show(repNote, b.arrangement.notices.find(n => PERIOD_NOTICE.test(n)) ?? '');
+    show(repNote, periodNotice(b.arrangement) ?? '');
     const retry = retryRepeat(pending, d.recipe(), b);
     pending = retry.pending;
     if (retry.result) apply(retry.result, repErr);
