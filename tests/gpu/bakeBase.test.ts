@@ -30,7 +30,8 @@ describe('baker: base maps', () => {
     const long = Math.max(rect.wMm, rect.hMm);
     const size: [number, number] = [Math.round((256 * rect.wMm) / long / 4) * 4, Math.round((256 * rect.hMm) / long / 4) * 4];
     withMaps(baker.bake({ built, surface: surf(), sizePx: size }), m => {
-      for (const map of ['height', 'albedo', 'surface'] as MapName[]) {
+      // Not normals: they flip sign across a joint's centre line, which on the grey cube is the wrap edge.
+      for (const map of ['height', 'albedo', 'surface', 'ao'] as MapName[]) {
         for (let k = 0; k <= 3; k++) {
           const l = m.read(map, k);
           for (let c = 0; c < 4; c++) {

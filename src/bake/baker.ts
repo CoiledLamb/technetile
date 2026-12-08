@@ -1,6 +1,7 @@
 // The map baker: height, albedo and surface (G roughness, B metal) at every mip level, each level
-// rendered at its own size straight from the vectors, never by the GPU's own mip generation. Runs
-// in the preview's WebGL2 context; the textures it returns are the ones the floor samples.
+// rendered at its own size straight from the vectors, never by the GPU's own mip generation; normal
+// and AO at every level from that level's height. Runs in the preview's WebGL2 context; the textures
+// it returns are the ones the floor samples.
 
 import {
   DataTexture,
@@ -24,7 +25,6 @@ import {
   ShaderMaterial,
   Vector2,
   Vector3,
-  Vector4,
   WebGLRenderTarget,
   type IUniform,
   type PixelFormat,
@@ -37,7 +37,7 @@ import type { Built } from '../editor/kernelClient';
 import { sceneOf } from '../editor/scene';
 import { srgbToLinear } from '../editor/srgb';
 import { extentOf, PLACEHOLDER, previewSize, reachMm, type Surface } from '../editor/surface';
-import { ALBEDO_FRAG, BASE_FRAG, CONST_FRAG, HEIGHT_FRAG, PROFILE, QUAD_VERT, READ_FRAG, SURFACE_FRAG } from './shaders';
+import { ALBEDO_FRAG, AO_FRAG, BASE_FRAG, HEIGHT_FRAG, NORMAL_FRAG, PROFILE, QUAD_VERT, READ_FRAG, SURFACE_FRAG } from './shaders';
 
 export type MapName = 'height' | 'albedo' | 'surface' | 'normal' | 'ao'; // surface: G roughness, B metal (three.js's own channels)
 export interface BakeRequest { built: Built; surface: Surface; sizePx?: [number, number] } // default previewSize
@@ -58,16 +58,17 @@ const S = 4;
 const S_MAX = 64;
 const TEX_W = 4096; // data textures are laid out this wide at most
 
-// Albedo and surface are half-float: always filterable in WebGL2, where filtering float32 needs
-// OES_texture_float_linear (missing on iOS Safari). Half keeps colour well under a tenth of an 8-bit step.
+// Albedo, surface, normal and AO are half-float: always filterable in WebGL2, where filtering float32
+// needs OES_texture_float_linear (missing on iOS Safari). Half keeps colour well under a tenth of an
+// 8-bit step, and a decoded normal's components within 1e-3.
 // Height stays float32 but nearest: it is read with texelFetch, and a linear float32 texture without
 // that extension is incomplete, which zeroes texelFetch too.
 const MAPS: { name: MapName; format: PixelFormat; type: TextureDataType; nearest?: true }[] = [
   { name: 'height', format: RedFormat, type: FloatType, nearest: true },
   { name: 'albedo', format: RGBAFormat, type: HalfFloatType },
   { name: 'surface', format: RGBAFormat, type: HalfFloatType },
-  { name: 'normal', format: RGBAFormat, type: FloatType },
-  { name: 'ao', format: RedFormat, type: FloatType },
+  { name: 'normal', format: RGBAFormat, type: HalfFloatType },
+  { name: 'ao', format: RedFormat, type: HalfFloatType },
 ];
 
 const levelSize = (size: [number, number], k: number): [number, number] => [Math.max(1, size[0] >> k), Math.max(1, size[1] >> k)];
@@ -126,9 +127,13 @@ export function createBaker(renderer: WebGLRenderer): Baker {
   const heightMat = material(HEIGHT_FRAG, { uBase: { value: null } });
   const albedoMat = material(ALBEDO_FRAG, { uBase: { value: null }, uPiece: { value: lin(PLACEHOLDER.piece) }, uGrout: { value: lin(PLACEHOLDER.grout) }, uInlay: { value: lin(PLACEHOLDER.inlay) } });
   const surfaceMat = material(SURFACE_FRAG, { uBase: { value: null }, uPiece: { value: rm(PLACEHOLDER.piece) }, uGrout: { value: rm(PLACEHOLDER.grout) }, uInlay: { value: rm(PLACEHOLDER.inlay) } });
-  const constMat = material(CONST_FRAG, { uValue: { value: new Vector4() } });
+  const levelUniforms = (): Record<string, IUniform> => ({
+    uHeight: { value: null }, uLevel: { value: 0 }, uSize: { value: new Vector2() }, uTexel: { value: new Vector2() },
+  });
+  const normalMat = material(NORMAL_FRAG, levelUniforms());
+  const aoMat = material(AO_FRAG, { ...levelUniforms(), uExtent: { value: new Vector2() } });
   const readMat = material(READ_FRAG, { uMap: { value: null }, uLevel: { value: 0 } });
-  const mats = [baseMat, heightMat, albedoMat, surfaceMat, constMat, readMat];
+  const mats = [baseMat, heightMat, albedoMat, surfaceMat, normalMat, aoMat, readMat];
 
   /** Draws `mat` into mip `level` of `rt`, restoring the renderer's own target. */
   function draw(mat: ShaderMaterial, rt: WebGLRenderTarget, level: number): void {
@@ -187,6 +192,8 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     u.uGroutHalf.value = surface.groutMm / 2; u.uDepth.value = surface.groutDepthMm; u.uBevel.value = surface.bevelMm;
     u.uProfile.value = cut.profile; u.uTc.value = cut.tc;
     heightMat.uniforms.uBase.value = albedoMat.uniforms.uBase.value = surfaceMat.uniforms.uBase.value = base.texture;
+    normalMat.uniforms.uHeight.value = aoMat.uniforms.uHeight.value = targets.height.texture;
+    (aoMat.uniforms.uExtent.value as Vector2).set(extentMm[0], extentMm[1]);
 
     try {
       for (let k = 0; k < levels; k++) {
@@ -201,10 +208,13 @@ export function createBaker(renderer: WebGLRenderer): Baker {
         draw(heightMat, targets.height, k);
         draw(albedoMat, targets.albedo, k);
         draw(surfaceMat, targets.surface, k);
-        (constMat.uniforms.uValue.value as Vector4).set(0.5, 0.5, 1, 1);
-        draw(constMat, targets.normal, k);
-        (constMat.uniforms.uValue.value as Vector4).set(1, 0, 0, 1);
-        draw(constMat, targets.ao, k);
+        for (const m of [normalMat, aoMat]) {
+          m.uniforms.uLevel.value = k;
+          (m.uniforms.uSize.value as Vector2).set(w, h);
+          (m.uniforms.uTexel.value as Vector2).set(extentMm[0] / w, extentMm[1] / h);
+        }
+        draw(normalMat, targets.normal, k); // from height level k, drawn above
+        draw(aoMat, targets.ao, k);
       }
     } catch (e) {
       for (const { name } of MAPS) targets[name].dispose();
@@ -213,6 +223,7 @@ export function createBaker(renderer: WebGLRenderer): Baker {
       for (const { name } of MAPS) targets[name].viewport.set(0, 0, size[0], size[1]);
       u.uEdges.value = u.uStarts.value = u.uItems.value = null;
       heightMat.uniforms.uBase.value = albedoMat.uniforms.uBase.value = surfaceMat.uniforms.uBase.value = null;
+      normalMat.uniforms.uHeight.value = aoMat.uniforms.uHeight.value = null;
       base.dispose();
     }
 

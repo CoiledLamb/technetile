@@ -1,7 +1,7 @@
 // GLSL for the map baker. Every pass draws one fullscreen quad into one level of a target; a
 // fragment's gl_FragCoord is its texel centre, row 0 at mm y 0. Units are mm throughout.
 
-import { GROOVE_DEPTH_MM, GROOVE_W_MM, INLAY_W_MM } from '../editor/surface';
+import { AO_RADIUS_MM, GROOVE_DEPTH_MM, GROOVE_W_MM, INLAY_W_MM } from '../editor/surface';
 
 const f = (x: number): string => (Number.isInteger(x) ? `${x}.0` : `${x}`);
 
@@ -174,10 +174,78 @@ void main() {
   pc_fragColor = vec4(0.0, rm, 1.0);
 }`;
 
-export const CONST_FRAG = /* glsl */ `
+/**
+ * Reads one level of the height map: texel fetches that wrap at the level's edge, and the slope by
+ * central differences in mm. Indices stay non-negative before `%`, which GLSL leaves undefined otherwise.
+ */
+const HEIGHT_LEVEL = /* glsl */ `
 precision highp float;
-uniform vec4 uValue;
-void main() { pc_fragColor = uValue; }`;
+precision highp int;
+precision highp sampler2D;
+uniform sampler2D uHeight;
+uniform int uLevel;
+uniform ivec2 uSize;        // this level's size, texels
+uniform vec2 uTexel;        // this level's texel, mm
+
+float heightAt(ivec2 t) { return texelFetch(uHeight, t, uLevel).r; }
+
+// (∂h/∂x, ∂h/∂y), mm per mm, at texel t of the level.
+vec2 slope(ivec2 t) {
+  ivec2 n = uSize;
+  float l = heightAt(ivec2((t.x + n.x - 1) % n.x, t.y)), r = heightAt(ivec2((t.x + 1) % n.x, t.y));
+  float d = heightAt(ivec2(t.x, (t.y + n.y - 1) % n.y)), u = heightAt(ivec2(t.x, (t.y + 1) % n.y));
+  return vec2(r - l, u - d) / (2.0 * uTexel);
+}
+`;
+
+/** The normal, OpenGL Y+, as 0.5·n + 0.5. */
+export const NORMAL_FRAG = `${HEIGHT_LEVEL}
+void main() {
+  vec2 g = slope(ivec2(gl_FragCoord.xy));
+  pc_fragColor = vec4(0.5 * normalize(vec3(-g, 1.0)) + 0.5, 1.0);
+}`;
+
+/**
+ * Ambient occlusion from the height field, in R. In each of AO_DIRS directions, samples out to
+ * AO_RADIUS mm (spaced quadratically, denser near the texel) find the horizon: the steepest rise
+ * above the tangent plane, as an angle Δ. A cosine-weighted hemisphere whose rim is raised by Δ in
+ * a direction sees cos²Δ of the sky there; AO is the mean over the directions. Heights between
+ * texel centres are bilinear, so the samples sit at the same mm at every resolution.
+ */
+export const AO_FRAG = `${HEIGHT_LEVEL}
+uniform vec2 uExtent;       // the texture, mm
+const int AO_DIRS = 8, AO_STEPS = 8;
+const float AO_RADIUS = ${f(AO_RADIUS_MM)};
+const float PI = 3.141592653589793;
+
+float heightAtMm(vec2 p) {
+  vec2 u = mod(p, uExtent) / uTexel - 0.5;
+  vec2 i0 = floor(u), w = u - i0;
+  ivec2 a = (ivec2(i0) + uSize) % uSize, b = (a + 1) % uSize;
+  return mix(mix(heightAt(a), heightAt(ivec2(b.x, a.y)), w.x), mix(heightAt(ivec2(a.x, b.y)), heightAt(b), w.x), w.y);
+}
+
+void main() {
+  ivec2 t = ivec2(gl_FragCoord.xy);
+  float h0 = heightAt(t);
+  vec2 g = slope(t);
+  // Nothing rises above the piece top at 0, so a level texel there sees the whole sky.
+  if (h0 >= 0.0 && g == vec2(0.0)) { pc_fragColor = vec4(1.0, 0.0, 0.0, 1.0); return; }
+  vec2 p = (vec2(t) + 0.5) * uTexel;
+  float sky = 0.0;
+  for (int i = 0; i < AO_DIRS; i++) {
+    float a = (float(i) + 0.5) * 2.0 * PI / float(AO_DIRS);
+    vec2 dir = vec2(cos(a), sin(a));
+    float tangent = dot(g, dir), rise = tangent;
+    for (int s = 1; s <= AO_STEPS; s++) {
+      float q = float(s) / float(AO_STEPS), r = AO_RADIUS * q * q;
+      rise = max(rise, (heightAtMm(p + r * dir) - h0) / r);
+    }
+    float c = cos(min(atan(rise) - atan(tangent), 0.5 * PI)); // past the normal, this side is all hidden
+    sky += c * c;
+  }
+  pc_fragColor = vec4(sky / float(AO_DIRS), 0.0, 0.0, 1.0);
+}`;
 
 /** One level of a map, copied to an RGBA float target for readback. */
 export const READ_FRAG = /* glsl */ `
