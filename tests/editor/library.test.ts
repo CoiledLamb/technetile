@@ -45,6 +45,7 @@ const contract: Record<string, Row> = {
   // ⬡ hexagon
   'hexagon.json': { lattice: 'hexagon', moves: 0, rotationOrder: 6, reflection: 'mirror', classes: 1, faces: 1 }, // the hexagon lattice as it stands
   'tumbling-blocks.json': { lattice: 'hexagon', moves: 3, rotationOrder: 6, reflection: 'mirror', classes: 1, faces: 3 }, // three spokes to alternate corners: three rhombi per hexagon
+  'hex-pentagons.json': { lattice: 'hexagon', moves: 3, rotationOrder: 3, reflection: 'mirror', classes: 1, faces: 3 }, // spokes from the centre to alternate edge midpoints: each meets the next hexagon's edge square, three pentagons per hexagon
   'hex-penny.json': { lattice: 'hexagon', moves: 2, rotationOrder: 6, reflection: 'mirror', classes: 2, faces: 2 }, // a guide circle from a corner through the midpoint two edges round meets its copies half an edge from each centre: the penny's radius
   'interlaced-circles.json': { lattice: 'hexagon', moves: 4, rotationOrder: 6, reflection: 'mirror', classes: 2, faces: 4 }, // each hexagon's circumcircle; neighbours interlace into petals, intermit the hexagon
   'hex-truchet.json': { lattice: 'hexagon', moves: 4, rotationOrder: 2, reflection: 'mirror', classes: 3, faces: 8 }, // arcs round alternate corners, midpoint to midpoint, the other three corners in every other hexagon: the arcs join into unbroken waves

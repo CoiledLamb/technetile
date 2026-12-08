@@ -51,6 +51,16 @@ export const constructions: Record<string, Construction> = {
       { tool: 'segment', at: [[1 / 3, 1 / 3], [-1 / 3, 2 / 3]] },
     ],
   },
+  'hex-pentagons.json': {
+    name: 'Hex pentagons',
+    base: blank('hexagon', 200, [1, 1]),
+    // Centre to alternate edge midpoints: each spoke meets the neighbour's edge square, never its spoke.
+    moves: [
+      { tool: 'segment', at: [[0, 0], [1 / 2, 0]] },
+      { tool: 'segment', at: [[0, 0], [-1 / 2, 1 / 2]] },
+      { tool: 'segment', at: [[0, 0], [0, -1 / 2]] },
+    ],
+  },
   'hex-penny.json': {
     name: 'Hex and penny',
     base: blank('hexagon', 200, [1, 1]),
