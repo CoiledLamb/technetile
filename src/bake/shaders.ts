@@ -739,6 +739,22 @@ void main() {
   pc_fragColor = vec4(sky / float(AO_DIRS), 0.0, 0.0, 1.0);
 }`;
 
+/**
+ * One marble level from the level above: the mean of its 2×2 texels (clamped at an odd edge). The marble pass
+ * runs at level 0 only; at coarse levels its texels cover centimetres and every sub-sample walks a whole vein
+ * bin, while a box mean of the finer level is what that supersampling approximates anyway.
+ */
+export const MARBLE_DOWN_FRAG = /* glsl */ `
+precision highp float;
+precision highp sampler2D;
+uniform sampler2D uSrc;
+uniform vec2 uSrcSize;
+void main() {
+  ivec2 p = 2 * ivec2(gl_FragCoord.xy), m = ivec2(uSrcSize) - 1;
+  pc_fragColor = 0.25 * (texelFetch(uSrc, min(p, m), 0) + texelFetch(uSrc, min(p + ivec2(1, 0), m), 0)
+                       + texelFetch(uSrc, min(p + ivec2(0, 1), m), 0) + texelFetch(uSrc, min(p + ivec2(1, 1), m), 0));
+}`;
+
 /** One level of a map, copied to an RGBA float target for readback. */
 export const READ_FRAG = /* glsl */ `
 precision highp float;
