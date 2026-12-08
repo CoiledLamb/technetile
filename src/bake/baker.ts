@@ -163,7 +163,7 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     uSlab1: { value: new Vector2() }, uVSegs1: { value: null }, uVStarts1: { value: null }, uVItems1: { value: null },
     uVSegsW1: { value: 1 }, uVStartsW1: { value: 1 }, uVItemsW1: { value: 1 }, uVGrid1: { value: new Vector2(1, 1) },
     uBaseCol: { value: new Vector3() }, uVeinCol: { value: new Vector3() }, uFineCol: { value: new Vector3() },
-    uCloud: { value: 0 }, uGrain: { value: 0 }, uContrast: { value: 0 }, uFracture: { value: 0 }, uWash: { value: 0 }, uStreak: { value: 0 }, uWidthMm: { value: 0 }, uRough: { value: 0 }, uSeed: { value: 0 }, uDebug: { value: 0 },
+    uCloud: { value: 0 }, uGrain: { value: 0 }, uContrast: { value: 0 }, uFracture: { value: 0 }, uOne: { value: 1 }, uWash: { value: 0 }, uStreak: { value: 0 }, uWidthMm: { value: 0 }, uRough: { value: 0 }, uSeed: { value: 0 }, uDebug: { value: 0 },
   });
   const albedoMarbleMat = material(ALBEDO_FRAG, { ...albedoMat.uniforms, uMarble: { value: null }, uDebug: { value: 0 } });
   albedoMarbleMat.defines = { MARBLE: '' };

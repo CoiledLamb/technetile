@@ -218,6 +218,9 @@ uniform int uVSegsW, uVStartsW, uVItemsW, uVSegsW1, uVStartsW1, uVItemsW1;
 uniform ivec2 uVGrid, uVGrid1;
 
 uniform vec3 uBaseCol, uVeinCol, uFineCol;
+// Always 1: loop bounds read from a uniform stay loops, where D3D's compiler would unroll constant
+// bounds and take seconds over it.
+uniform int uOne;
 uniform float uCloud, uGrain, uContrast, uFracture, uWash, uStreak, uWidthMm, uRough;
 uniform uint uSeed;
 uniform int uDebug;
@@ -332,7 +335,7 @@ float pnoise(vec2 q, vec2 slab, vec2 cellMm, uint s) {
 // Octaves of it, each half the cell of the last, in 0–1.
 float fbm(vec2 q, vec2 slab, vec2 cell, uint s, int oct, float gain) {
   float a = 1.0, sum = 0.0, norm = 0.0;
-  for (int o = 0; o < oct; o++) { sum += a * pnoise(q, slab, cell, s + uint(o) * 31u); norm += a; a *= gain; cell *= 0.5; }
+  for (int o = 0; o < oct * uOne; o++) { sum += a * pnoise(q, slab, cell, s + uint(o) * 31u); norm += a; a *= gain; cell *= 0.5; }
   return sum / norm;
 }
 // A smooth offset in −0.5–0.5 per axis, to warp a field with.
@@ -343,7 +346,7 @@ float cellGap(vec2 q, vec2 slab, float cellMm, uint sd) {
   vec2 n = max(vec2(1.0), floor(slab / cellMm + 0.5));
   vec2 x = q / slab * n, i = floor(x), f = x - i, mm = slab / n;
   float f1 = 1e9, f2 = 1e9;
-  for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
+  for (int dy = -uOne; dy <= uOne; dy++) for (int dx = -uOne; dx <= uOne; dx++) {
     vec2 c = mod(i + vec2(dx, dy), n);
     uint h = hash3(uint(c.x), uint(c.y), sd);
     vec2 jit = 0.1 + 0.8 * vec2(float(h & 0xffffu), float(h >> 16)) / 65535.0;
