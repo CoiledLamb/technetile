@@ -18,11 +18,14 @@ import type { CanvasHandle, SnapSource } from './canvas';
 import { isViewOnly } from './layout';
 import { createPopover, type PopoverModel } from './popover';
 import { isMac } from './platform';
+import type { Channel } from '../editor/channels';
 import { blockedBySpace, commandOf, needsFocus } from '../editor/keys';
 
 export interface InputDeps {
   view: CanvasHandle;
   stage: HTMLElement;     // positioned parent of the canvas: the popover goes in it
+  view3d: HTMLElement;    // the 3D floor's host: the channel keys also work while it has focus
+  onChannel(c: Channel): void; // a digit key picked a map
   recipe(): Recipe;       // the present recipe
   built(): Built | null;  // the latest build: its snaps and tolerance
   commit(r: Recipe): void; // one finished stroke = one commit
@@ -237,9 +240,11 @@ export function createInput(d: InputDeps): Input {
       return;
     }
     const cmd = commandOf(e, isMac);
-    if (!cmd || (needsFocus(cmd) && !focused)) return;
+    const in3d = d.view3d.contains(document.activeElement);
+    if (!cmd || (needsFocus(cmd) && !focused && !(cmd.kind === 'channel' && in3d))) return;
     if (d.view.spaceHeld() && blockedBySpace(cmd)) { if (cmd.kind === 'erase') e.preventDefault(); return; }
     if (cmd.kind === 'fit') { e.preventDefault(); d.view.fit(); return; } // also view-only
+    if (cmd.kind === 'channel') { e.preventDefault(); d.onChannel(cmd.ch); return; } // also view-only
     if (isViewOnly()) return;
     switch (cmd.kind) {
       case 'undo': case 'redo':

@@ -3,6 +3,7 @@
 // The text comes from editor/status.ts; this file only draws and listens. Every button hands focus
 // back to the canvas, so its keys keep working.
 
+import { CHANNELS, type Channel } from '../editor/channels';
 import { noticeList, nextWarning, symmetryLabel, warnings, type SymMode, type Warning } from '../editor/status';
 import type { Built } from '../editor/kernelClient';
 import type { Tool } from '../editor/tools/draw';
@@ -17,11 +18,13 @@ export interface StatusbarDeps {
   onUndo(): void;
   onRedo(): void;
   onFit(): void;
+  onChannel(c: Channel): void;     // which map the 3D floor shows
   onWarning(w: Warning, built: Built): void; // select and centre
   focusCanvas(): void;             // focus returns here after a click
 }
 export interface Statusbar {
   setTool(tool: Tool, guide: boolean): void;
+  setChannel(c: Channel): void;
   setSymMode(m: SymMode): void;
   setBuilt(b: Built | null): void;
   setFailure(f: { code: string; message: string } | null): void;
@@ -91,6 +94,19 @@ export function createStatusbar(d: StatusbarDeps): Statusbar {
   hist.append(undoBtn, redoBtn, iconBtn('', 'fit', 'F', () => d.onFit()));
   const dim = (b: HTMLElement, can: boolean): void => { b.setAttribute('aria-disabled', String(!can)); b.classList.toggle('off', !can); };
 
+  const maps = mk('div', 'grpb');
+  const chanBtns = new Map<Channel, HTMLButtonElement>();
+  for (const { ch, label, key, name } of CHANNELS) {
+    const b = mk('button', '', label);
+    b.setAttribute('aria-label', name);
+    b.title = `${name} (${key})`;
+    b.addEventListener('click', () => { d.onChannel(ch); d.focusCanvas(); });
+    chanBtns.set(ch, b);
+    maps.append(b);
+  }
+  const setChannel = (c: Channel): void => { for (const [ch, b] of chanBtns) press(b, ch === c); };
+  setChannel('lit');
+
   const sym = mk('b', 'sb-sym');
   const warnBtn = mk('button', 'sb-warn');
   warnBtn.addEventListener('click', () => {
@@ -106,7 +122,7 @@ export function createStatusbar(d: StatusbarDeps): Statusbar {
   read.append(sym, warnBtn, noteBtn, ms);
   const panel = mk('div', 'sb-panel');
   panel.hidden = true;
-  d.host.replaceChildren(tools, toggles, hist, read, panel);
+  d.host.replaceChildren(tools, toggles, hist, maps, read, panel);
 
   const closePanel = (): void => { open = false; panel.hidden = true; };
   noteBtn.addEventListener('click', () => {
@@ -154,6 +170,7 @@ export function createStatusbar(d: StatusbarDeps): Statusbar {
       for (const [t, b] of toolBtns) press(b, t === tool);
       press(guideBtn, guide);
     },
+    setChannel,
     setSymMode(m) { mode = m; render(); },
     setBuilt(b) { built = b; render(); },
     setFailure(f) { failure = f; render(); },

@@ -42,7 +42,7 @@ function setup() {
   const bar = createStatusbar({
     host: host as unknown as HTMLElement,
     onTool: t => calls.push(`tool ${t}`), onGuide: () => calls.push('guide'), onSym: () => calls.push('sym'),
-    onUndo: () => calls.push('undo'), onRedo: () => calls.push('redo'), onFit: () => calls.push('fit'),
+    onUndo: () => calls.push('undo'), onRedo: () => calls.push('redo'), onFit: () => calls.push('fit'), onChannel: c => calls.push(`channel ${c}`),
     onWarning: () => undefined, focusCanvas,
   });
   const arrangement = buildArrangement(starters[0].geometry);
@@ -56,10 +56,25 @@ function setup() {
 
 test('the readout sits at the bar right, after the button groups', () => {
   const { host } = setup();
-  expect(host.children.map(c => c.className)).toEqual(['grpb ed', 'grpb ed', 'grpb', 'read', 'sb-panel']);
-  const read = host.children[3];
+  expect(host.children.map(c => c.className)).toEqual(['grpb ed', 'grpb ed', 'grpb', 'grpb', 'read', 'sb-panel']);
+  const read = host.children[4];
   expect(read.children.map(c => c.className)).toEqual(['sb-sym', 'sb-warn', 'sb-notes', 'sb-ms']);
   expect(read.children[3].textContent).toBe('3 ms');
+});
+
+test('channel buttons fire onChannel and follow setChannel', () => {
+  const { host, bar, button, calls, focusCanvas } = setup();
+  const pressed = () => host.all().filter(c => c.attrs['aria-pressed'] === 'true' && /^(lit|albedo|normal|height|roughness|ambient occlusion)/.test(c.label())).map(c => c.attrs['aria-label']);
+  expect(pressed()).toEqual(['lit']);
+  const b = button('albedoALB');
+  expect(b.title).toBe('albedo (2)');
+  expect(b.text()).toBe('ALB');
+  button('ambient occlusionAO').fire('click');
+  expect(calls).toEqual(['channel ao']);
+  expect(focusCanvas).toHaveBeenCalledTimes(1);
+  bar.setChannel('height');
+  expect(pressed()).toEqual(['height']);
+  expect(button('ambient occlusionAO').title).toBe('ambient occlusion (6)');
 });
 
 test('every bar button does its action, then hands focus back to the canvas', () => {
@@ -101,7 +116,7 @@ test('the symmetry button shows the mode; the pressed tool and toggles are marke
   expect(button('fullM').attrs['aria-pressed']).toBe('true');
   bar.setTool('arc', true);
   const pressed = host.all().filter(c => c.attrs['aria-pressed'] === 'true').map(c => c.label());
-  expect(pressed).toEqual(['arcA', 'guideG', 'fullM']);
+  expect(pressed).toEqual(['arcA', 'guideG', 'fullM', 'litlit']);
 });
 
 test('notices button returns focus to the canvas, opening and closing', () => {

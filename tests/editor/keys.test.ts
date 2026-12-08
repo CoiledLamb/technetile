@@ -15,6 +15,23 @@ describe('bindings', () => {
     expect(commandOf(k('m'), false)).toEqual({ kind: 'symmetry' });
     expect(commandOf(k('Escape'), false)).toEqual({ kind: 'cancel' });
   });
+  test('digits pick channels', () => {
+    expect(commandOf(k('4'), false)).toEqual({ kind: 'channel', ch: 'height' });
+    expect(commandOf(k('1'), false)).toEqual({ kind: 'channel', ch: 'lit' });
+    expect(commandOf(k('6'), false)).toEqual({ kind: 'channel', ch: 'ao' });
+    expect(commandOf(k('7'), false)).toBeNull();
+  });
+  test('Digit codes pick channels on other layouts', () => {
+    expect(commandOf(k('ç', { code: 'Digit9' }), false)).toBeNull();
+    expect(commandOf(k('"', { code: 'Digit3' }), false)).toEqual({ kind: 'channel', ch: 'normal' });
+  });
+  test('shift+digit is not a channel', () => {
+    expect(commandOf(k('4', { shiftKey: true }), false)).toBeNull();
+    expect(commandOf(k('$', { code: 'Digit4', shiftKey: true }), false)).toBeNull();
+    expect(commandOf(k('4', { ctrlKey: true }), false)).toBeNull();
+    expect(commandOf(k('4', { altKey: true }), false)).toBeNull();
+    expect(commandOf(k('4', { metaKey: true }), true)).toBeNull();
+  });
   test('erase keys; shift means whole line', () => {
     for (const key of ['x', 'Delete', 'Backspace']) {
       expect(commandOf(k(key), false)).toEqual({ kind: 'erase', whole: false });

@@ -56,6 +56,7 @@ const statusbar = createStatusbar({
   onUndo: () => input?.undo(),
   onRedo: () => input?.redo(),
   onFit: () => view2d.fit(),
+  onChannel: () => undefined, // wired with the floor
   onWarning: (w, b) => { // the class selects through Task 10's selection (one mechanism), then the view centres on it
     input?.clearPick();
     const faces = b.arrangement.torus.faces.filter(f => b.arrangement.classified.faceClass[f.id] === w.cls).map(f => f.id);
@@ -259,6 +260,8 @@ async function start(): Promise<void> {
   input = createInput({
     view: view2d,
     stage: layout.stage,
+    view3d: layout.view3d,
+    onChannel: () => undefined, // wired with the floor
     recipe: () => hist().present(),
     built: () => latestBuilt,
     commit,
