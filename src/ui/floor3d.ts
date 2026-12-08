@@ -1,13 +1,17 @@
-// The 3D floor: the baked maps on a 40 m plane under a room environment and one directional light,
-// with a 1 m block for scale. mm x runs along world +X and mm y along world −Z; world (0, 0, 0) is
-// mm (0, 0). Renders on demand, never in a loop.
+// The 3D floor: the baked maps on a 40 m plane under a soft room environment and one key light, with
+// a 1 m block for scale that casts a soft shadow. Neutral tone mapping and a horizon fog in the lit
+// view; the map channels show raw data, neither tone mapped nor fogged. mm x runs along world +X and
+// mm y along world −Z; world (0, 0, 0) is mm (0, 0). Renders on demand, never in a loop.
 
 import {
   BoxGeometry,
   Color,
   DirectionalLight,
+  FogExp2,
   Mesh,
   MeshStandardMaterial,
+  NeutralToneMapping,
+  PCFShadowMap,
   PerspectiveCamera,
   PlaneGeometry,
   PMREMGenerator,
@@ -36,13 +40,18 @@ export interface Floor {
 }
 
 const PLANE_M = 40;
-const CLEAR = 0x1e1e1e; // the page ground
+const BACKGROUND = 0x393936; // mid grey: the clear colour, and the fog the floor fades into
+const FOG_DENSITY = 0.063; // per m, exp2
+const ENV_INTENSITY = 0.55;
+const KEY = { intensity: 2.6, azDeg: 30, elDeg: 27, distM: 10 }; // the key light sits distM from its target
+const SHADOW = { mapPx: 2048, halfM: 4, near: 0.1, far: 30, bias: -0.0004 }; // ortho frustum ±halfM around the block
+const BLOCK_AT = [1.15, 0.5, -1.6] as const; // in frame from the start view
 const FOV = 50, NEAR = 0.05, FAR = 200;
 const DEG_PER_PX = 0.5; // shift-drag: light azimuth per px of dx, elevation per px of dy
 const EL_MIN = 2, EL_MAX = 90;
 // The start view, and how far orbiting may take the camera from it: never under the floor, never out
 // of the far plane's reach, the target within 15 m of mm (0, 0).
-const START_POS = [0, 1.7, 6] as const, START_TARGET = [0, 0, -6] as const;
+const START_POS = [0, 1.7, 2.6] as const, START_TARGET = [0, 0, -1.2] as const;
 const DIST_MIN = 0.3, DIST_MAX = 30, TARGET_MAX = 15;
 const POLAR_MAX = Math.PI / 2 - 0.05;
 
@@ -93,9 +102,14 @@ export function createFloor(host: HTMLElement): Floor | { error: 'no-float' } {
   canvas.style.cssText = 'display: block; width: 100%; height: 100%';
 
   const renderer = new WebGLRenderer({ canvas, context: gl });
-  renderer.setClearColor(CLEAR);
+  renderer.setClearColor(BACKGROUND);
+  renderer.toneMapping = NeutralToneMapping; // exposure stays 1
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = PCFShadowMap; // three r187's soft PCF (PCFSoftShadowMap is gone and falls back to it)
 
   const scene = new Scene();
+  scene.environmentIntensity = ENV_INTENSITY;
+  scene.fog = new FogExp2(BACKGROUND, FOG_DENSITY);
   const room = new RoomEnvironment();
   let env: WebGLRenderTarget | null = null;
   /** At start and on a restore, when there is no environment (a loss releases it). */
@@ -107,27 +121,39 @@ export function createFloor(host: HTMLElement): Floor | { error: 'no-float' } {
   }
   buildEnvironment();
 
-  const sun = new DirectionalLight(0xffffff, 2);
-  scene.add(sun);
-  let az = 30, el = 45;
-  function placeLight(): void {
-    const a = (az * Math.PI) / 180, e = (el * Math.PI) / 180;
-    sun.position.set(Math.cos(e) * Math.cos(a), Math.sin(e), -Math.cos(e) * Math.sin(a)); // az 0 from +X, 90 from −Z
-  }
-  placeLight();
-
   const pieceGrey = srgbToLinear(PLACEHOLDER.piece.srgb / 255);
   const block = new Mesh(
     new BoxGeometry(1, 1, 1),
     new MeshStandardMaterial({ color: new Color(pieceGrey, pieceGrey, pieceGrey), roughness: PLACEHOLDER.piece.roughness, metalness: PLACEHOLDER.piece.metal }),
   );
-  block.position.set(1.5, 0.5, 0);
+  block.position.set(...BLOCK_AT);
+  block.castShadow = true;
   scene.add(block);
+
+  // The key light aims at the block's foot from any azimuth and elevation, so its shadow camera (which
+  // sits at the light, looking at the target) keeps the block and its shadow framed.
+  const sun = new DirectionalLight(0xffffff, KEY.intensity);
+  sun.target.position.set(block.position.x, 0, block.position.z);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(SHADOW.mapPx, SHADOW.mapPx);
+  Object.assign(sun.shadow.camera, { left: -SHADOW.halfM, right: SHADOW.halfM, top: SHADOW.halfM, bottom: -SHADOW.halfM, near: SHADOW.near, far: SHADOW.far });
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.bias = SHADOW.bias;
+  scene.add(sun, sun.target);
+  let az = KEY.azDeg, el = KEY.elDeg;
+  function placeLight(): void {
+    const a = (az * Math.PI) / 180, e = (el * Math.PI) / 180;
+    const dir = [Math.cos(e) * Math.cos(a), Math.sin(e), -Math.cos(e) * Math.sin(a)]; // az 0 from +X, 90 from −Z
+    sun.position.copy(sun.target.position);
+    sun.position.x += dir[0] * KEY.distM; sun.position.y += dir[1] * KEY.distM; sun.position.z += dir[2] * KEY.distM;
+  }
+  placeLight();
 
   // Roughness and metal multiply their maps, so both are 1 to pass the maps through.
   const lit = new MeshStandardMaterial({ roughness: 1, metalness: 1 });
   const unlit = new ShaderMaterial({
     vertexShader: UNLIT_VERT, fragmentShader: UNLIT_FRAG,
+    toneMapped: false, fog: false, // raw map data
     uniforms: {
       uMap: { value: null }, uMode: { value: 0 }, uRange: { value: new Vector2() },
       uRepeat: { value: new Vector2(1, 1) }, uOffset: { value: new Vector2() },
@@ -135,6 +161,7 @@ export function createFloor(host: HTMLElement): Floor | { error: 'no-float' } {
   });
   const plane = new Mesh<PlaneGeometry, MeshStandardMaterial | ShaderMaterial>(new PlaneGeometry(PLANE_M, PLANE_M).rotateX(-Math.PI / 2), lit); // uv u → +X, v → −Z
   plane.visible = false;
+  plane.receiveShadow = true;
   scene.add(plane);
 
   const camera = new PerspectiveCamera(FOV, 1, NEAR, FAR);
@@ -259,11 +286,13 @@ export function createFloor(host: HTMLElement): Floor | { error: 'no-float' } {
     setMaps(null, range);
     env?.dispose();
     env = null;
+    sun.shadow.map?.dispose(); // three makes a new one at the next shadowed draw
+    sun.shadow.map = null;
     if (frame !== 0) { cancelAnimationFrame(frame); frame = 0; }
   };
   const onRestore = (): void => {
     lost = false;
-    renderer.setClearColor(CLEAR); // three's restore resets it
+    renderer.setClearColor(BACKGROUND); // three's restore resets it
     buildEnvironment();
     for (const fn of restoredFns) fn();
     request();
@@ -292,6 +321,7 @@ export function createFloor(host: HTMLElement): Floor | { error: 'no-float' } {
       plane.geometry.dispose();
       block.geometry.dispose();
       env?.dispose();
+      sun.dispose(); // its shadow map
       room.dispose();
       renderer.dispose();
       renderer.forceContextLoss();

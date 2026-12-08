@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, test } from 'vitest';
-import { Color } from 'three';
+import { Color, NeutralToneMapping } from 'three';
 import { createBaker, type BakedMaps } from '../../src/bake/baker';
 import { DEFAULT_SURFACE, type Surface } from '../../src/editor/surface';
 import type { Channel } from '../../src/editor/channels';
 import type { Vec2 } from '../../src/kernel';
 import { createFloor, type Floor } from '../../src/ui/floor3d';
-import { builtOf, GREY_CUBE, MAP_NAMES, meanAbsDiff, withMaps } from './fixtures';
+import { at, builtOf, GREY_CUBE, MAP_NAMES, meanAbsDiff, withMaps } from './fixtures';
 
 const T = 60_000;
 const surf = (patch: Partial<Surface> = {}): Surface => ({ ...DEFAULT_SURFACE, extent: [1, 1], ...patch });
@@ -62,6 +62,32 @@ function leftHalfOff(f: Frame, rgb: [number, number, number]): number {
     for (let c = 0; c < 3; c++) worst = Math.max(worst, Math.abs(f.px[(j * f.w + i) * 4 + c] - rgb[c]));
   }
   return worst;
+}
+
+/** Over the left half of the rows around `rowFrac` of the height (0 bottom): the mean, over pixels and R, G, B, of the distance from `rgb`. */
+function bandOff(f: Frame, rowFrac: number, rgb: [number, number, number]): number {
+  const j0 = Math.round(rowFrac * f.h) - 2;
+  let s = 0, n = 0;
+  for (let j = j0; j < j0 + 5; j++) for (let i = 0; i < f.w / 2; i++) {
+    for (let c = 0; c < 3; c++) s += Math.abs(f.px[(j * f.w + i) * 4 + c] - rgb[c]);
+    n += 3;
+  }
+  return s / n;
+}
+
+/** How many bytes differ: a count, so a failing frame comparison doesn't diff a whole frame. */
+function differing(a: Uint8Array, b: Uint8Array): number {
+  let n = Math.abs(a.length - b.length);
+  for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) n++;
+  return n;
+}
+
+/** The pixels on the canvas now, without drawing. */
+function drawn(floor: Floor): Uint8Array {
+  const gl = floor.renderer.getContext();
+  const out = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4);
+  gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, out);
+  return out;
 }
 
 function clearRgb(floor: Floor): [number, number, number] {
@@ -154,7 +180,7 @@ describe('3D floor', () => {
     expect(leftHalfOff(frame(floor), clear), 'zoomed in').toBeGreaterThan(10);
     floor.debug.topDown([300, 150], 30); // moves the near plane in too
     floor.resetView();
-    expect(frame(floor).px).toEqual(start.px);
+    expect(differing(frame(floor).px, start.px)).toBe(0);
   }, T);
 
   test('each map channel shows its own map', () => {
@@ -176,6 +202,68 @@ describe('3D floor', () => {
     const groutAo = show('ao', 300);
     expect(groutAo[0], 'the grout is occluded').toBeLessThan(0.9 * 255);
     expect(groutAo[0], 'not black').toBeGreaterThan(0.2 * 255);
+  }, T);
+
+  test('the height view shows the raw map under tone mapping', () => {
+    // A [-4, 0] range puts the 2 mm grout floor at mid grey, where tone mapping would move it most.
+    const floor = make();
+    expect(floor.renderer.toneMapping).toBe(NeutralToneMapping);
+    const maps = bake(floor);
+    const h = maps.read('height', 0);
+    floor.setMaps(maps, [-4, 0]);
+    floor.setChannel('height');
+    const c: Vec2 = [300, 150], w = 30;
+    floor.debug.topDown(c, w);
+    const f = frame(floor);
+    for (const x of [288, 300]) {
+      const want = ((at(h, maps.extentMm, x, 150) + 4) / 4) * 255;
+      expect(Math.abs(rgbAt(f, c, w, x, 150)[0] - want), `x = ${x} mm`).toBeLessThanOrEqual(2);
+    }
+  }, T);
+
+  test("the block's shadow falls away from the key light, from any side", () => {
+    // Top-down over the block's foot, mm (1150, 1600). At elevation 27° its shadow runs 1.96 m past
+    // the block; 1.2 m from its centre away from the light is in it, 1.2 m towards the light is not.
+    const floor = make();
+    floor.setMaps(bake(floor), [-2, 0]);
+    const c: Vec2 = [1150, 1600], w = 6000;
+    floor.debug.topDown(c, w);
+    for (const az of [30, 120, 210, 300]) {
+      floor.debug.light(az, 27);
+      const f = frame(floor);
+      const a = (az * Math.PI) / 180, dx = 1200 * Math.cos(a), dy = 1200 * Math.sin(a); // towards the light, in mm
+      const shade = lum(f, c, w, c[0] - dx, c[1] - dy), sunny = lum(f, c, w, c[0] + dx, c[1] + dy);
+      expect(shade, `azimuth ${az}: ${shade} vs ${sunny}`).toBeLessThan(sunny - 20);
+    }
+  }, T);
+
+  test('a shift-drag moves the light and draws the new frame', async () => {
+    const floor = make();
+    floor.setMaps(bake(floor), [-2, 0]);
+    await new Promise(res => requestAnimationFrame(res)); // the frame setMaps asked for is done: only the drag can ask for the next
+    const before = frame(floor).px;
+    const pointer = (type: string, x: number): void => {
+      floor.canvas.dispatchEvent(new PointerEvent(type, { pointerId: 1, button: 0, buttons: 1, shiftKey: true, clientX: x, clientY: 100, bubbles: true }));
+    };
+    pointer('pointerdown', 100);
+    pointer('pointermove', 260); // 80° of azimuth
+    const next = await new Promise<Uint8Array>(res => requestAnimationFrame(() => res(drawn(floor)))); // after the floor's own frame
+    pointer('pointerup', 260);
+    expect(differing(next, before), 'the light moved').toBeGreaterThan(0);
+    expect(differing(next, frame(floor).px), 'the requested frame was drawn').toBe(0);
+  }, T);
+
+  test('the lit floor fades into the background with distance; the map views do not', () => {
+    // From the start view, the row at 5% of the height is floor about 2 m off, the one at 85% about 16 m.
+    const floor = make();
+    const bg = clearRgb(floor);
+    floor.setMaps(bake(floor), [-2, 0]);
+    const lit = frame(floor);
+    const near = bandOff(lit, 0.05, bg), far = bandOff(lit, 0.85, bg);
+    expect(far, `${far} vs ${near}`).toBeLessThan(near / 2);
+    floor.setChannel('height');
+    const top = 255 - bandOff(frame(floor), 0.85, [255, 255, 255]); // far floor mean in the height view: mostly piece top
+    expect(top, 'unfogged').toBeGreaterThan(200);
   }, T);
 
   test('setMaps(null) hides the floor', () => {
