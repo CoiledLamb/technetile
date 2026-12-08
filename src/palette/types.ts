@@ -32,9 +32,11 @@ export interface RuleSet {
   hues: { families: Loosen<Range>; spacing: Spacing; familyWidth: Loosen<number>; range?: Range; wells?: number; farSecond?: number };
   chroma: { body: Loosen<Range> };
   accent?: { count: Loosen<Range>; band: Band; chroma: Range; hueRange?: Range };
-  neighbours: { minDL: Loosen<number>; smallPiece?: { belowMm: number; factor: number } };
+  neighbours: { minDL: Loosen<number>; smallPiece?: { belowMm: number; factor: number }; bodyDL?: number; bodyDE?: number };
   minDE?: number;
   separator?: SeparatorMode;
+  /** grout L minus ground L (signed). Default: darker on light grounds, lighter on dark ones. */
+  separatorDL?: number;
   /** Up to this many slots in the darkest band become near-black and near-neutral (research §1.3: black pieces). */
   neutralDark?: number;
 }
@@ -46,6 +48,9 @@ export interface Resolved {
   body: Range; accentCount: Range; accentBand?: Band; accentChroma: Range; accentHueRange?: Range;
   minDL: number; smallPiece: { belowMm: number; factor: number }; minDE: number;
   separator: SeparatorMode;
+  separatorDL?: number;
+  /** body↔body pairs (neither is the ground) pass with this lightness gap, or with ΔE ≥ bodyDE */
+  bodyDL: number; bodyDE: number;
   neutralDark: number;
 }
 

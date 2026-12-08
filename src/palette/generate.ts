@@ -80,6 +80,23 @@ export function generateOnce(rule: RuleSet, p: PlacementInfo, seed: number, opts
   const centres = pullToWells(familyCentres(Math.max(k, existing.length), r, o.hueGrowth, existing, hrng), existing.length, wells, layerRng(seed, 'wells'));
   const free = p.slots.filter(s => !locked.has(s.id) && s.id !== ground && !isSep(s.id)).sort((a, b) => b.area - a.area).map(s => s.id);
   const hues = assignHues(free, centres, r.familyWidth, hrng);
+  // Two touching body slots that share a lightness band have to differ by hue: give the smaller one a
+  // family none of its close-lightness body neighbours uses (Gemini review, role-aware contrast).
+  if (centres.length > 1) {
+    const drng = layerRng(seed, 'dedup');
+    const body = (id: string) => id !== ground && !isSep(id) && !locked.has(id) && hues[id] && hues[id].family >= 0 && !accents.includes(id);
+    for (const e of p.adjacency) {
+      if (!body(e.a) || !body(e.b) || hues[e.a].family !== hues[e.b].family) continue;
+      if (Math.abs(L[e.a] - L[e.b]) >= r.bodyDL) continue;
+      const [mv] = [e.a, e.b].sort((x, y) => (slotById.get(x)!.area - slotById.get(y)!.area) || (x < y ? -1 : 1));
+      const close = p.adjacency.filter(f => f.a === mv || f.b === mv).map(f => (f.a === mv ? f.b : f.a))
+        .filter(n => hues[n] && Math.abs(L[n] - L[mv]) < r.bodyDL).map(n => hues[n].family);
+      const options = centres.map((_, i) => i).filter(i => !close.includes(i));
+      if (!options.length) continue;
+      const fam = options[Math.floor(drng() * options.length)];
+      hues[mv] = { family: fam, hue: mod360(centres[fam] + (drng() * 2 - 1) * r.familyWidth) };
+    }
+  }
   const farIdx = (r.spacing === 'opposed' || r.spacing === 'split') && centres.length >= r.families[1] && centres.length >= 2 ? centres.length - 1 : -1;
   const groundHue = centres[0] ?? 0;
   for (const a of accents) {
@@ -142,7 +159,9 @@ export function generateOnce(rule: RuleSet, p: PlacementInfo, seed: number, opts
   for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++)
     if (deltaE(colours[ids[i]].oklch, colours[ids[j]].oklch) < r.minDE) notes.push(`slots ${ids[i]} and ${ids[j]} are closer than the minimum difference`);
   const finalL = Object.fromEntries(Object.entries(colours).map(([id, c]) => [id, c.oklch.L]));
-  return { colours, seed, ground, accents, report: { unmetGaps: findGaps(p, finalL, r), clamped, notes } };
+  for (const s of p.slots) if (isSep(s.id) && colours[ground] && Math.abs(finalL[s.id] - finalL[ground]) < 0.06) notes.push(`grout ${s.id} nearly vanishes against the ground`);
+  const finalC = Object.fromEntries(Object.entries(colours).map(([id, c]) => [id, c.oklch]));
+  return { colours, seed, ground, accents, report: { unmetGaps: findGaps(p, finalL, r, ground, finalC), clamped, notes } };
 }
 
 const AVOID_TRIES = 8;

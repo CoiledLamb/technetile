@@ -1,12 +1,19 @@
 // Lightness bands solved against the carve's adjacency (spec §5.2). Pure.
 import { BANDS, MID_BANDS } from './types';
 import type { Band, Gap, OKLCH, PlacementInfo, Range, Resolved, SlotInfo } from './types';
+import { deltaE } from './colour';
 
 const REPAIR_PASSES = 4;
 
-export function effectiveMinDL(a: SlotInfo, b: SlotInfo, r: Resolved): number {
+/**
+ * Role-aware (Gemini review, 2026-12-08): a pair touching the ground needs minDL; two body pieces
+ * need only bodyDL, and may instead differ by hue/chroma (findGaps' colour check). Without a ground
+ * id every pair is treated as touching the ground (the old behaviour).
+ */
+export function effectiveMinDL(a: SlotInfo, b: SlotInfo, r: Resolved, ground?: string): number {
   const small = (s: SlotInfo) => s.pieceSize > 0 && s.pieceSize < r.smallPiece.belowMm;
-  return small(a) && small(b) ? r.minDL * r.smallPiece.factor : r.minDL;
+  const base = ground !== undefined && a.id !== ground && b.id !== ground ? r.bodyDL : r.minDL;
+  return small(a) && small(b) ? base * r.smallPiece.factor : base;
 }
 
 export function listedBands(r: Resolved): Band[] { return BANDS.filter(b => r.bands[b]); }
@@ -20,14 +27,16 @@ export function nearestBand(r: Resolved, L: number): Band {
   return best;
 }
 
-export function findGaps(p: PlacementInfo, L: Record<string, number>, r: Resolved): Gap[] {
+export function findGaps(p: PlacementInfo, L: Record<string, number>, r: Resolved, ground?: string, colours?: Record<string, OKLCH>): Gap[] {
   const slot = new Map(p.slots.map(s => [s.id, s]));
   const out: Gap[] = [];
   for (const e of p.adjacency) {
     const a = slot.get(e.a), b = slot.get(e.b);
     if (!a || !b || a.role === 'separator' || b.role === 'separator') continue;
     if (L[e.a] === undefined || L[e.b] === undefined) continue;
-    const required = effectiveMinDL(a, b, r), dL = Math.abs(L[e.a] - L[e.b]);
+    const required = effectiveMinDL(a, b, r, ground), dL = Math.abs(L[e.a] - L[e.b]);
+    const body = ground !== undefined && e.a !== ground && e.b !== ground;
+    if (dL < required - 1e-12 && body && colours?.[e.a] && colours[e.b] && deltaE(colours[e.a], colours[e.b]) >= r.bodyDE) continue;
     if (dL < required - 1e-12) out.push({ a: e.a, b: e.b, dL, required, edge: e.length });
   }
   return out.sort((x, y) => y.edge - x.edge);
@@ -58,10 +67,18 @@ export function assignLightness(
   for (const [id, c] of Object.entries(locked)) if (slot.has(id)) place(id, nearestBand(r, c.L), c.L);
   if (!out[ground] && slot.has(ground)) place(ground, r.groundBand, inBand(r.groundBand));
 
+  // Grout is an offset from the ground (Gemini review): darker on light grounds, lighter on dark
+  // ones, or the rule's separatorDL. 'dark' uses the darkest band unless the ground is already in it.
+  // 'none' used to drop grout into a random band; it now behaves like 'ground-like'.
   const darkest = bands[bands.length - 1];
-  for (const s of p.slots) if (s.role === 'separator' && !out[s.id] && r.separator !== 'none') {
-    const b = r.separator === 'dark' ? darkest : (out[ground]?.band ?? r.groundBand);
-    place(s.id, b, inBand(b));
+  for (const s of p.slots) if (s.role === 'separator' && !out[s.id]) {
+    const gL = out[ground]?.L ?? centre(r, r.groundBand);
+    let L: number;
+    if (r.separatorDL !== undefined) L = gL + r.separatorDL;
+    else if (r.separator === 'dark' && (out[ground]?.band ?? r.groundBand) !== darkest) L = inBand(darkest);
+    else L = gL >= 0.5 ? gL - (0.1 + rng() * 0.06) : gL + (0.12 + rng() * 0.06);
+    L = Math.min(0.95, Math.max(0.22, L));
+    out[s.id] = { band: nearestBand(r, L), L };
   }
 
   const iv = new Map<string, Range>();
@@ -91,7 +108,7 @@ export function assignLightness(
       for (const n of nbrs.get(s.id) ?? []) {
         const o = out[n.id], ns = slot.get(n.id);
         if (!o || !ns || ns.role === 'separator') continue;
-        if (Math.abs(centre(r, b) - o.L) < effectiveMinDL(s, ns, r)) score += n.length;
+        if (Math.abs(centre(r, b) - o.L) < effectiveMinDL(s, ns, r, ground)) score += n.length;
       }
       const c = count.get(b) ?? 0;
       if (score < bestScore || (score === bestScore && c < bestCount)) { best = [b]; bestScore = score; bestCount = c; }
@@ -104,7 +121,7 @@ export function assignLightness(
   // repair: push failing pairs apart inside their bands, longest edge first
   const fixed = new Set(Object.keys(locked));
   for (let pass = 0; pass < REPAIR_PASSES; pass++) {
-    const gaps = findGaps(p, Object.fromEntries(Object.entries(out).map(([k, v]) => [k, v.L])), r);
+    const gaps = findGaps(p, Object.fromEntries(Object.entries(out).map(([k, v]) => [k, v.L])), r, ground);
     if (!gaps.length) break;
     for (const g of gaps) {
       const A = out[g.a], B = out[g.b];

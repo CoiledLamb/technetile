@@ -1,10 +1,10 @@
 {
-  "version": 2,
+  "version": 3,
   "id": "earth-field",
   "name": "earth field",
   "about": "a mid warm field in many close shades, one dark, a cool family rare",
   "evidence": [
-    "research \u00a71.4"
+    "research §1.4"
   ],
   "ground": {
     "band": "mid",
@@ -128,7 +128,8 @@
     "minDL": {
       "strict": 0.1,
       "loose": 0.06
-    }
+    },
+    "bodyDE": 0.03
   },
   "minDE": 0.02,
   "separator": "dark"

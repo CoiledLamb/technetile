@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 5,
   "id": "two-clay",
   "name": "two clay",
   "about": "a warm clay body, a paler inlay and sometimes a darker clay, across modest lightness gaps",
@@ -42,12 +42,12 @@
     },
     "dark": {
       "strict": [
-        0.34,
-        0.42
+        0.3,
+        0.35
       ],
       "loose": [
-        0.3,
-        0.46
+        0.27,
+        0.4
       ]
     }
   },
@@ -96,9 +96,10 @@
   },
   "neighbours": {
     "minDL": {
-      "strict": 0.18,
-      "loose": 0.12
-    }
+      "strict": 0.12,
+      "loose": 0.08
+    },
+    "bodyDE": 0.03
   },
   "separator": "none"
 }

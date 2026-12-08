@@ -83,6 +83,9 @@ export function validateRuleSet(json: unknown): RuleSet {
     if (!isNum(sp.belowMm) || !isNum(sp.factor) || sp.factor < 0 || sp.factor > 1) throw new RuleSetError('neighbours.smallPiece', 'expected { belowMm, factor 0–1 }');
     out.neighbours.smallPiece = { belowMm: sp.belowMm, factor: sp.factor };
   }
+  if (j.neighbours.bodyDL !== undefined) { if (!isNum(j.neighbours.bodyDL) || j.neighbours.bodyDL < 0 || j.neighbours.bodyDL > 1) throw new RuleSetError('neighbours.bodyDL', 'expected 0–1'); out.neighbours.bodyDL = j.neighbours.bodyDL; }
+  if (j.neighbours.bodyDE !== undefined) { if (!isNum(j.neighbours.bodyDE) || j.neighbours.bodyDE < 0) throw new RuleSetError('neighbours.bodyDE', 'expected ≥ 0'); out.neighbours.bodyDE = j.neighbours.bodyDE; }
+  if (j.separatorDL !== undefined) { if (!isNum(j.separatorDL) || Math.abs(j.separatorDL) > 0.5) throw new RuleSetError('separatorDL', 'expected −0.5 to 0.5'); out.separatorDL = j.separatorDL; }
   if (j.minDE !== undefined) { if (!isNum(j.minDE) || j.minDE < 0) throw new RuleSetError('minDE', 'expected ≥ 0'); out.minDE = j.minDE; }
   if (j.neutralDark !== undefined) { if (!Number.isInteger(j.neutralDark) || j.neutralDark < 0) throw new RuleSetError('neutralDark', 'expected a non-negative integer'); out.neutralDark = j.neutralDark; }
   if (j.separator !== undefined) {
@@ -123,9 +126,12 @@ export function resolveRuleSet(rule: RuleSet, wildness: Wildness): Resolved {
     smallPiece: rule.neighbours.smallPiece ?? { belowMm: 20, factor: 0.5 },
     minDE: (rule.minDE ?? 0.04) * (1 - 0.5 * w.contrast),
     separator: rule.separator ?? 'ground-like',
+    separatorDL: rule.separatorDL,
+    bodyDL: 0, bodyDE: rule.neighbours.bodyDE ?? 0.06,
     neutralDark: rule.neutralDark ?? 0,
   };
   if (rule.hues.range) out.hueRange = [...rule.hues.range] as Range;
   if (rule.accent) { out.accentBand = rule.accent.band; if (rule.accent.hueRange) out.accentHueRange = [...rule.accent.hueRange] as Range; }
+  out.bodyDL = Math.min(out.minDL, rule.neighbours.bodyDL ?? out.minDL * 0.5);
   return out;
 }
