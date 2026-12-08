@@ -55,8 +55,8 @@ export function createSidebar(d: SidebarDeps): Sidebar {
     s.append(mk('h2', '', title), ...kids);
     return s;
   };
-  const group = <T>(items: [T, string][], on: (v: T) => void): { el: HTMLElement; btns: [T, HTMLButtonElement][] } => {
-    const el = mk('div', 'seg');
+  const group = <T>(items: [T, string][], on: (v: T) => void, cls = ''): { el: HTMLElement; btns: [T, HTMLButtonElement][] } => {
+    const el = mk('div', `seg ${cls}`.trim());
     const btns = items.map(([v, t]): [T, HTMLButtonElement] => {
       const b = mk('button', '', t);
       b.addEventListener('click', () => { on(v); d.focusCanvas(); });
@@ -69,6 +69,13 @@ export function createSidebar(d: SidebarDeps): Sidebar {
     const i = mk('input', '');
     i.type = 'number'; i.min = String(min); i.max = String(max); i.step = step;
     return i;
+  };
+  /** A field with a dim one-letter prefix (w/h, x/y); the prefix shows only in a two-field row. */
+  const pre = (p: string, field: HTMLInputElement | HTMLSelectElement, name: string): HTMLElement => {
+    const w = mk('span', 'pre');
+    field.setAttribute('aria-label', name);
+    w.append(mk('b', '', p), field);
+    return w;
   };
   const errLine = (): HTMLElement => { const e = mk('div', 'sd-err'); e.hidden = true; return e; };
   const show = (el: HTMLElement, text: string): void => { el.textContent = text; el.hidden = text === ''; };
@@ -101,10 +108,9 @@ export function createSidebar(d: SidebarDeps): Sidebar {
   cw.addEventListener('change', onCell);
   ch.addEventListener('change', onCell);
 
-  const drop = group(DROPS, v => skel({ drop: v }, dropErr));
+  const drop = group(DROPS, v => skel({ drop: v }, dropErr), 'frac');
   const splitSel = (axis: 'x' | 'y'): HTMLSelectElement => {
-    const s = mk('select', '');
-    s.setAttribute('aria-label', `split ${axis}`);
+    const s = mk('select', 'frac');
     s.addEventListener('change', () => {
       const cur = d.recipe().geometry.skeleton.intervals ?? {};
       const [n, dd] = s.value.split('/').map(Number);
@@ -129,7 +135,7 @@ export function createSidebar(d: SidebarDeps): Sidebar {
   rn.addEventListener('change', onRepeat);
   rm.addEventListener('change', onRepeat);
 
-  const snap = group(SNAPS, v => d.commit(setSnapDensity(d.recipe(), v)));
+  const snap = group(SNAPS, v => d.commit(setSnapDensity(d.recipe(), v)), 'frac');
 
   // The library (starters/library): "plain" first, then one labelled grid per group. Each starter
   // is a whole recipe, its own snap density included; loading it is one commit.
@@ -150,9 +156,10 @@ export function createSidebar(d: SidebarDeps): Sidebar {
     startEls.push(grid);
   }
 
-  const cellRow = row('cell', [cw, ch], 'mm');
+  const chPre = pre('h', ch, 'cell h');
+  const cellRow = row('cell', [pre('w', cw, 'cell w'), chPre], 'mm');
   const dropRow = row('drop', [drop.el]);
-  const splitRow = row('split', [ix, iy]);
+  const splitRow = row('split', [pre('x', ix, 'split x'), pre('y', iy, 'split y')]);
   d.host.replaceChildren(
     section('Starters', ...startEls),
     section('Skeleton',
@@ -160,7 +167,7 @@ export function createSidebar(d: SidebarDeps): Sidebar {
       row('rotate', [rotEl]),
       cellRow, cellErr,
       dropRow, splitRow, dropErr,
-      row('repeat', [rn, rm], 'cells'), repErr, repNote,
+      row('repeat', [pre('x', rn, 'repeat x'), pre('y', rm, 'repeat y')], 'cells'), repErr, repNote,
       row('snap', [snap.el]),
     ),
   );
@@ -182,7 +189,7 @@ export function createSidebar(d: SidebarDeps): Sidebar {
     rotX.setAttribute('aria-pressed', String(sk.rotationDeg !== 0));
     cw.value = fmt(sk.cellMm[0]);
     ch.value = fmt(sk.cellMm[1]);
-    ch.hidden = !square; cellRow.classList.toggle('two', square);
+    chPre.hidden = !square; cellRow.classList.toggle('two', square);
     dropRow.hidden = !square; splitRow.hidden = !square;
     for (const [v, b] of drop.btns) b.setAttribute('aria-pressed', String(sameRat(v, sk.drop)));
     fillSplit(ix, sk.intervals?.x);

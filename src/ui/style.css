@@ -7,6 +7,7 @@
   --rule: #3C3C3C;
   --line: #858585;
   --text: #CCCCCC;
+  --label: #A6A6A6;
   --accent: #2AA198;
   --warn: #EA8C35;
   --on-accent: #1E1E1E;
@@ -54,7 +55,11 @@ button, input, select { font: inherit; color: inherit; }
 .grp .sub { color: var(--fg); font-size: 15px; line-height: 1; margin: 12px 0 6px; }
 .row { display: grid; grid-template-columns: 62px minmax(0, 1fr) 40px; align-items: center; gap: 8px; margin: 6px 0; }
 .row.two { grid-template-columns: 62px minmax(0, 1fr) minmax(0, 1fr) 40px; }
-.row > span { color: var(--line); }
+.row > span { color: var(--label); }
+.pre { position: relative; display: block; }
+.pre > b { position: absolute; left: 6px; top: 50%; transform: translateY(-50%); font-size: 11px; font-weight: 400; color: var(--line); pointer-events: none; }
+.side .row.two .pre > input, .side .row.two .pre > select { padding-left: 17px; }
+.row:not(.two) .pre > b { display: none; }
 .row i { font-style: normal; color: var(--line); }
 .side input[type=number], .side select {
   height: 30px; width: 100%; padding: 0 6px; margin: 0;
@@ -69,6 +74,7 @@ button, input, select { font: inherit; color: inherit; }
 .seg button:first-child { border-left: 0; }
 .seg button:hover { background: var(--rule); }
 .seg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.seg.frac button, .side select.frac { font-size: 18px; line-height: 1; }
 .starters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--rule); border-left: 1px solid var(--rule); }
 .starters button {
   height: 44px; margin: 0; padding: 2px; font-size: 12px; line-height: 1.15; cursor: pointer;
