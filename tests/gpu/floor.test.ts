@@ -75,6 +75,13 @@ function bandOff(f: Frame, rowFrac: number, rgb: [number, number, number]): numb
   return s / n;
 }
 
+/** Over the left half of row j (0 bottom): the mean, over pixels and R, G, B, of the distance from `rgb`. */
+function rowOff(f: Frame, j: number, rgb: [number, number, number]): number {
+  let s = 0;
+  for (let i = 0; i < f.w / 2; i++) for (let c = 0; c < 3; c++) s += Math.abs(f.px[(j * f.w + i) * 4 + c] - rgb[c]);
+  return s / (1.5 * f.w);
+}
+
 /** How many bytes differ: a count, so a failing frame comparison doesn't diff a whole frame. */
 function differing(a: Uint8Array, b: Uint8Array): number {
   let n = Math.abs(a.length - b.length);
@@ -264,6 +271,23 @@ describe('3D floor', () => {
     floor.setChannel('height');
     const top = 255 - bandOff(frame(floor), 0.85, [255, 255, 255]); // far floor mean in the height view: mostly piece top
     expect(top, 'unfogged').toBeGreaterThan(200);
+  }, T);
+
+  test('the fog hides the far edge of the floor', () => {
+    // From the start view up to the horizon, row by row, the floor fades smoothly into the background
+    // with no step where the plane ends, and the rows next to the horizon are the background.
+    const floor = make();
+    const bg = clearRgb(floor);
+    floor.setMaps(bake(floor), [-2, 0]);
+    const f = frame(floor);
+    let step = 0, at = 0;
+    for (let j = Math.round(0.75 * f.h); j < f.h - 1; j++) {
+      const d = Math.abs(rowOff(f, j + 1, bg) - rowOff(f, j, bg));
+      if (d > step) { step = d; at = j; }
+    }
+    // The fog gradient alone steps about 2.3 per row; a 40 m plane's edge stepped 9.2.
+    expect(step, `largest row-to-row step, at row ${at} of ${f.h}`).toBeLessThanOrEqual(5);
+    for (let j = Math.round(0.95 * f.h); j < f.h; j++) expect(rowOff(f, j, bg), `row ${j}`).toBeLessThanOrEqual(1);
   }, T);
 
   test('setMaps(null) hides the floor', () => {

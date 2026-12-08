@@ -1,4 +1,4 @@
-// The 3D floor: the baked maps on a 40 m plane under a soft room environment and one key light, with
+// The 3D floor: the baked maps on a 200 m plane under a soft room environment and one key light, with
 // a 1 m block for scale that casts a soft shadow. Neutral tone mapping and a horizon fog in the lit
 // view; the map channels show raw data, neither tone mapped nor fogged. mm x runs along world +X and
 // mm y along world −Z; world (0, 0, 0) is mm (0, 0). Renders on demand, never in a loop.
@@ -39,7 +39,9 @@ export interface Floor {
   debug: { topDown(centreMm: Vec2, widthMm: number): void; light(azDeg: number, elDeg: number): void; envIntensity(v: number): void; read(): Uint8Array };
 }
 
-const PLANE_M = 40;
+// Wide enough that its edges stay ≥ 55 m from any camera the bounds below allow (target within 15 m of
+// the origin, the camera within 30 m of it), where the fog has hidden the floor completely.
+const PLANE_M = 200;
 const BACKGROUND = 0x393936; // mid grey: the clear colour, and the fog the floor fades into
 const FOG_DENSITY = 0.063; // per m, exp2
 const ENV_INTENSITY = 0.55;
