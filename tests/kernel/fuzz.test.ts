@@ -1,13 +1,15 @@
 // Robustness (spec §7.5, plan Task 10): 5000 fuzzed recipes, seed 1, across the six presets. Every
 // one must build, stay JSON-lossless, tile the period exactly, satisfy the torus Euler relation and
 // locate each face's interior point to that face. A failure prints the index and the recipe JSON.
+// The fast tier checks the first 1000 of the same sequence; the full tier (TEST_TIER=full) all 5000.
 
 import { expect, test } from 'vitest';
 import { FUZZ_PRESETS, mulberry32, randomGeometry } from '../../src/kernel/fuzz';
 import { buildArrangement, locateFace, type Arrangement, type Geometry, type TorusFace } from '../../src/kernel/index';
 import { cleanDeep } from './helpers';
+import { FULL_TIER } from '../tier';
 
-const COUNT = 5000;
+const COUNT = FULL_TIER ? 5000 : 1000;
 const chi = (f: TorusFace) => (f.wraps.length === 0 ? 1 : 0) - f.holeCount;
 
 function check(geom: Geometry): string | null {

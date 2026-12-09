@@ -4,6 +4,7 @@ import type { Geometry } from '../../src/kernel';
 import { starters } from './starters';
 import { loadEntries } from '../../src/ui/library';
 import { DEFAULT_SURFACE } from '../../src/editor/surface';
+import { MARBLE_DEFAULT } from '../../src/editor/material';
 
 const wrap = (geometry: Geometry): unknown => ({ version: 1, geometry, snapDensity: 2 });
 
@@ -99,5 +100,27 @@ describe('surface in the recipe', () => {
     const again = parseRecipe(JSON.parse(JSON.stringify(parsed)));
     if (!('recipe' in again)) throw new Error(again.error);
     expect(sameRecipe(again.recipe, parsed)).toBe(true);
+  });
+});
+
+describe('material in the recipe', () => {
+  const bare = { version: 1, geometry: GREY_CUBE.geometry, snapDensity: 2 };
+  test('a recipe without material round-trips without the key', () => {
+    const r = parseRecipe(bare);
+    if (!('recipe' in r)) throw new Error(r.error);
+    expect('material' in r.recipe).toBe(false);
+    const again = parseRecipe(JSON.parse(JSON.stringify(r.recipe)));
+    expect('recipe' in again && 'material' in again.recipe).toBe(false);
+  });
+  test('the default marble round-trips equal', () => {
+    const r = parseRecipe({ ...bare, material: MARBLE_DEFAULT });
+    if (!('recipe' in r)) throw new Error(r.error);
+    expect(r.recipe.material).toEqual(MARBLE_DEFAULT);
+    const again = parseRecipe(JSON.parse(JSON.stringify(r.recipe)));
+    expect('recipe' in again && sameRecipe(again.recipe, r.recipe)).toBe(true);
+  });
+  test('a bad material is refused', () => {
+    expect(parseRecipe({ ...bare, material: { ...MARBLE_DEFAULT, veins: 2 } })).toEqual({ error: 'bad material' });
+    expect(parseRecipe({ ...bare, material: null })).toEqual({ error: 'bad material' });
   });
 });
