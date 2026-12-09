@@ -51,7 +51,7 @@ export interface Terrazzo {
   binder: Binder;
   /** 0 rough honed – 1 mirror polish. */
   polish: number;
-  /** −1 binder proud of the chips (worn chips) – 0 flush – 1 chips proud (worn binder), up to ±0.35 mm. */
+  /** −1 binder proud of the chips (worn chips) – 0 flush – 1 chips proud (worn binder); 1.5·|relief|^1.5 mm deep (0.5 mm at ±0.5). */
   relief: number;
   /** How much each piece differs from the next, 0–1 (as marble's). */
   variation: number;
@@ -112,13 +112,13 @@ export const TERRAZZO_PRESETS: Record<TerrazzoPresetName, TerrazzoPreset> = {
     chips: [chip('#c9c5c0', 0.4), chip('#1f1f20', 0.35), chip('#8c8580', 0.25)],
   },
   breccia: {
-    sizeMm: 40, spread: 0.7, density: 1, shape: 0.05, gapMm: 2.5, dust: 0.2, scatter: 0, poured: true,
+    sizeMm: 40, spread: 0.7, density: 1, shape: 0.05, gapMm: 1, dust: 0.2, scatter: 0, poured: true,
     binder: { colour: '#5a5852', cloud: 0.3, grain: 0.3, holes: 0.05 }, polish: 0.9, relief: 0, variation: 0.15,
     chips: [chip('#dedbd4', 0.85, 'marble', 'calacatta'), chip('#8f8a82', 0.15)],
   },
   trencadis: {
     sizeMm: 45, spread: 0.3, density: 1, shape: 0, gapMm: 4, dust: 0, scatter: 0.45, poured: true,
-    binder: { colour: '#d8d5cd', cloud: 0.15, grain: 0.3, holes: 0.05 }, polish: 0.85, relief: -0.4, variation: 0.1,
+    binder: { colour: '#d8d5cd', cloud: 0.15, grain: 0.3, holes: 0.05 }, polish: 0.85, relief: 0.6, variation: 0.1,
     chips: [chip('#ffffff', 0.85, 'tile'), chip('#2f5d8a', 0.15)],
   },
 };
@@ -238,4 +238,11 @@ export function bakeMaterial<M extends { type: string }>(m: M | null | undefined
 /** Each chip's colour after its paint-slot link (a missing slot keeps the chip's own colour). */
 export function chipColours(t: Terrazzo, paintSlots: { id: string; colour: string }[] | undefined): string[] {
   return t.chips.map(c => (c.paint && paintSlots?.find(s => s.id === c.paint)?.colour) || c.colour);
+}
+
+/** How far below the piece top a material's surface reaches (mm): terrazzo's relief, plus its air holes' 0.5 mm. */
+export function materialDepthMm(m: { type: string } | null | undefined): number {
+  if (m?.type !== 'terrazzo') return 0;
+  const t = m as Terrazzo;
+  return 1.5 * Math.abs(t.relief) ** 1.5 + (t.binder.holes > 0 ? 0.5 : 0);
 }

@@ -40,7 +40,7 @@ import { srgbToLinear } from '../editor/srgb';
 import { extentOf, PLACEHOLDER, previewSize, reachMm, type Surface } from '../editor/surface';
 import { linearColour, MARBLE_PRESETS, veinParams, type Marble, type Material, type PresetName } from '../editor/material';
 import { chipFieldKey, type Terrazzo } from '../editor/terrazzo';
-import { CHIP_FIELD_FRAG, FIELD_MAX, SWATCH_MM, SWATCH_PX, TERRAZZO_FRAG, tzRough, tzSlab } from './terrazzo';
+import { CHIP_FIELD_FRAG, FIELD_MAX, SWATCH_MIN_MM, SWATCH_PX, TERRAZZO_FRAG, tzRough, tzSlab } from './terrazzo';
 import { packPieces, tieMm, type PackedPieces } from './pieces';
 import { MARBLE_DEFAULT } from '../editor/material';
 import { ALBEDO_FRAG, AO_FRAG, BASE_FRAG, HEIGHT_FRAG, FIELD_FRAG, MARBLE_DOWN_FRAG, MARBLE_FRAG, NORMAL_FRAG, PROFILE, QUAD_VERT, READ_FRAG, SURFACE_FRAG, VEIN_FAST_MM, VEIN_FOOT_CAP_MM } from './shaders';
@@ -393,12 +393,15 @@ export function createBaker(renderer: WebGLRenderer): Baker {
   let swatchCache: Swatch[] = [];
   const builtIds = new WeakMap<Built, number>();
   let nextBuiltId = 1;
-  function marbleSwatch(name: PresetName): Swatch {
-    const key = `marble:${name}`;
+  // A marble swatch's period is the bake's chip domain (the chip slab, or the extent when poured), so at scatter 0 a
+  // chip's crop is the stone at its own place and the slab's wrap is the swatch's: no seam.
+  function marbleSwatch(name: PresetName, slab: [number, number]): Swatch {
+    const key = `marble:${name}:${slab.join('x')}`;
     const hit = swatchCache.find(c => c.key === key);
     if (hit) return hit;
     const m: Marble = { ...structuredClone(MARBLE_PRESETS[name]), type: 'marble', seed: 1, flowDeg: 0, variation: 0 };
-    const S = SWATCH_MM, slab: [number, number] = [S, S], texel = S / SWATCH_PX;
+    const px = slab.map(v => Math.min(SWATCH_PX, Math.max(1, Math.ceil(v / SWATCH_MIN_MM)))) as [number, number];
+    const texel = Math.max(slab[0] / px[0], slab[1] / px[1]);
     // One piece everywhere (no edges, the fallback instance at window 0), one sub-sample per texel.
     const pk: PackedPieces = {
       extentMm: slab, edges: new Float32Array(0), sides: new Float32Array(0), count: 0,
@@ -407,7 +410,7 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     };
     const tex = uploadPieces(pk, new Float32Array([1, 1, 1, 0]), false);
     const bu = baseMat.uniforms;
-    const rt = new WebGLRenderTarget(SWATCH_PX, SWATCH_PX, { type: HalfFloatType, format: RGBAFormat, depthBuffer: false, generateMipmaps: true, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter });
+    const rt = new WebGLRenderTarget(px[0], px[1], { type: HalfFloatType, format: RGBAFormat, depthBuffer: false, generateMipmaps: true, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter });
     rt.texture.wrapS = rt.texture.wrapT = RepeatWrapping;
     try {
       const vk = veinsFor(m, slab);
@@ -416,7 +419,7 @@ export function createBaker(renderer: WebGLRenderer): Baker {
       const mu = marbleMat.uniforms;
       mu.uFieldG.value = mu.uFieldG1.value = fd.g.texture; mu.uFieldV.value = mu.uFieldV1.value = fd.v.texture;
       mu.uFieldMm.value = texel;
-      (bu.uTexel.value as Vector2).set(texel, texel);
+      (bu.uTexel.value as Vector2).set(slab[0] / px[0], slab[1] / px[1]);
       bu.uS.value = 1; bu.uFoot.value = texel; bu.uGroutHalf.value = 0;
       // The edge bins go unread (no piece edge anywhere), but an integer sampler left without an integer texture
       // fails the whole draw: bind the pieces' own.
@@ -434,21 +437,28 @@ export function createBaker(renderer: WebGLRenderer): Baker {
   function tileSwatch(req: BakeRequest): Swatch | null {
     let bid = builtIds.get(req.built);
     if (bid === undefined) { bid = nextBuiltId++; builtIds.set(req.built, bid); }
-    const surface: Surface = { ...req.surface, extent: [1, 1] };
-    const key = `tile:${JSON.stringify([bid, surface, req.paint ?? null])}`;
+    // One tile, jointless and flat: the floor draws its own grout between the shards, so a joint in the swatch
+    // showed as a second one. A stone slot has no stone to show here: it shows as its colour.
+    const surface: Surface = { ...req.surface, extent: [1, 1], groutMm: 0, groutDepthMm: 0, bevelMm: 0 };
+    const paint = req.paint?.map(p => (p !== null && p.material === 'stone' ? { ...p, material: 'plain' as const } : p));
+    const key = `tile:${JSON.stringify([bid, surface, paint ?? null])}`;
     const hit = swatchCache.find(c => c.key === key);
     if (hit) return hit;
     for (const old of swatchCache.filter(c => c.key.startsWith('tile:'))) old.dispose();
     swatchCache = swatchCache.filter(c => !c.key.startsWith('tile:'));
-    const maps = bake({ built: req.built, surface, material: null, paint: req.paint });
+    const maps = bake({ built: req.built, surface, material: null, paint });
     if (!maps) return null;
     const sw: Swatch = { key, tex: maps.textures.albedo, mm: maps.extentMm, texelMm: Math.max(maps.extentMm[0] / maps.size[0], maps.extentMm[1] / maps.size[1]), dispose: () => maps.dispose() };
     swatchCache.push(sw);
     return sw;
   }
   /** Each chip slot's swatch (null for a flat colour), drawn before the bake's own passes set their uniforms. */
-  function swatchesFor(t: Terrazzo, req: BakeRequest): (Swatch | null)[] {
-    return t.chips.map(c => (c.source === 'marble' && c.marble ? marbleSwatch(c.marble) : c.source === 'tile' ? tileSwatch(req) : null));
+  // Swatches this bake doesn't use are let go (a 2048² mipmapped swatch is about 44 MB).
+  function swatchesFor(t: Terrazzo, req: BakeRequest, domain: [number, number]): (Swatch | null)[] {
+    const out = t.chips.map(c => (c.source === 'marble' && c.marble ? marbleSwatch(c.marble, domain) : c.source === 'tile' ? tileSwatch(req) : null));
+    for (const old of swatchCache.filter(c => !out.includes(c))) old.dispose();
+    swatchCache = swatchCache.filter(c => out.includes(c));
+    return out;
   }
 
   /** Sets the terrazzo pass's own uniforms. */
@@ -528,7 +538,7 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     if (first === null) return null;
     // Terrazzo's swatches first: the tile swatch is a bake of its own, through the same passes.
     const tz = req.material?.type === 'terrazzo' ? req.material : null;
-    const swatches = tz ? swatchesFor(tz, req) : [];
+    const swatches = tz ? swatchesFor(tz, req, tz.poured ? extentMm : tzSlab(extentMm)) : [];
     const sc = sceneOf(arr);
 
     const targets = {} as Record<MapName, WebGLRenderTarget>;
@@ -547,7 +557,8 @@ export function createBaker(renderer: WebGLRenderer): Baker {
 
     // The marble: pieces once per bake, veins cached; the pass draws level 0, coarser levels are box means of it.
     // Paint: a piece with a plain slot is flat; one with a stone slot, or unpainted under a material, is stone.
-    const paint = req.paint ?? [];
+    // A tile-source chip carries the floor's paint inside its swatch; on the floor that paint would hide the terrazzo.
+    const paint = tz?.chips.some(c => c.source === 'tile') ? [] : req.paint ?? [];
     const painted = paint.some(p => p !== null);
     const stoneAt = (pp: number): boolean => { const p = paint[pp] ?? null; return p === null ? req.material != null : p.material === 'stone'; };
     // Under terrazzo, a stone slot is the terrazzo tinted by its colour (over the binder's).
@@ -578,9 +589,10 @@ export function createBaker(renderer: WebGLRenderer): Baker {
           for (let i = 0; i < pk.instanceCount; i++) wraps ||= pk.instances[8 * i + 4] > 0.5;
           // The field's texels: about ¾ of the finest texel, not under 0.3 mm (the smallest chips are mm wide).
           const fieldMm = Math.max(0.75 * texelMm(0), 0.3);
-          const cf = chipFieldFor(tz, slab, fieldMm);
-          const cf1 = wraps ? chipFieldFor(tz, extentMm, fieldMm) : cf;
-          uploadTerrazzo(tz, cf, cf1, slab, wraps ? extentMm : slab, swatches, texelMm(0));
+          // Poured, every piece reads the extent's field: the slab's would go unread.
+          const cf1 = wraps ? chipFieldFor(tz, extentMm, fieldMm) : null;
+          const cf = tz.poured && cf1 ? cf1 : chipFieldFor(tz, slab, fieldMm);
+          uploadTerrazzo(tz, cf, cf1 ?? cf, slab, wraps ? extentMm : slab, swatches, texelMm(0));
         }
         if (mt) {
           let wraps = false;
