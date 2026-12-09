@@ -63,7 +63,7 @@ export const GAP_MM: [number, number] = [0, 10];
 export const CHIPS: [number, number] = [2, 4];
 
 export const TERRAZZO_DEFAULT: Terrazzo = {
-  type: 'terrazzo', seed: 1, sizeMm: 11, spread: 0.5, density: 1, shape: 0.25, gapMm: 0.8, dust: 0.4, scatter: 1, poured: false,
+  type: 'terrazzo', seed: 1, sizeMm: 11, spread: 0.7, density: 1, shape: 0.25, gapMm: 0.5, dust: 0.4, scatter: 1, poured: false,
   binder: { colour: '#9d9a93', cloud: 0.25, grain: 0.5, holes: 0.3 },
   polish: 0.45, relief: 0, variation: 0.35,
   chips: [
@@ -82,9 +82,9 @@ const chip = (colour: string, share: number, source: ChipSource = 'colour', marb
 export const TERRAZZO_PRESETS: Record<TerrazzoPresetName, TerrazzoPreset> = {
   classic: { ...withoutType(TERRAZZO_DEFAULT) },
   venetian: {
-    sizeMm: 20, spread: 0.6, density: 1, shape: 0.08, gapMm: 0.6, dust: 0.5, scatter: 1, poured: true,
+    sizeMm: 20, spread: 0.6, density: 1, shape: 0.08, gapMm: 0.4, dust: 0.5, scatter: 1, poured: true,
     binder: { colour: '#cbbfa8', cloud: 0.3, grain: 0.45, holes: 0.15 }, polish: 0.85, relief: 0, variation: 0.25,
-    chips: [chip('#efe6d6', 0.35, 'marble', 'crema'), chip('#8a1a14', 0.2, 'marble', 'rosso'), chip('#2f4a3a', 0.25, 'marble', 'verde'), chip('#2a2724', 0.2)],
+    chips: [chip('#efe6d6', 0.35, 'marble', 'crema'), chip('#8f4a3e', 0.2, 'marble', 'rosso'), chip('#2f4a3a', 0.25, 'marble', 'verde'), chip('#2a2724', 0.2)],
   },
   cement: {
     sizeMm: 9, spread: 0.5, density: 0.9, shape: 0.2, gapMm: 1.5, dust: 0.5, scatter: 1, poured: false,

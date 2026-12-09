@@ -115,7 +115,7 @@ describe('baker: terrazzo', () => {
   }, T);
 
   test('marble and tile chips read their swatches, the same twice', () => {
-    const t = tz({ variation: 0, chips: [{ colour: '#dedbd4', share: 1, source: 'marble', marble: 'verde' }, { colour: '#ffffff', share: 1, source: 'tile' }] });
+    const t = tz({ variation: 0, chips: [{ colour: '#44895c', share: 1, source: 'marble', marble: 'verde' }, { colour: '#ffffff', share: 1, source: 'tile' }] });
     const a = albedo(t), b = albedo(t);
     expect(maxDiff(a, b)).toBe(0);
     expect(maxDiff(a, albedo(tz({ variation: 0 })))).toBeGreaterThan(0.05);

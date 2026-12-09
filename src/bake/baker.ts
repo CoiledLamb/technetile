@@ -40,6 +40,8 @@ import { srgbToLinear } from '../editor/srgb';
 import { extentOf, PLACEHOLDER, previewSize, reachMm, type Surface } from '../editor/surface';
 import { linearColour, MARBLE_PRESETS, veinParams, type Marble, type Material, type PresetName } from '../editor/material';
 import { chipFieldKey, type Terrazzo } from '../editor/terrazzo';
+import { NO_TINT, stoneTint } from './oklab';
+export { stoneTint } from './oklab';
 import { CHIP_FIELD_FRAG, FIELD_MAX, SWATCH_MIN_MM, SWATCH_PX, TERRAZZO_FRAG, tzRough, tzSlab } from './terrazzo';
 import { packPieces, tieMm, type PackedPieces } from './pieces';
 import { MARBLE_DEFAULT } from '../editor/material';
@@ -100,10 +102,6 @@ const MAPS: { name: MapName; format: PixelFormat; type: TextureDataType; nearest
  * the base colour is the stone as it is and any other colour shifts the whole stone toward it
  * (veins and ground alike). Clamped so a near-black base can't blow a channel up.
  */
-export function stoneTint(slot: string, base: string): [number, number, number] {
-  const s = linearColour(slot), b = linearColour(base);
-  return [0, 1, 2].map(k => Math.min(4, s[k] / Math.max(b[k], 1e-3))) as [number, number, number];
-}
 
 const FINISH_ROUGH = { polished: 0.08, honed: 0.4 } as const;
 
@@ -408,7 +406,7 @@ export function createBaker(renderer: WebGLRenderer): Baker {
       instances: new Float32Array(8), instanceCount: 1, pieceOfInstance: [0], fallback: 0,
       grid: { nx: 1, ny: 1, starts: new Int32Array([0, 0]), items: new Int32Array(0) },
     };
-    const tex = uploadPieces(pk, new Float32Array([1, 1, 1, 0]), false);
+    const tex = uploadPieces(pk, new Float32Array([...NO_TINT, 0]), false);
     const bu = baseMat.uniforms;
     const rt = new WebGLRenderTarget(px[0], px[1], { type: HalfFloatType, format: RGBAFormat, depthBuffer: false, generateMipmaps: true, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter });
     rt.texture.wrapS = rt.texture.wrapT = RepeatWrapping;
@@ -583,7 +581,7 @@ export function createBaker(renderer: WebGLRenderer): Baker {
           const pp = pk.pieceOfInstance[i], p = paint[pp] ?? null;
           if (p !== null && p.material === 'plain') pt.set([...linearColour(p.colour), 1], 4 * i);
           else if (!stoneAt(pp)) pt.set([grey, grey, grey, 1], 4 * i); // unpainted without a material: the placeholder
-          else pt.set([...(p === null ? [1, 1, 1] : stoneTint(p.colour, tz ? tz.binder.colour : (mt ?? MARBLE_DEFAULT).colours.base)), 0], 4 * i);
+          else pt.set([...(p === null ? NO_TINT : stoneTint(p.colour, tz ? tz.binder.colour : (mt ?? MARBLE_DEFAULT).colours.base)), 0], 4 * i);
         }
         marbleTex = uploadPieces(pk, pt, req.debugInstances === true);
         if (tz) {

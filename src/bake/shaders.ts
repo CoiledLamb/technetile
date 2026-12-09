@@ -261,8 +261,8 @@ uniform int uPEdgesW, uPSidesW, uPInstW, uPIdxW, uPItemsOff, uPCount;
 uniform ivec2 uPGrid;
 uniform float uFallback, uTie;
 uniform int uHasInlay;      // any inlay edge: its strip reaches further than the grout
-// Paint: from texel uPPaintOff of uPInst, one texel per instance: (linear rgb, 1) plain, or (tint, 0) stone:
-// the stone's colour times the tint, per channel.
+// Paint: from texel uPPaintOff of uPInst, one texel per instance: (linear rgb, 1) plain, or (tint, 0) stone: the
+// stone moved toward the slot's colour in OKLab (stoneTintLab, src/bake/oklab.ts).
 uniform int uPPaintOff;
 uniform float uPlainRough;
 
@@ -606,7 +606,7 @@ void main() {
       shade = 0.05 * uVariation * clamp(dot(pe - jj.yz, vec2(cos(a), sin(a))) / 300.0, -1.0, 1.0);
     }
     m.rgb *= 1.0 + 0.08 * uVariation * inst.w + shade;
-    m.rgb *= pt.rgb; // a stone slot's tint (1 when unpainted)
+    m.rgb = stoneTintLab(m.rgb, pt.rgb); // a stone slot's tint (none when unpainted)
     if (uVariation > 0.0) {
       vec3 lab = linToOklab(m.rgb);
       float c = cos(0.06 * uVariation * t.y), s = sin(0.06 * uVariation * t.y);

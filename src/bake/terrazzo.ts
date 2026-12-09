@@ -2,6 +2,7 @@
 // kept, and the terrazzo pass, which shades each sub-sample from it. Its own small programs: they share
 // the piece lookup with the marble pass but none of its vein, field or swirl code.
 
+import { OKLAB_LIB } from './oklab';
 import { EDGE_LIB, NOISE_LIB, PIECE_LIB } from './shaders';
 
 /** The three chip tiers as multiples of the size dial (the biggest tier). From Cleo's scans: size modes about
@@ -110,18 +111,32 @@ void main() {
   // direction so chips come out long (the scans' median aspect is about 1.7).
   float a = 6.2831853 * u01(hash3(h, 17u, 0u)), asp = 1.2 + 0.8 * u01(hash3(h, 19u, 0u));
   vec2 rel = x - cc, e = mat2(cos(a), sin(a), -sin(a), cos(a)) * rel;
-  float ds = min(border, mix(1e3, 0.62 * cell / asp + 0.1 * cell - abs(e.y), gk * (1.0 - uShape)));
-  ds += (pnoise(x, uSlab, min(0.15 * cell, 2.0), h) - 0.5) * 2.0 * min(0.04 * cell, 0.4) * gk * (1.0 - uShape);
+  // (A cut is whole or none: the chance of each grows with the gap and toward shard. Mixing a cut toward "none"
+  // would only move it off the chip.)
+  float fk = gk * (1.0 - uShape);
+  float ds = u01(hash3(h, 41u, 0u)) < fk ? min(border, 0.62 * cell / asp + 0.1 * cell - abs(e.y)) : border;
+  // Fracture: 1–3 straight cuts across the chip, each a random direction at 0.12–0.42 of a cell from the site, so
+  // shards get acute corners, wedges and long straight sides instead of the cell's blunt 110–130° ones.
+  if (fk > 0.0) {
+    int cuts = 1 + int(hash3(h, 31u, 0u) % 3u);
+    for (int c = 0; c < 3; c++) if (c < cuts) {
+      uint hc = hash3(h, 37u, uint(c));
+      float an = 6.2831853 * u01(hc);
+      float off = (0.12 + 0.3 * u01(hash3(hc, 1u, 0u))) * cell;
+      if (u01(hash3(hc, 2u, 0u)) < fk) ds = min(ds, off - dot(rel, vec2(cos(an), sin(an))));
+    }
+  }
+  ds += (pnoise(x, uSlab, min(0.15 * cell, 2.0), h) - 0.5) * 2.0 * min(0.04 * cell, 0.4) * fk;
   // The site's distance to the border of every tier's cell it sits in: about the chip's inner radius.
   float bc = 1e20;
   for (int t = 0; t < 3; t++) if (t <= used) bc = min(bc, cellDist(cc, fcs[t], mgs[t], uSlab / ns[t], ns[t], ss[t], ja));
   float d = ds;
-  if (uShape > 0.0) {
+  if (uShape > 0.1) {
     // Pebble: the chip cut by an ellipse round its site, shrinking with the shape dial from past the cell's corners
     // (corners rounded) to about the largest that fits inside every tier's cell the site sits in (a whole pebble, at
     // most flattened a little against a wall). The cut of two convex shapes is convex: never a crescent.
     float ap = mix(asp, 1.0 + 0.5 * (asp - 1.0), uShape);
-    float r = mix(0.9 * cell, clamp(bc, 0.0, 0.45 * cell) + 0.12 * cell, uShape);
+    float r = mix(1.2 * cell, clamp(bc, 0.0, 0.45 * cell) + 0.12 * cell, (uShape - 0.1) / 0.9);
     d = min(ds, r - length(vec2(e.x, e.y * ap)));
   }
   // Each chip eroded by its own share of the gap (0.45–2.1 × half the gap, mean 1): chips float at uneven spacing,
@@ -146,14 +161,14 @@ void main() {
  * sand grain, chip dust and air holes. Out: (Σ w·rgb, Σ w·roughness) / n, linear; compiled with RELIEF instead
  * (Σ w·height offset in mm, 0, 0, 0) / n: chips stand proud, holes sink.
  */
-export const TERRAZZO_FRAG = `${EDGE_LIB}${NOISE_LIB}${PIECE_LIB}
+export const TERRAZZO_FRAG = `${EDGE_LIB}${NOISE_LIB}${PIECE_LIB}${OKLAB_LIB}
 uniform vec2 uSlab, uSlab1;          // the chip slab, and the extent (poured, wrapping pieces)
 uniform sampler2D uChipF, uChipF1;   // their chip fields
 uniform vec2 uChipN, uChipN1;        // texels a side
 uniform int uPoured, uDebug;
 uniform int uChipCount;
 uniform float uChipCum[4];           // cumulative shares, the last 1
-uniform vec3 uChipCol[4];            // linear colour, or a swatch slot's tint
+uniform vec3 uChipCol[4];            // linear colour, or a swatch slot's stone tint (stoneTintLab)
 uniform int uChipSw[4];              // 1: the slot reads its swatch
 uniform sampler2D uSw0, uSw1, uSw2, uSw3;
 uniform vec2 uSwMm[4];
@@ -191,7 +206,7 @@ vec3 swatch(int k, vec2 uv, float lod) {
   return c;
 }
 // A slot's mean colour (for dust): the swatch's last mip, or its flat colour.
-vec3 slotMean(int k) { return uChipSw[k] == 1 ? swatch(k, vec2(0.5), 20.0) * uChipCol[k] : uChipCol[k]; }
+vec3 slotMean(int k) { return uChipSw[k] == 1 ? stoneTintLab(swatch(k, vec2(0.5), 20.0), uChipCol[k]) : uChipCol[k]; }
 // The nearest spot of a jittered grid of cellMm cells, each holding one with chance p, radius r0·(0.5–1), whole
 // (it may cross its cell's walls): (distance from its centre / its radius, its hash); x 1e9 when none is near.
 vec2 spot(vec2 q, vec2 slab, float cellMm, float p, float r0, uint s) {
@@ -235,7 +250,7 @@ vec3 chipColour(int k, uint h, vec2 q, vec2 rel, vec2 slab, bool wr1) {
     vec2 per = wr1 ? mix(uSwMm[k], uSlab1, step(uSlab1 + 0.5, uSwMm[k])) : uSwMm[k];
     c = swatch(k, uv / per, uSwLod[k]);
   }
-  return c * uChipCol[k];
+  return uChipSw[k] == 1 ? stoneTintLab(c, uChipCol[k]) : c * uChipCol[k];
 }
 void main() {
   ivec2 texel = ivec2(gl_FragCoord.xy);
@@ -315,7 +330,7 @@ void main() {
       float a = PI * i2.w;
       shade = 0.05 * uVariation * clamp(dot(pe - jj.yz, vec2(cos(a), sin(a))) / 300.0, -1.0, 1.0);
     }
-    col *= (1.0 + 0.08 * uVariation * inst.w + shade) * pt.rgb;
+    col = stoneTintLab(col * (1.0 + 0.08 * uVariation * inst.w + shade), pt.rgb);
     sum += wt * vec4(col, clamp(rough + 0.075 * uVariation * inst.w, 0.0, 1.0));
 #endif
   }
