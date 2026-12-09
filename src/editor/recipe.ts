@@ -2,10 +2,11 @@
 
 import { normalizeSeq, validateGeometry, type Geometry } from '../kernel/index';
 import { parseMaterial, type Marble } from './material';
+import { parsePaint, type Paint } from './paint';
 import { DEFAULT_SURFACE, parseSurface, type Surface } from './surface';
 
 /** `material` absent means the grey placeholder; the key is never present as undefined or null. */
-export interface Recipe { version: 1; geometry: Geometry; snapDensity: 2 | 3 | 4; surface: Surface; material?: Marble }
+export interface Recipe { version: 1; geometry: Geometry; snapDensity: 2 | 3 | 4; surface: Surface; material?: Marble; paint?: Paint }
 
 export const GREY_CUBE: Recipe = {
   version: 1,
@@ -58,19 +59,23 @@ export function parseRecipe(json: unknown): { recipe: Recipe } | { error: string
     }
     const recipe: Recipe = { version: 1, geometry, snapDensity: sd, surface: sf.surface };
     if (mt.material) recipe.material = mt.material;
+    const pt = parsePaint(cur.paint);
+    if ('error' in pt) return pt;
+    if (pt.paint && (pt.paint.slots.length > 0 || pt.paint.marks.length > 0)) recipe.paint = pt.paint;
     return { recipe };
   } catch {
     return { error: 'bad shape' };
   }
 }
 
-/** One higher than any seq in the geometry; 1 when there is none (seq 0 is the unstamped default). */
+/** One higher than any seq in the geometry or the paint marks; 1 when there is none (seq 0 is the unstamped default). */
 export function nextSeq(r: Recipe): number {
   const g = r.geometry;
   let m = 0;
   for (const s of g.strokes) m = Math.max(m, s.seq ?? 0);
   for (const e of g.erasures) m = Math.max(m, e.seq ?? 0);
   for (const x of g.roles) m = Math.max(m, x.at.seq ?? 0);
+  for (const k of r.paint?.marks ?? []) m = Math.max(m, k.at.seq);
   return m + 1;
 }
 
