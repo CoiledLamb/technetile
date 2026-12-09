@@ -289,7 +289,9 @@ uniform ivec3 uVOff;
 uniform ivec2 uVGrid, uVGrid1;
 
 uniform vec3 uBaseCol, uVeinCol, uFineCol;
-uniform float uCloud, uGrain, uContrast, uFracture, uRough;
+uniform float uCloud, uGrain, uContrast, uFracture, uRough, uVariation;
+// This piece's cloud and contrast: the stone's, moved per piece by the variation (set in main per sub-sample).
+float gCloud = 0.0, gContrast = 0.0, gShift = 0.0;
 uniform int uDebug;
 // The ground and wash fields of each network's slab (fieldFrag below), and the size of their texels in mm.
 uniform sampler2D uFieldG, uFieldV, uFieldG1, uFieldV1;
@@ -409,14 +411,14 @@ vec3 groundAt(vec2 q, bool w, out vec3 fv) {
   if (uSwirlOn == 1) {
     // Swirl stone: V holds the mineral map; it has no wash, seams or cracks of its own.
     fv = vec3(0.0);
-    vec3 sc = swirlGrade(fv4, tint, uCloud, uContrast);
+    vec3 sc = swirlGrade(fv4, tint, gCloud, gContrast, gShift);
     return sc * (1.0 + (0.12 * uGrain + 0.6 * uGrain * uGrain * uGrain) * grain * vec3(0.8, 1.0, 1.35));
   }
   fv = fv4.rgb;
   float luma = dot(uBaseCol, vec3(0.2126, 0.7152, 0.0722));
-  vec3 col = (uBaseCol + (uBaseCol - luma) * tint * 0.6 * uCloud) * (1.0 + (0.9 * uCloud + 1.1 * uCloud * uCloud * uCloud) * cloud);
+  vec3 col = (uBaseCol + (uBaseCol - luma) * tint * 0.6 * gCloud) * (1.0 + (0.9 * gCloud + 1.1 * gCloud * gCloud * gCloud) * cloud);
   // Dark specks are warmer than light ones: blue moves most, red least.
-  col = mix(col, uFineCol, fv.r * mix(0.35, 1.0, uContrast));
+  col = mix(col, uFineCol, fv.r * mix(0.35, 1.0, gContrast));
   // A strongly fractured stone has smoke in the fine colour hugging its cracks: the crack field read a few
   // mip levels coarser is that, blurred, for one more fetch.
   if (uFracture > 0.3) {
@@ -424,7 +426,7 @@ vec3 groundAt(vec2 q, bool w, out vec3 fv) {
     col = mix(col, uFineCol, min(1.0, 6.0 * smoke) * 0.75 * smoothstep(0.3, 0.7, uFracture));
   }
   col *= 1.0 + (0.12 * uGrain + 0.6 * uGrain * uGrain * uGrain) * grain * vec3(0.8, 1.0, 1.35);
-  return mix(col, uVeinCol, fv.g * uContrast * 0.85);
+  return mix(col, uVeinCol, fv.g * gContrast * 0.85);
 }
 
 // One vein segment's (bold, fine) at q: a crisp core box-filtered over the footprint, a soft halo, the
@@ -463,7 +465,7 @@ void veinSeg(vec2 q, int s, bool w, inout float bold, inout float fine, inout fl
   float side = gSide * sign(ab.x * qa.y - ab.y * qa.x);
   float hr = (vw + 0.8) * (side > 0.0 ? 1.4 : 0.55);
   // Contrast 0.5 is the plain strength; up to 1 it doubles a vein's intensity and halo, down to 0 it fades them.
-  float gain = 2.0 * uContrast;
+  float gain = 2.0 * gContrast;
   float halo = min(1.0, 0.3 * gain) * exp(-(dd * dd) / (hr * hr));
   // Wide veins read darker than thin ones.
   float v = min(1.0, it * gain * (0.75 + 0.5 * smoothstep(1.5, 16.0, vw))) * (core + (1.0 - core) * halo);
@@ -473,7 +475,7 @@ void veinSeg(vec2 q, int s, bool w, inout float bold, inout float fine, inout fl
 }
 
 vec4 finishVeins(vec3 ground, float bold, float fine, float crack) {
-  float gain = 2.0 * uContrast;
+  float gain = 2.0 * gContrast;
   if (gWash > 0.0) bold = max(bold, min(1.0, 0.3 * gain * gWash));
   bold = max(bold, min(1.0, gain * crack));
   gWash = 0.0;
@@ -554,6 +556,11 @@ void main() {
     bool wr = texelFetch(uPInst, at(2 * ix + 1, uPInstW), 0).x > 0.5;
     vec2 slab = wr ? uSlab1 : uSlab;
     vec2 qu = windowAt(inst, pe, jj.yz);
+    // Per piece: tones .w (lightness), t.x (chroma / contrast), t.y (hue / cloud), t.z (structure, gradient angle).
+    vec3 t = texelFetch(uPInst, at(2 * ix + 1, uPInstW), 0).yzw;
+    gContrast = clamp(uContrast * (1.0 + 0.6 * uVariation * t.x), 0.0, 1.0);
+    gCloud = clamp(uCloud * (1.0 + 0.8 * uVariation * t.y) + 0.15 * uVariation * t.z, 0.0, 1.0);
+    gShift = 0.07 * uVariation * t.z;
     if (si < 0) {
       if (fast && fineT) { // gather the veins near the texel, in the frame of the centre's bin
         qc = qu; qm = mod(qu, slab);
@@ -582,8 +589,23 @@ void main() {
     int k0 = useNear ? 0 : vStart(b, wr), k1 = useNear ? nn : vStart(b + 1, wr);
     for (int k = k0; k < k1; k++) veinSeg(q, useNear ? near[k] : vItem(k, wr), wr, bold, fine, disp);
     vec4 m = finishVeins(g, bold, fine, fv.b);
-    m.rgb *= (1.0 + 0.06 * inst.w) * pt.rgb;
-    m.a = clamp(m.a + 0.03 * inst.w, 0.0, 1.0);
+    // Per-piece variation (uVariation 0–1), on top of the cloud and contrast set above: a little lighter or darker,
+    // richer or greyer, warmer or cooler, and a soft shade across the piece (one end lighter, as glaze and stone
+    // drift); never on a wrapping piece, whose one window spans the extent.
+    float shade = 0.0;
+    if (!wr) {
+      float a = 3.14159265 * t.z;
+      shade = 0.05 * uVariation * clamp(dot(pe - jj.yz, vec2(cos(a), sin(a))) / 300.0, -1.0, 1.0);
+    }
+    m.rgb *= 1.0 + 0.08 * uVariation * inst.w + shade;
+    m.rgb *= pt.rgb; // a stone slot's tint (1 when unpainted)
+    if (uVariation > 0.0) {
+      vec3 lab = linToOklab(m.rgb);
+      float c = cos(0.06 * uVariation * t.y), s = sin(0.06 * uVariation * t.y);
+      lab.yz = mat2(c, s, -s, c) * lab.yz * (1.0 + 0.15 * uVariation * t.x);
+      m.rgb = oklabToLin(lab);
+    }
+    m.a = clamp(m.a + 0.075 * uVariation * inst.w, 0.0, 1.0);
     sum += wt * m;
 #endif
   }

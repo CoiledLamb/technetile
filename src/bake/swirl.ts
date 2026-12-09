@@ -540,7 +540,7 @@ void main() {
 /**
  * The grade, for the marble pass: the mineral map m (RGBA as above) to linear colour through the N-stop
  * OKLab ramp. Low-contrast deep↔mid folds from R and B, pale lift from G and A, then a C¹ roll-off at both
- * ends so threads sparkle without clipping flat. drift: a slow −0.5–0.5 noise for a faint hue wander.
+ * ends so threads sparkle without clipping flat. shift: a per-piece lift of the whole ramp (lighter or darker slab). drift: a slow −0.5–0.5 noise for a faint hue wander.
  */
 export const SWIRL_GRADE = /* glsl */ `
 uniform vec3 uStops[8];    // linear RGB, darkest first
@@ -582,13 +582,13 @@ float softRoll01(float x) {
   if (x < 0.16) { float d = 0.16 - x; return 0.16 - 0.16 * (d / (d + 0.16)); }
   return x;
 }
-vec3 swirlGrade(vec4 m, float drift, float cloud, float contrast) {
+vec3 swirlGrade(vec4 m, float drift, float cloud, float contrast, float shift) {
   const float billow = ${SWIRL_LOCKED.billow.toFixed(2)};
   float midBase  = 0.44 + (m.r - 0.5) * (0.48 + 0.16 * cloud);
   float darkPull = pow(m.b, 1.06) * mix(0.32, 0.52, contrast);
   float paleLift = pow(m.g, mix(1.02, 1.00, billow)) * mix(0.38, 0.58, contrast);
   float hairLift = m.a * mix(0.08, 0.22, contrast);
-  float t = softRoll01(0.46 + (midBase - darkPull + paleLift + hairLift - 0.46) * mix(0.84, 1.10, contrast));
+  float t = softRoll01(0.46 + shift + (midBase - darkPull + paleLift + hairLift - 0.46) * mix(0.84, 1.10, contrast));
   vec3 lab = linToOklab(swirlRamp(t));
   float hue = drift * 0.022 * cloud;
   lab.y += hue * 0.6;

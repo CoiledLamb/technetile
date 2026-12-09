@@ -182,7 +182,7 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     uSlab: { value: new Vector2() }, uSlab1: { value: new Vector2() }, uVGrid: { value: new Vector2(1, 1) }, uVGrid1: { value: new Vector2(1, 1) },
     uVSegs: { value: null }, uVIdx: { value: null }, uVSegsW: { value: 1 }, uVIdxW: { value: 1 }, uVSegOff1: { value: 0 }, uVOff: { value: new Vector3() },
     uBaseCol: { value: new Vector3() }, uVeinCol: { value: new Vector3() }, uFineCol: { value: new Vector3() },
-    uCloud: { value: 0 }, uGrain: { value: 0 }, uContrast: { value: 0 }, uFracture: { value: 0 }, uOne: { value: 1 }, uRough: { value: 0 }, uSeed: { value: 0 }, uDebug: { value: 0 },
+    uCloud: { value: 0 }, uGrain: { value: 0 }, uContrast: { value: 0 }, uFracture: { value: 0 }, uOne: { value: 1 }, uRough: { value: 0 }, uVariation: { value: 0 }, uSeed: { value: 0 }, uDebug: { value: 0 },
     uFieldG: { value: null }, uFieldV: { value: null }, uFieldG1: { value: null }, uFieldV1: { value: null }, uFieldMm: { value: 1 },
     uStops: { value: Array.from({ length: 8 }, () => new Vector3()) }, uStopPos: { value: new Array<number>(8).fill(1) }, uStopCount: { value: 2 }, uSwirlOn: { value: 0 },
     uPPaintOff: { value: 0 }, uPlainRough: { value: PLACEHOLDER.piece.roughness },
@@ -334,6 +334,7 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     u.uContrast.value = m.contrast;
     u.uFracture.value = m.fracture;
     u.uRough.value = FINISH_ROUGH[m.finish];
+    u.uVariation.value = m.variation;
     u.uSeed.value = m.seed >>> 0;
     u.uSwirlOn.value = m.swirl > 0 ? 1 : 0;
     const gs = gradeStops(stopsOf(m), linearColour);
