@@ -16,7 +16,10 @@ export type SnapRef =
   // The point a fraction f along stroke s, in its period translate nearest `near`: a segment from p
   // to q, an arc from `from` to `to` counter-clockwise, a full circle counter-clockwise from the
   // skeleton's own x axis. A periodic line has none. Like x-snaps, it sees s before erasures.
-  | { k: 'p'; s: string; f: Rat; near: Vec2 };
+  | { k: 'p'; s: string; f: Rat; near: Vec2 }
+  // A fixed point at `near` (lattice coords): what an x- or p-snap becomes when the guide it hung
+  // on is removed. It follows the lattice (cell size), not the strokes it once met.
+  | { k: 'f'; near: Vec2 };
 
 // `seq` (spec §12.4) is the edit stamp: a non-negative safe integer, one higher than any `seq`
 // already in the recipe when the editor made the item. A stroke without `seq` counts as 0; an

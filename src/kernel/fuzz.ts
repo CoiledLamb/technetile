@@ -70,7 +70,7 @@ export function randomGeometry(rng: Rng, preset: Skeleton): Geometry {
 
   const gridPoint = (): SnapRef => {
     const cell: [number, number] = [-1 + int(rng, N + 2), -1 + int(rng, M + 2)];
-    return pick(rng, gridSnapCandidates(skeleton, density, cell));
+    return pick(rng, gridSnapCandidates(skeleton, density, cell, { interior: false }));
   };
   // The repeat unit's bounding box in mm: the window for x-snap candidates.
   const corners = ([[0, 0], [N, 0], [0, M], [N, M]] as Vec2[]).map(c => fromLattice(skeleton, c));

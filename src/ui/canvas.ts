@@ -45,7 +45,8 @@ export interface CanvasHandle {
   fit(): void;
   centreOn(p: Vec2): void;                  // pan so the mm point is at the centre; scale unchanged
   spaceHeld(): boolean;
-  setSpace(held: boolean): void;            // Space held: primary drag pans; cursor grab
+  setSpace(held: boolean): void;
+  setShowGuides(on: boolean): void;         // guides drawn or not (view only); repaints            // Space held: primary drag pans; cursor grab
   readonly canvas: HTMLCanvasElement;
   view(): View;
   redrawMs(): number;                     // one full redraw now, its performance.now() delta
@@ -271,7 +272,7 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
       c.strokeStyle = colors.guide;
       c.lineWidth = px(WIDTH.ink);
       c.setLineDash(DASH_GUIDE.map(px));
-      for (const [i, j] of guideCopies) { place(c, i, j); c.stroke(p.guides); }
+      if (showGuides) for (const [i, j] of guideCopies) { place(c, i, j); c.stroke(p.guides); }
       c.setLineDash([]);
       // A sliver is hatched whole in the accent (a solid tint would read as selected). Hatch lines
       // are in device px, under a clip in mm.
@@ -395,6 +396,7 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   let scrub: { id: number; x: number; y: number } | null = null; // primary drag a handler took (erase scrub)
   let space = false;
+  let showGuides = true;
   const setCursor = (): void => { canvas.style.cursor = pan ? 'grabbing' : space ? 'grab' : ''; };
   canvas.addEventListener('pointerdown', e => {
     canvas.focus({ preventScroll: true });
@@ -510,6 +512,7 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
       schedule();
     },
     invalidate() { baseKey = null; tileKey = null; schedule(); },
+    setShowGuides(on) { if (showGuides === on) return; showGuides = on; baseKey = null; tileKey = null; schedule(); },
     fit() { doFit(); schedule(); },
     centreOn(p) { view = { ...view, cx: p[0], cy: p[1] }; schedule(); },
     setSpace(held) {
