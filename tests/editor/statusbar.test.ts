@@ -67,23 +67,23 @@ test('the bar groups its buttons by kind: draw, edit, guide, mode, history, view
 test('channel buttons sit in their own host (the 3D stage head), not the bar', () => {
   const { host, mapsHost } = setup();
   expect(mapsHost.children.map(c => c.className)).toEqual(['grpb maps']);
-  expect(mapsHost.children[0].children.map(b => b.text())).toEqual(['lit', 'ALB', 'NRM', 'HGT', 'RGH', 'AO']);
-  expect(host.all().some(c => /^(lit|ALB)$/.test(c.text()))).toBe(false);
+  expect(mapsHost.children[0].children.map(b => b.text())).toEqual(['lit1', 'ALB2', 'NRM3', 'HGT4', 'RGH5', 'AO6']); // each shows its key, as the tools do
+  expect(host.all().some(c => /^(lit|ALB)\d?$/.test(c.text()))).toBe(false);
 });
 
 test('channel buttons fire onChannel and follow setChannel', () => {
   const { mapsHost, bar, button, calls, focusCanvas } = setup();
   const pressed = () => mapsHost.all().filter(c => c.attrs['aria-pressed'] === 'true' && /^(lit|albedo|normal|height|roughness|ambient occlusion)/.test(c.label())).map(c => c.attrs['aria-label']);
   expect(pressed()).toEqual(['lit']);
-  const b = button('albedoALB');
+  const b = button('albedoALB2');
   expect(b.title).toBe('albedo (2)');
-  expect(b.text()).toBe('ALB');
-  button('ambient occlusionAO').fire('click');
+  expect(b.text()).toBe('ALB2');
+  button('ambient occlusionAO6').fire('click');
   expect(calls).toEqual(['channel ao']);
   expect(focusCanvas).toHaveBeenCalledTimes(1);
   bar.setChannel('height');
   expect(pressed()).toEqual(['height']);
-  expect(button('ambient occlusionAO').title).toBe('ambient occlusion (6)');
+  expect(button('ambient occlusionAO6').title).toBe('ambient occlusion (6)');
 });
 
 test('every bar button does its action, then hands focus back to the canvas', () => {
