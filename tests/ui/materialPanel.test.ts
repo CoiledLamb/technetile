@@ -40,7 +40,7 @@ function setup(start: Recipe = GREY_CUBE) {
   const byLabel = (l: string) => host.all().find(e => e.attrs['aria-label'] === l)!;
   const button = (text: string) => host.all().find(e => e.tag === 'button' && e.textContent === text)!;
   const rows = host.children.filter(c => c.className.startsWith('row') && c.attrs['data-material'] !== 'terrazzo');
-  const tzRows = host.children.filter(c => c.attrs['data-material'] === 'terrazzo');
+  const tzRows = host.children.filter(c => c.className.startsWith('row') && c.attrs['data-material'] === 'terrazzo');
   const err = host.children.find(c => c.className === 'sd-err')!;
   return { host, panel, byLabel, button, rows, tzRows, err, commits, previews, set: (r: Recipe) => { present = r; panel.sync(r); } };
 }
@@ -180,11 +180,15 @@ test('terrazzo: choosing it commits the default; its rows show, marble\'s hide; 
   expect(rows.slice(1).every(r => r.hidden)).toBe(true);
   const label = (r: FakeEl) => r.children[0].textContent;
   const shown = () => tzRows.filter(r => !r.hidden).map(label);
-  expect(shown()).toEqual(['preset', 'binder', 'chips', '', 'size', 'spread', 'density', 'shard↔pebble', 'polish', 'scatter', 'layout', '']);
+  expect(shown()).toEqual(['preset', 'binder', 'chips', 'size', 'spread', 'density', 'shape', 'polish', 'scatter', 'layout']);
   byLabel('more terrazzo controls').fire('click');
-  expect(shown()).toContain('air holes');
+  expect(shown()).toContain('holes');
   type(byLabel('density'), '0.4', 'change');
   expect(commits.at(-1)!.material).toMatchObject({ type: 'terrazzo', density: 0.4 });
+  type(byLabel('chip 1 source'), 'marble:verde', 'change');
+  expect((commits.at(-1)!.material as { chips: unknown[] }).chips[0]).toMatchObject({ source: 'marble', marble: 'verde' });
+  type(byLabel('chip 2 share'), '50', 'change');
+  expect((commits.at(-1)!.material as { chips: { share: number }[] }).chips[1].share).toBe(0.5);
   byLabel('add chip').fire('click');
   expect((commits.at(-1)!.material as { chips: unknown[] }).chips).toHaveLength(4);
   button('marble').fire('click');

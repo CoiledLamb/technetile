@@ -59,6 +59,7 @@ export function createMaterialPanel(host: HTMLElement, d: MaterialPanelDeps): { 
     else if (r.material?.type !== v) apply({ recipe: { ...r, material: structuredClone(v === 'marble' ? MARBLE_DEFAULT : TERRAZZO_DEFAULT) } });
   });
   type.el.setAttribute('aria-label', 'material');
+  type.el.className = 'seg fit'; // three words in one row: each as wide as its word, so 'terrazzo' isn't clipped
 
   // Presets: choosing one sets every look field (seed and flow stay); any later edit shows 'custom'.
   const presetSel = mk('select', '');
