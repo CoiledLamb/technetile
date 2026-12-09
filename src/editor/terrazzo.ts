@@ -2,7 +2,7 @@
 //
 // Chips come in three size tiers packed without overlap (the baker's chip field), each chip from one of 2–4
 // slots: a flat colour, a marble preset tinted toward the slot's colour, or the recipe's own tile. The scatter
-// dial runs from a slab broken in place (breccia: one source, veins line up across the cracks) through crazy
+// dial runs from a slab broken in place (one source, veins line up across the cracks) through crazy
 // paving to terrazzo (chips shuffled, turned and mixed between slots).
 
 import { MARBLE_PRESETS, type PresetName } from './material';
@@ -44,7 +44,7 @@ export interface Terrazzo {
   gapMm: number;
   /** Fine chip dust in the binder, 0–1. */
   dust: number;
-  /** 0 breccia (broken in place) – 0.5 crazy paving – 1 terrazzo (shuffled). */
+  /** 0 broken in place – 0.5 crazy paving – 1 terrazzo (shuffled). */
   scatter: number;
   /** One slab poured across the joints (true), or each tile its own window (false). */
   poured: boolean;
@@ -74,7 +74,7 @@ export const TERRAZZO_DEFAULT: Terrazzo = {
 };
 
 /** Named starting points; each sets everything but the seed. Names are ours (no store listing's). */
-export type TerrazzoPresetName = 'classic' | 'venetian' | 'cement' | 'cream concrete' | 'salt and pepper' | 'exposed aggregate' | 'granite' | 'breccia' | 'trencadis';
+export type TerrazzoPresetName = 'classic' | 'venetian' | 'cement' | 'cream concrete' | 'salt and pepper' | 'exposed aggregate' | 'granite' | 'palladiana' | 'trencadis';
 export type TerrazzoPreset = Omit<Terrazzo, 'type' | 'seed'>;
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 const chip = (colour: string, share: number, source: ChipSource = 'colour', marble?: PresetName): ChipSlot =>
@@ -111,7 +111,9 @@ export const TERRAZZO_PRESETS: Record<TerrazzoPresetName, TerrazzoPreset> = {
     binder: { colour: '#8c8580', cloud: 0.1, grain: 0.8, holes: 0 }, polish: 0.9, relief: 0, variation: 0.1,
     chips: [chip('#c9c5c0', 0.4), chip('#1f1f20', 0.35), chip('#8c8580', 0.25)],
   },
-  breccia: {
+  // Palladiana: big broken marble pieces in a coloured matrix. (True breccia, marble clasts in a veined marble
+  // matrix, is the marble side's.)
+  palladiana: {
     sizeMm: 40, spread: 0.7, density: 1, shape: 0.05, gapMm: 1, dust: 0.2, scatter: 0.15, poured: true,
     binder: { colour: '#5e4a3e', cloud: 0.3, grain: 0.3, holes: 0.05 }, polish: 0.9, relief: 0, variation: 0.15,
     chips: [chip('#dedbd4', 0.85, 'marble', 'calacatta'), chip('#6b6862', 0.15, 'marble', 'grigio')],

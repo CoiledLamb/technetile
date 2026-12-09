@@ -66,15 +66,15 @@ describe('baker: terrazzo', () => {
 
   const planks: Geometry = { ...GREY_CUBE.geometry, erasures: [{ stroke: 'sk.v.0.0', near: [0, 0.5] }] };
   const marbled = tz({ variation: 0, relief: 0.6, chips: [{ colour: '#dedbd4', share: 1, source: 'marble', marble: 'calacatta' }, { colour: '#5d5b58', share: 1, source: 'colour' }] });
-  const breccia = { ...structuredClone(TERRAZZO_PRESETS.breccia), type: 'terrazzo', seed: 3, variation: 0 } as Terrazzo;
+  const palladiana = { ...structuredClone(TERRAZZO_PRESETS.palladiana), type: 'terrazzo', seed: 3, variation: 0 } as Terrazzo;
   test.each([
     ['per tile', GREY_CUBE.geometry, tz({ variation: 0 }), 2],
     ['endless planks', planks, tz({ variation: 0 }), 2],
     ['endless planks, marble chips', planks, { ...marbled, scatter: 0 }, 2],
     ['poured, marble chips, relief', GREY_CUBE.geometry, { ...marbled, poured: true }, 2],
-    ['breccia', GREY_CUBE.geometry, breccia, 2],
+    ['palladiana', GREY_CUBE.geometry, palladiana, 2],
     // An extent that isn't the old fixed swatch's divisor: the swatch must follow the chip domain.
-    ['breccia over 5×5 tiles', GREY_CUBE.geometry, breccia, 5],
+    ['palladiana over 5×5 tiles', GREY_CUBE.geometry, palladiana, 5],
   ] as const)('maps wrap without a seam: %s', (_n, g, t, e) => {
     const built = builtOf({ ...GREY_CUBE, geometry: g });
     withMaps(baker.bake({ built, surface: surf({ extent: [e, e] }), sizePx: [128, 128], material: t }), m => {

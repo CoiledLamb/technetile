@@ -46,7 +46,7 @@ export function createTerrazzoRows(c: TerrazzoCtx): { front: HTMLElement[]; more
   sliders.shape.title = 'shard \u2194 pebble';
   sliders.relief.title = 'relief: binder proud (\u2212) \u2194 chips proud (+)';
   sliders.variation.title = 'how much each piece differs from the next';
-  sliders.scatter.title = 'scatter: breccia (0) \u2194 crazy paving \u2194 terrazzo (1)';
+  sliders.scatter.title = 'scatter: broken in place (0) \u2194 crazy paving \u2194 terrazzo (1)';
   const binder = {} as Record<BinderSlider, HTMLInputElement>;
   for (const k of ['cloud', 'grain', 'holes'] as BinderSlider[]) binder[k] = range(k === 'holes' ? 'air holes' : k, 0, v => ({ binder: { [k]: v } }));
 
