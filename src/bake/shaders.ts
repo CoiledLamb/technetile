@@ -795,6 +795,10 @@ void main() {
     float frayAmp = mix(0.42, 0.16, st);
     float t = wq.y / slab.y * nl + 1.6 * (nMacro - 0.5) + frayAmp * (0.65 * (nFlow - 0.5) + 0.35 * (nFray - 0.5)) + 0.08 * (nMicro - 0.5);
 
+    // Uneven spacing: remap t by a slow 1-D noise of itself (period nl, so it tiles; slope < 1, so it stays in order),
+    // so some layers are thick and runs of others are hairline thin. In shear zones layers tear and offset.
+    t += 1.1 * (pnoise(vec2(t * slab.x / nl, 0.0), slab, vec2(1.6 * slab.x / nl), uSeed + 105u) - 0.5);
+    t += 0.7 * st * (nFray - 0.5);
     // Layer index wrapped mod nl, so a stroke's ±slab jump at the wrap never seams.
     int nli = int(nl), idi = int(floor(t)) % nli;
     if (idi < 0) idi += nli;
