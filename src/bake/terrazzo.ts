@@ -145,30 +145,39 @@ void chipAt(vec2 q, bool w, out float d, out float id, out vec2 rel) {
   id = t.g;
   rel = t.ba + q - (ni + 0.5) * slab / n;
 }
+// One return per function: D3D's compiler warns (X4000) on early returns from a branch chain.
 vec3 swatch(int k, vec2 uv, float lod) {
-  if (k == 0) return textureLod(uSw0, uv, lod).rgb;
-  if (k == 1) return textureLod(uSw1, uv, lod).rgb;
-  if (k == 2) return textureLod(uSw2, uv, lod).rgb;
-  return textureLod(uSw3, uv, lod).rgb;
+  vec3 c;
+  if (k == 0) c = textureLod(uSw0, uv, lod).rgb;
+  else if (k == 1) c = textureLod(uSw1, uv, lod).rgb;
+  else if (k == 2) c = textureLod(uSw2, uv, lod).rgb;
+  else c = textureLod(uSw3, uv, lod).rgb;
+  return c;
 }
 // A slot's mean colour (for dust): the swatch's last mip, or its flat colour.
 vec3 slotMean(int k) { return uChipSw[k] == 1 ? swatch(k, vec2(0.5), 20.0) * uChipCol[k] : uChipCol[k]; }
 int slotOf(uint h) {
-  if (u01(hash3(h, 5u, 0u)) >= smoothstep(0.5, 1.0, uScatter)) return 0;
-  float u = u01(h);
-  for (int k = 0; k < uChipCount; k++) if (u < uChipCum[k]) return k;
-  return uChipCount - 1;
+  int s = 0;
+  if (u01(hash3(h, 5u, 0u)) < smoothstep(0.5, 1.0, uScatter)) {
+    float u = u01(h);
+    s = uChipCount - 1;
+    for (int k = uChipCount - 2; k >= 0; k--) if (u < uChipCum[k]) s = k;
+  }
+  return s;
 }
 vec3 chipColour(int k, uint h, vec2 q, vec2 rel, vec2 slab) {
+  vec3 c;
   if (uChipSw[k] == 0) {
     float jit = 1.0 + 0.16 * (u01(hash3(h, 9u, 0u)) - 0.5);
     float gr = 1.0 + 0.08 * (pnoise(q, slab, 0.6, h) - 0.5) + 0.06 * (pnoise(q, slab, 3.0, h + 1u) - 0.5);
-    return uChipCol[k] * jit * gr;
+    c = jit * gr * vec3(1.0);
+  } else {
+    float th = uScatter * (2.0 * u01(hash3(h, 1u, 0u)) - 1.0) * PI;
+    vec2 o = uScatter * vec2(u01(hash3(h, 2u, 0u)), u01(hash3(h, 3u, 0u))) * uSwMm[k];
+    vec2 uv = q - rel + o + mat2(cos(th), sin(th), -sin(th), cos(th)) * rel;
+    c = swatch(k, uv / uSwMm[k], uSwLod[k]);
   }
-  float th = uScatter * (2.0 * u01(hash3(h, 1u, 0u)) - 1.0) * PI;
-  vec2 o = uScatter * vec2(u01(hash3(h, 2u, 0u)), u01(hash3(h, 3u, 0u))) * uSwMm[k];
-  vec2 uv = q - rel + o + mat2(cos(th), sin(th), -sin(th), cos(th)) * rel;
-  return swatch(k, uv / uSwMm[k], uSwLod[k]) * uChipCol[k];
+  return c * uChipCol[k];
 }
 // A spot in a jittered grid of cellMm cells: (distance from its centre / its radius, its hash); radius 0 when the
 // cell has none (chance p).
