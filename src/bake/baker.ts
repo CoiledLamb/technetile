@@ -455,7 +455,9 @@ export function createBaker(renderer: WebGLRenderer): Baker {
   /** Each chip slot's swatch (null for a flat colour), drawn before the bake's own passes set their uniforms. */
   // Swatches this bake doesn't use are let go (a 2048² mipmapped swatch is about 44 MB).
   function swatchesFor(t: Terrazzo, req: BakeRequest, domain: [number, number]): (Swatch | null)[] {
-    const out = t.chips.map(c => (c.source === 'marble' && c.marble ? marbleSwatch(c.marble, domain) : c.source === 'tile' ? tileSwatch(req) : null));
+    // An unpainted tile is the grey placeholder: a tile chip then shows its own colour instead.
+    const unpaintedTile = !(req.paint ?? []).some(p => p !== null);
+    const out = t.chips.map(c => (c.source === 'marble' && c.marble ? marbleSwatch(c.marble, domain) : c.source === 'tile' && !unpaintedTile ? tileSwatch(req) : null));
     for (const old of swatchCache.filter(c => !out.includes(c))) old.dispose();
     swatchCache = swatchCache.filter(c => out.includes(c));
     return out;

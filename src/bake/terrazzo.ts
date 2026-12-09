@@ -112,20 +112,27 @@ void main() {
   vec2 rel = x - cc, e = mat2(cos(a), sin(a), -sin(a), cos(a)) * rel;
   float ds = min(border, mix(1e3, 0.62 * cell / asp + 0.1 * cell - abs(e.y), gk * (1.0 - uShape)));
   ds += (pnoise(x, uSlab, min(0.15 * cell, 2.0), h) - 0.5) * 2.0 * min(0.04 * cell, 0.4) * gk * (1.0 - uShape);
+  // The site's distance to the border of every tier's cell it sits in: about the chip's inner radius.
+  float bc = 1e20;
+  for (int t = 0; t < 3; t++) if (t <= used) bc = min(bc, cellDist(cc, fcs[t], mgs[t], uSlab / ns[t], ns[t], ss[t], ja));
   float d = ds;
   if (uShape > 0.0) {
     // Pebble: the chip cut by an ellipse round its site, shrinking with the shape dial from past the cell's corners
     // (corners rounded) to about the largest that fits inside every tier's cell the site sits in (a whole pebble, at
     // most flattened a little against a wall). The cut of two convex shapes is convex: never a crescent.
-    float bc = 1e20;
-    for (int t = 0; t < 3; t++) if (t <= used) bc = min(bc, cellDist(cc, fcs[t], mgs[t], uSlab / ns[t], ns[t], ss[t], ja));
     float ap = mix(asp, 1.0 + 0.5 * (asp - 1.0), uShape);
     float r = mix(0.9 * cell, clamp(bc, 0.0, 0.45 * cell) + 0.12 * cell, uShape);
     d = min(ds, r - length(vec2(e.x, e.y * ap)));
   }
-  d -= g;
+  // Each chip eroded by its own share of the gap (0.45–2.1 × half the gap, mean 1): chips float at uneven spacing,
+  // as the scans' wide spread of gaps; still none at gap 0.
+  float ue = u01(hash3(h, 29u, 0u));
+  float ge = g * (0.45 + 1.65 * ue * ue);
+  d -= ge;
+  // A sliver (a cell cut thin by its parents, or a site outside its cell) would read as a crumb in the binder: dropped.
+  bool sliver = bc - ge < 0.08 * cell * gk;
   // A dropped chip: binder, its distance about the one to the chips around, so the bilinear read can't bite them.
-  if (u01(hash3(h, 13u, 0u)) >= uDensity) d = -(max(border, 0.0) + g);
+  if (sliver || u01(hash3(h, 13u, 0u)) >= uDensity) d = -(max(border, 0.0) + g);
   pc_fragColor = vec4(clamp(d, -50.0, 50.0), float(h >> 21) / 2048.0, rel);
 }
 `;
@@ -269,10 +276,10 @@ void main() {
     uint h = hash3(uint(idf * 2048.0 + 0.5), 29u, uSeed);
 #ifdef RELIEF
     // Never above the piece's top (0), so the height range stays the surface's: the worn one of chips and binder sinks.
-    // Depth 1.5·|relief|^1.5 mm (0.53 mm at ±0.5, 1.5 at ±1); the step wide enough to read at the texel.
+    // Depth 1.5·|relief|^1.5 mm (0.53 mm at ±0.5, 1.5 at ±1); a crisp step (the sub-samples smooth it), not a chamfer.
     float dep = 1.5 * pow(abs(uRelief), 1.5);
     float hb = uRelief > 0.0 ? -dep : 0.0, hc = uRelief < 0.0 ? -dep : 0.0;
-    float ht = mix(hb, hc, smoothstep(0.0, max(0.8, 1.5 * length(uTexel)), d));
+    float ht = mix(hb, hc, smoothstep(0.0, max(0.3, 0.5 * length(uTexel)), d));
     if (d <= 0.0) {
       vec2 ho = spot(q, slab, HOLE_CELL, HOLE_P * uHoles, HOLE_R, uSeed + 41u);
       if (ho.x < 1.0) ht -= 0.5 * sqrt(1.0 - ho.x * ho.x);

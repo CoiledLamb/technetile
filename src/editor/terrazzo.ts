@@ -82,14 +82,14 @@ const chip = (colour: string, share: number, source: ChipSource = 'colour', marb
 export const TERRAZZO_PRESETS: Record<TerrazzoPresetName, TerrazzoPreset> = {
   classic: { ...withoutType(TERRAZZO_DEFAULT) },
   venetian: {
-    sizeMm: 14, spread: 0.6, density: 0.95, shape: 0.3, gapMm: 2, dust: 0.5, scatter: 1, poured: false,
+    sizeMm: 14, spread: 0.6, density: 1, shape: 0.08, gapMm: 1, dust: 0.5, scatter: 1, poured: true,
     binder: { colour: '#cbbfa8', cloud: 0.3, grain: 0.45, holes: 0.15 }, polish: 0.85, relief: 0, variation: 0.25,
-    chips: [chip('#efe6d6', 0.35, 'marble', 'crema'), chip('#9e3b33', 0.2, 'marble', 'rosso'), chip('#3f6b4e', 0.25, 'marble', 'verde'), chip('#2a2724', 0.2)],
+    chips: [chip('#efe6d6', 0.35, 'marble', 'crema'), chip('#8a1a14', 0.2, 'marble', 'rosso'), chip('#2f4a3a', 0.25, 'marble', 'verde'), chip('#2a2724', 0.2)],
   },
   cement: {
     sizeMm: 7, spread: 0.5, density: 0.9, shape: 0.2, gapMm: 1.5, dust: 0.5, scatter: 1, poured: false,
     binder: { colour: '#8f8f8c', cloud: 0.25, grain: 0.5, holes: 0.4 }, polish: 0.55, relief: -0.3, variation: 0.15,
-    chips: [chip('#e8e8e4', 0.4), chip('#4b4c4e', 0.35), chip('#b7b8b6', 0.25)],
+    chips: [chip('#c4c4bf', 0.4), chip('#626366', 0.35), chip('#a3a4a1', 0.25)],
   },
   'cream concrete': {
     sizeMm: 4, spread: 0.4, density: 0.15, shape: 0.6, gapMm: 1, dust: 0.3, scatter: 1, poured: true,
@@ -97,28 +97,28 @@ export const TERRAZZO_PRESETS: Record<TerrazzoPresetName, TerrazzoPreset> = {
     chips: [chip('#d8d3c8', 0.6), chip('#9c968b', 0.4)],
   },
   'salt and pepper': {
-    sizeMm: 5, spread: 0.5, density: 0.55, shape: 0.5, gapMm: 1.2, dust: 0.8, scatter: 1, poured: true,
+    sizeMm: 5, spread: 0.5, density: 0.55, shape: 0.5, gapMm: 1.2, dust: 0.2, scatter: 1, poured: true,
     binder: { colour: '#a9a6a0', cloud: 0.4, grain: 0.6, holes: 0.4 }, polish: 0.45, relief: 0, variation: 0.1,
     chips: [chip('#efeee9', 0.5), chip('#2d2d2e', 0.35), chip('#8a8782', 0.15)],
   },
   'exposed aggregate': {
-    sizeMm: 12, spread: 0.5, density: 1, shape: 0.9, gapMm: 2.5, dust: 0.3, scatter: 1, poured: true,
+    sizeMm: 12, spread: 0.7, density: 1, shape: 0.45, gapMm: 0.3, dust: 0.5, scatter: 1, poured: true,
     binder: { colour: '#8f8b84', cloud: 0.3, grain: 0.8, holes: 0.3 }, polish: 0, relief: 1, variation: 0.15,
     chips: [chip('#b59f84', 0.4), chip('#6e6862', 0.35), chip('#d8cdbd', 0.25)],
   },
   granite: {
-    sizeMm: 6, spread: 0.5, density: 1, shape: 0.05, gapMm: 0, dust: 0.9, scatter: 1, poured: false,
-    binder: { colour: '#3b3a3a', cloud: 0.1, grain: 0.8, holes: 0 }, polish: 0.9, relief: 0, variation: 0.1,
+    sizeMm: 6, spread: 0.5, density: 1, shape: 0.05, gapMm: 0, dust: 0.1, scatter: 1, poured: false,
+    binder: { colour: '#8c8580', cloud: 0.1, grain: 0.8, holes: 0 }, polish: 0.9, relief: 0, variation: 0.1,
     chips: [chip('#c9c5c0', 0.4), chip('#1f1f20', 0.35), chip('#8c8580', 0.25)],
   },
   breccia: {
-    sizeMm: 40, spread: 0.7, density: 1, shape: 0.05, gapMm: 1, dust: 0.2, scatter: 0, poured: true,
-    binder: { colour: '#5a5852', cloud: 0.3, grain: 0.3, holes: 0.05 }, polish: 0.9, relief: 0, variation: 0.15,
-    chips: [chip('#dedbd4', 0.85, 'marble', 'calacatta'), chip('#8f8a82', 0.15)],
+    sizeMm: 40, spread: 0.7, density: 1, shape: 0.05, gapMm: 1, dust: 0.2, scatter: 0.15, poured: true,
+    binder: { colour: '#5e4a3e', cloud: 0.3, grain: 0.3, holes: 0.05 }, polish: 0.9, relief: 0, variation: 0.15,
+    chips: [chip('#dedbd4', 0.85, 'marble', 'calacatta'), chip('#6b6862', 0.15, 'marble', 'grigio')],
   },
   trencadis: {
-    sizeMm: 45, spread: 0.3, density: 1, shape: 0, gapMm: 4, dust: 0, scatter: 0.45, poured: true,
-    binder: { colour: '#d8d5cd', cloud: 0.15, grain: 0.3, holes: 0.05 }, polish: 0.85, relief: 0.6, variation: 0.1,
+    sizeMm: 45, spread: 0.3, density: 1, shape: 0, gapMm: 2.5, dust: 0, scatter: 0.45, poured: true,
+    binder: { colour: '#d8d5cd', cloud: 0.15, grain: 0.3, holes: 0.05 }, polish: 0.85, relief: 0.3, variation: 0.1,
     chips: [chip('#ffffff', 0.85, 'tile'), chip('#2f5d8a', 0.15)],
   },
 };
