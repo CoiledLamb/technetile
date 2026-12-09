@@ -21,7 +21,7 @@ function builtOf(geometry: Geometry): Built {
   const cellSymmetries = buildArrangement({ skeleton: geometry.skeleton, repeat: [1, 1], strokes: [], erasures: [], roles: [] }).classified.symmetries;
   return { geometry, arrangement, snaps, cellSymmetries, ms: 0 };
 }
-const recipeOf = (geometry: Geometry, snapDensity: 2 | 3 | 4 = 2): Recipe => ({ version: 1, geometry, snapDensity, surface: DEFAULT_SURFACE });
+const recipeOf = (geometry: Geometry, snapDensity: 2 | 3 | 4 | 5 | 6 = 2): Recipe => ({ version: 1, geometry, snapDensity, surface: DEFAULT_SURFACE });
 const grey = (): Recipe => GREY_CUBE;
 const R = (n: number, d: number): Rat => [n, d];
 const stamped = (s: Stroke, seq = 1): Stroke => ({ ...s, id: `u${seq}`, seq });
@@ -94,6 +94,31 @@ describe('replicate', () => {
       seg('c', g(0, 0, R(1, 2), R(1, 2)), g(0, 0, R(1, 2), R(0, 1))),
     ]));
     expect(new Set(out.strokes.map(x => x.id)).size).toBe(4);
+  });
+
+  test('rotate on a square: a chiral spoke gives its 4 rotations and no mirror images (C4, not D4)', () => {
+    // Centre to a quarter point of the right edge: not on a mirror axis, so full gives 8 and rotate 4.
+    const r = recipeOf(GREY_CUBE.geometry, 4);
+    const s = stamped(seg('', g(0, 0, R(1, 2), R(1, 2)), g(0, 0, R(1, 1), R(1, 4))));
+    const rot = replicate(r, builtOf(r.geometry), s, 'rotate');
+    expect(rot.skipped).toBe(0);
+    expect(segSet(r, rot.strokes)).toEqual(segSet(r, [
+      s,
+      seg('a', g(0, 0, R(1, 2), R(1, 2)), g(0, 0, R(3, 4), R(1, 1))),
+      seg('b', g(0, 0, R(1, 2), R(1, 2)), g(0, 0, R(0, 1), R(3, 4))),
+      seg('c', g(0, 0, R(1, 2), R(1, 2)), g(0, 0, R(1, 4), R(0, 1))),
+    ]));
+    expect(replicate(r, builtOf(r.geometry), s, 'full').strokes).toHaveLength(8);
+  });
+
+  test('rotate on a triangle lattice: a chiral stroke gets only the rotations of the stabiliser', () => {
+    const geom = { ...GREY_CUBE.geometry, skeleton: tri(200) };
+    const r = recipeOf(geom, 4);
+    const s = stamped(seg('', g(0, 0, R(0, 1), R(0, 1)), g(0, 0, R(1, 4), R(0, 1))));
+    const b = builtOf(geom);
+    const rot = replicate(r, b, s, 'rotate').strokes.length, full = replicate(r, b, s, 'full').strokes.length;
+    expect(rot).toBeGreaterThan(1);
+    expect(full).toBe(2 * rot);
   });
 
   test('full on a square: copies that are period translates of each other are one stroke', () => {
@@ -293,13 +318,13 @@ describe('preview', () => {
 });
 
 describe('mode', () => {
-  test('M cycles none → mirror → full → none; the mode survives a tool switch', () => {
+  test('M cycles none → mirror → rotate → full → none; the mode survives a tool switch', () => {
     const s0 = initDraw('segment');
     expect(s0.sym).toBe('none');
-    const s1 = cycleSym(s0), s2 = cycleSym(s1), s3 = cycleSym(s2);
-    expect([s1.sym, s2.sym, s3.sym]).toEqual(['mirror', 'full', 'none']);
+    const s1 = cycleSym(s0), s2 = cycleSym(s1), s3 = cycleSym(s2), s4 = cycleSym(s3);
+    expect([s1.sym, s2.sym, s3.sym, s4.sym]).toEqual(['mirror', 'rotate', 'full', 'none']);
     expect(setTool(s1, 'arc').sym).toBe('mirror');
-    expect(setTool(s2, 'erase').sym).toBe('full');
+    expect(setTool(s2, 'erase').sym).toBe('rotate');
   });
   test('M is blocked while Space is held', () => {
     expect(blockedBySpace({ kind: 'symmetry' })).toBe(true);

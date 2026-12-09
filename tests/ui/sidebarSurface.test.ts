@@ -3,6 +3,8 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { GREY_CUBE, type Recipe } from '../../src/editor/recipe';
 import { BEVELS, DEFAULT_SURFACE, type Surface } from '../../src/editor/surface';
 import { createSidebar } from '../../src/ui/sidebar';
+import type { Built } from '../../src/editor/kernelClient';
+import { buildArrangement } from '../../src/kernel';
 
 vi.mock('../../src/ui/icons', () => ({ icon: () => new FakeEl('svg') }));
 
@@ -24,13 +26,13 @@ class FakeEl {
 beforeEach(() => { vi.stubGlobal('document', { createElement: (t: string) => new FakeEl(t) }); });
 afterEach(() => vi.unstubAllGlobals());
 
-function setup(rect: { wMm: number; hMm: number } | null = { wMm: 300, hMm: 300 }, surface?: Surface) {
+function setup(rect: { wMm: number; hMm: number } | null = { wMm: 300, hMm: 300 }, surface?: Surface, built: () => Built | null = () => null, start?: Recipe) {
   const host = new FakeEl('aside');
-  let present: Recipe = { ...GREY_CUBE, surface: surface ?? { ...DEFAULT_SURFACE } };
+  let present: Recipe = start ?? { ...GREY_CUBE, surface: surface ?? { ...DEFAULT_SURFACE } };
   const commits: Recipe[] = [], previews: Surface[] = [];
   const sb = createSidebar({
     host: host as unknown as HTMLElement, activeSlot: () => null, pickSlot: () => undefined,
-    recipe: () => present, built: () => null,
+    recipe: () => present, built,
     commit: r => { commits.push(r); present = r; sb.sync(r); },
     preview: l => previews.push(l.surface), rect: () => rect, focusCanvas: () => undefined,
   });
@@ -151,7 +153,7 @@ test('the bevel menu closes on Esc and when focus leaves it, not when focus move
 test('units sit inside the fields, on the last field of a row (the cell row carries one on each: CSS shows only the last)', () => {
   const { host } = setup();
   const units = host.all().filter(e => e.tag === 'i' && e.textContent !== '▾').map(e => e.textContent);
-  expect(units).toEqual(['mm', 'mm', 'cells', 'mm', 'mm', 'reps', 'mm', '°']); // cell w and h (the first hides in a two-field row); then material's width and flow
+  expect(units).toEqual(['mm', 'mm', 'cells', 'pts', 'mm', 'mm', 'reps', 'mm', '°']); // cell w and h (the first hides in a two-field row); then material's width and flow
   expect(host.all().some(e => e.tag === 'section' && e.children[0]?.children[0]?.textContent === 'skeleton')).toBe(true);
 });
 
@@ -204,4 +206,32 @@ test('each section title folds its section away and back', () => {
     fold.fire('click');
     expect([sec.classes.has('shut'), fold.attrs['aria-expanded']]).toEqual([false, 'true']);
   }
+});
+
+test('points round a circle: shows the lattice count, commits a new one, refuses nonsense, clears at the lattice count', () => {
+  const { byLabel, commits } = setup();
+  const cs = byLabel('points round a circle');
+  expect(cs.value).toBe('8'); // □'s own steps
+  type(cs, '5', 'change');
+  expect(commits.map(r => r.circleSteps)).toEqual([5]);
+  expect(cs.value).toBe('5');
+  type(cs, '99', 'change');
+  expect(commits).toHaveLength(1);
+  expect(cs.value).toBe('5');
+  type(cs, '8', 'change');
+  expect(commits).toHaveLength(2);
+  expect('circleSteps' in commits[1]).toBe(false);
+});
+
+test('clear lines: one commit that erases every skeleton line; nothing without a build of the present', () => {
+  const r: Recipe = { ...GREY_CUBE, geometry: { ...GREY_CUBE.geometry, repeat: [3, 3] } };
+  const built = (): Built => ({ geometry: r.geometry, arrangement: buildArrangement(r.geometry), snaps: [], cellSymmetries: [], ms: 0 });
+  const { host, commits } = setup(undefined, undefined, built, r);
+  const btn = host.all().find(e => e.tag === 'button' && e.textContent === 'clear lines')!;
+  btn.fire('click');
+  expect(commits).toHaveLength(1);
+  expect(buildArrangement(commits[0].geometry).torus.faces).toHaveLength(1);
+  const stale = setup(undefined, undefined, built); // present is the 1×1 grey cube, the build is 3×3
+  stale.host.all().find(e => e.tag === 'button' && e.textContent === 'clear lines')!.fire('click');
+  expect(stale.commits).toHaveLength(0);
 });

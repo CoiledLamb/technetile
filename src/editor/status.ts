@@ -5,7 +5,7 @@ import { isSliver } from '../kernel/index';
 import type { Arrangement, Classified } from '../kernel/index';
 import type { Built } from './kernelClient';
 
-export type SymMode = 'none' | 'mirror' | 'full'; // per-stroke symmetry draw mode (Task 12)
+export type SymMode = 'none' | 'mirror' | 'rotate' | 'full'; // per-stroke symmetry draw mode (Task 12)
 export interface Warning { face: number; cls: number; kind: 'sliver'; widthMm: number }
 
 export const NOTICE_MAX = 60;

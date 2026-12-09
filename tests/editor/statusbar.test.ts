@@ -41,7 +41,7 @@ function setup() {
   const calls: string[] = [];
   const bar = createStatusbar({
     host: host as unknown as HTMLElement, mapsHost: mapsHost as unknown as HTMLElement,
-    onTool: t => calls.push(`tool ${t}`), onGuide: () => calls.push('guide'), onSym: () => calls.push('sym'),
+    onTool: t => calls.push(`tool ${t}`), onGuide: () => calls.push('guide'), onHideGuides: () => calls.push('hide'), onTidyGuides: () => calls.push('tidy'), onSym: () => calls.push('sym'),
     onUndo: () => calls.push('undo'), onRedo: () => calls.push('redo'), onFit: () => calls.push('fit'), onChannel: c => calls.push(`channel ${c}`),
     onWarning: () => undefined, focusCanvas,
   });
@@ -58,7 +58,7 @@ test('the bar groups its buttons by kind: draw, edit, guide, mode, history, view
   const { host } = setup();
   expect(host.children.map(c => c.className)).toEqual(['grpb ed', 'grpb ed', 'grpb ed', 'grpb ed', 'grpb ed', 'grpb', 'read', 'sb-panel']);
   const groups = host.children.slice(0, 6).map(g => g.children.map(b => b.label()));
-  expect(groups).toEqual([['segmentS', 'lineL', 'circleC', 'arcA'], ['eraseE', 'selectV', 'paintP'], ['guideG'], ['offM'], ['undo', 'redo'], ['fitF']]);
+  expect(groups).toEqual([['segmentS', 'lineL', 'circleC', 'arcA'], ['eraseE', 'selectV', 'paintP'], ['guideG', 'hide guidesH', 'delete unused guides'], ['offM'], ['undo', 'redo'], ['fitF']]);
   const read = host.children[6];
   expect(read.children.map(c => c.className)).toEqual(['sb-sym', 'sb-warn', 'sb-notes', 'sb-ms']);
   expect(read.children[3].textContent).toBe('3 ms');
@@ -112,8 +112,11 @@ test('the symmetry button swaps its icon with the mode', () => {
   bar.setSymMode('mirror');
   const mirror = svg('mirrorM');
   expect(button('mirrorM').title).toBe('symmetry: mirror (M)');
+  bar.setSymMode('rotate');
+  const rotate = svg('rotateM');
+  expect(button('rotateM').title).toBe('symmetry: rotate (M)');
   bar.setSymMode('full');
-  expect(new Set([off, mirror, svg('fullM')]).size).toBe(3);
+  expect(new Set([off, mirror, rotate, svg('fullM')]).size).toBe(4);
 });
 
 test('the symmetry button shows the mode; the pressed tool and toggles are marked', () => {
@@ -161,4 +164,13 @@ test('setHistory dims undo or redo with aria-disabled and leaves the titles alon
   expect(button('redo').title).toBe('redo (Ctrl+Y)');
   button('undo').fire('click'); // a dimmed button is a harmless click, not a disabled one
   expect(button('undo').attrs['disabled']).toBeUndefined();
+});
+
+test('the guide group: hide toggles (and shows pressed), tidy asks to delete unused guides', () => {
+  const { host, bar: sb, calls } = setup();
+  const [, hide, tidy] = host.children[2].children;
+  hide.fire('click'); tidy.fire('click');
+  expect(calls.slice(-2)).toEqual(['hide', 'tidy']);
+  sb.setGuidesHidden(true);
+  expect(hide.attrs['aria-pressed']).toBe('true');
 });

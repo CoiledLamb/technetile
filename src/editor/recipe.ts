@@ -1,12 +1,21 @@
 // The recipe: what the editor saves, shares and undoes. Pure data, no DOM.
 
-import { normalizeSeq, validateGeometry, type Geometry } from '../kernel/index';
+import { normalizeSeq, validateGeometry, type Geometry, type LatticeType, type SnapDensity } from '../kernel/index';
 import { parseMaterial, type Marble } from './material';
 import { parsePaint, type Paint } from './paint';
 import { DEFAULT_SURFACE, parseSurface, type Surface } from './surface';
 
-/** `material` absent means the grey placeholder; the key is never present as undefined or null. */
-export interface Recipe { version: 1; geometry: Geometry; snapDensity: 2 | 3 | 4; surface: Surface; material?: Marble; paint?: Paint }
+/**
+ * `material` absent means the grey placeholder; the key is never present as undefined or null.
+ * `circleSteps`: polar snaps, N points round every full circle (see editor/snaps.ts polarSnaps).
+ * Absent: the lattice's own steps only (8 on □, 12 on △ and ⬡), which the kernel always offers.
+ */
+export interface Recipe { version: 1; geometry: Geometry; snapDensity: SnapDensity; surface: Surface; material?: Marble; circleSteps?: number; paint?: Paint }
+
+export const MIN_CIRCLE_STEPS = 3;
+export const MAX_CIRCLE_STEPS = 36;
+/** The points round a circle the kernel offers on every lattice: its own angles. */
+export const latticeCircleSteps = (l: LatticeType): number => (l === 'square' ? 8 : 12);
 
 export const GREY_CUBE: Recipe = {
   version: 1,
@@ -43,7 +52,9 @@ export function parseRecipe(json: unknown): { recipe: Recipe } | { error: string
     }
     if (!isObject(cur.geometry)) return { error: 'bad shape' };
     const sd = cur.snapDensity ?? 2;
-    if (sd !== 2 && sd !== 3 && sd !== 4) return { error: 'bad snapDensity' };
+    if (sd !== 2 && sd !== 3 && sd !== 4 && sd !== 5 && sd !== 6) return { error: 'bad snapDensity' };
+    const cs = cur.circleSteps;
+    if (cs !== undefined && !(Number.isInteger(cs) && (cs as number) >= MIN_CIRCLE_STEPS && (cs as number) <= MAX_CIRCLE_STEPS)) return { error: 'bad circleSteps' };
     const sf = parseSurface(cur.surface);
     if ('error' in sf) return sf;
     const mt = parseMaterial(cur.material);
@@ -59,6 +70,7 @@ export function parseRecipe(json: unknown): { recipe: Recipe } | { error: string
     }
     const recipe: Recipe = { version: 1, geometry, snapDensity: sd, surface: sf.surface };
     if (mt.material) recipe.material = mt.material;
+    if (cs !== undefined) recipe.circleSteps = cs as number;
     const pt = parsePaint(cur.paint);
     if ('error' in pt) return pt;
     if (pt.paint && (pt.paint.slots.length > 0 || pt.paint.marks.length > 0)) recipe.paint = pt.paint;

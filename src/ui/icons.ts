@@ -1,8 +1,8 @@
 // The tool bar's, lattice buttons', preset actions', bevel picker's and reroll button's icons: one 16 × 16 family (stroke 1.35, round caps and joins, currentColor), so a
 // pressed button's colour reaches its icon. Constant markup only; nothing from a recipe goes in here.
 
-export type IconName = 'segment' | 'line' | 'circle' | 'arc' | 'erase' | 'select' | 'paint' | 'guide' | 'undo' | 'redo' | 'fit'
-  | 'sym-none' | 'sym-mirror' | 'sym-full' | 'lat-square' | 'lat-triangle' | 'lat-hexagon'
+export type IconName = 'segment' | 'line' | 'circle' | 'arc' | 'erase' | 'select' | 'paint' | 'guide' | 'guides-hide' | 'guides-tidy' | 'undo' | 'redo' | 'fit'
+  | 'sym-none' | 'sym-mirror' | 'sym-rotate' | 'sym-full' | 'lat-square' | 'lat-triangle' | 'lat-hexagon'
   | 'save-new' | 'rename' | 'delete' | 'yours' | 'backup' | 'load' | 'all' | 'search'
   | 'bev-square' | 'bev-chamfer' | 'bev-round' | 'bev-pillow' | 'bev-cove' | 'bev-ogee' | 'bev-step' | 'dice';
 
@@ -20,6 +20,8 @@ const BODY: Record<IconName, string> = {
   // A paint bucket tipped right, a drop falling from its lip.
   paint: '<path d="M2.5 7.5 L7 3 L12 8 L7.5 12.5 Z"/><line x1="4.7" y1="5.3" x2="2.2" y2="2.8"/><path d="M13 10 C14.2 11.6 14.2 12.9 13 12.9 C11.8 12.9 11.8 11.6 13 10 Z" fill="currentColor" stroke="none"/>',
   select: '<path d="M3.5 2.5 L3.5 12.2 L6.4 9.5 L8.6 13.5 L10 12.8 L7.8 8.8 L11.8 8.8 Z"/>',
+  'guides-hide': '<line x1="5.5" y1="2" x2="5.5" y2="14" stroke-dasharray="2 2" opacity="0.55"/><line x1="2" y1="10.5" x2="14" y2="10.5" stroke-dasharray="2 2" opacity="0.55"/><line x1="2.5" y1="2.5" x2="13.5" y2="13.5" stroke-width="1.3"/>',
+  'guides-tidy': '<line x1="5.5" y1="2" x2="5.5" y2="14" stroke-dasharray="2 2"/><line x1="2" y1="10.5" x2="9" y2="10.5" stroke-dasharray="2 2"/><path d="M10.5 3.5 L14 7 M14 3.5 L10.5 7" stroke-width="1.3"/>',
   guide: '<line x1="5.5" y1="2" x2="5.5" y2="14" stroke-dasharray="2 2"/><line x1="2" y1="10.5" x2="14" y2="10.5" stroke-dasharray="2 2"/><circle cx="5.5" cy="10.5" r="1.6" fill="currentColor" stroke="none"/>',
   undo: '<path d="M5.5 3.5 L2.5 6.5 L5.5 9.5"/><path d="M3 6.5 H9.5 A3.25 3.25 0 0 1 9.5 13 H6"/>',
   redo: '<path d="M10.5 3.5 L13.5 6.5 L10.5 9.5"/><path d="M13 6.5 H6.5 A3.25 3.25 0 0 0 6.5 13 H10"/>',
@@ -27,6 +29,7 @@ const BODY: Record<IconName, string> = {
   // Symmetry modes: the filled dot is the drawn point, hollow ones its copies, dashed lines the axes.
   'sym-none': '<line x1="8" y1="1.3" x2="8" y2="14.7" stroke-width="1.15" stroke-dasharray="1.4 1.6" stroke-linecap="butt" opacity="0.35"/><circle cx="4" cy="8" r="2" fill="currentColor" stroke="none" opacity="0.5"/><circle cx="12" cy="8" r="1.85" stroke-width="1.25" opacity="0.35"/>',
   'sym-mirror': '<line x1="8" y1="1.3" x2="8" y2="14.7" stroke-width="1.2" stroke-dasharray="1.4 1.6" stroke-linecap="butt"/><circle cx="4" cy="8" r="2.05" fill="currentColor" stroke="none"/><circle cx="12" cy="8" r="1.85" stroke-width="1.25"/>',
+  'sym-rotate': '<path d="M8 3.2 A4.8 4.8 0 1 1 3.4 6.6" stroke-width="1.05" stroke-dasharray="1.4 1.6" stroke-linecap="butt" opacity="0.72"/><path d="M8 3.2 L6.4 1.9 M8 3.2 L6.4 4.6" stroke-width="1.05" opacity="0.72"/><circle cx="8" cy="3.2" r="1.65" fill="currentColor" stroke="none"/><circle cx="12.8" cy="8" r="1.35" stroke-width="1.15"/><circle cx="8" cy="12.8" r="1.35" stroke-width="1.15"/><circle cx="3.2" cy="8" r="1.35" stroke-width="1.15"/>',
   'sym-full': '<g stroke-width="1.05" stroke-dasharray="1.4 1.6" stroke-linecap="butt" opacity="0.72"><line x1="8" y1="1.3" x2="8" y2="14.7"/><line x1="2.2" y1="4.65" x2="13.8" y2="11.35"/><line x1="2.2" y1="11.35" x2="13.8" y2="4.65"/></g><circle cx="5.28" cy="3.28" r="1.65" fill="currentColor" stroke="none"/><circle cx="10.72" cy="3.28" r="1.35" stroke-width="1.15"/><circle cx="13.45" cy="8" r="1.35" stroke-width="1.15"/><circle cx="10.72" cy="12.72" r="1.35" stroke-width="1.15"/><circle cx="5.28" cy="12.72" r="1.35" stroke-width="1.15"/><circle cx="2.55" cy="8" r="1.35" stroke-width="1.15"/>',
   // Lattices, each its own cell shape; the hexagon is pointy-top, as the kernel lays it out.
   'lat-square': '<rect x="3" y="3" width="10" height="10"/>',

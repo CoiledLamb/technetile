@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { DEFAULT_SURFACE } from '../../src/editor/surface';
 import { curveMid, hitEdge, spanPieces, type EdgeHit, type GuideHit } from '../../src/editor/hit';
 import { length as curveLength, type Curve } from '../../src/kernel/curves';
-import { eraseEdge, eraseWhole } from '../../src/editor/tools/erase';
+import { clearSkeleton, eraseEdge, eraseWhole, skeletonLine, tidyGuides } from '../../src/editor/tools/erase';
 import { GREY_CUBE, nextSeq, sameRecipe, type Recipe } from '../../src/editor/recipe';
 import { buildArrangement, intersectionSnapCandidates, type Arrangement, type Geometry, type Stroke, type Vec2 } from '../../src/kernel';
 import { g, seg, arc } from '../kernel/helpers';
@@ -110,7 +110,7 @@ describe('erase', () => {
     expect(carrying(after, 'u9').length).toBeGreaterThan(0);
   });
 
-  test('guides: a hit finds the guide; unreferenced is deleted, referenced is a no-op', () => {
+  test('guides: a hit finds the guide; unreferenced is deleted, referenced goes and freezes what hung on it', () => {
     const r = withStrokes(GREY_CUBE, [stamp({ ...seg('u1', g(0, 0, [1, 2], [0, 1]), g(0, 0, [1, 2], [1, 1])), guide: true }, 1)]);
     const arr = buildArrangement(r.geometry);
     const hit = hitEdge(arr, r, [152, 150], 5) as GuideHit;
@@ -122,7 +122,24 @@ describe('erase', () => {
     expect(cand).toBeDefined();
     const r2 = withStrokes(r, [stamp(seg('u2', g(0, 0, [0, 1], [0, 1]), cand!.ref), 2)]);
     const arr2 = buildArrangement(r2.geometry);
-    expect(sameRecipe(eraseWhole(r2, arr2, { kind: 'guide', stroke: 'u1', curves: [], mid: [150, 150], distMm: 0 }), r2)).toBe(true);
+    const r3 = eraseWhole(r2, arr2, { kind: 'guide', stroke: 'u1', curves: [], mid: [150, 150], distMm: 0 });
+    expect(r3.geometry.strokes.map(s => s.id)).toEqual(['u2']);
+    const u2 = r3.geometry.strokes[0];
+    expect(u2.kind === 'seg' && u2.q).toEqual({ k: 'f', near: (cand!.ref as { near: [number, number] }).near });
+    const before = buildArrangement(r2.geometry), after = buildArrangement(r3.geometry);
+    expect(after.notices).toEqual([]);
+    expect(after.torus.faces.length).toBe(before.torus.faces.length);
+  });
+
+  test('tidyGuides deletes every unused guide, chains included, and keeps the ones in use', () => {
+    const G = (id: string, p: Parameters<typeof g>, q: Parameters<typeof g>, seq: number): Stroke => stamp({ ...seg(id, g(...p), g(...q)), guide: true }, seq);
+    let r = withStrokes(GREY_CUBE, [G('u1', [0, 0, [1, 2], [0, 1]], [0, 0, [1, 2], [1, 1]], 1), G('u2', [0, 0, [0, 1], [1, 2]], [0, 0, [1, 1], [1, 2]], 2)]);
+    const x = intersectionSnapCandidates(r.geometry, [[-10, -10], [310, 310]]).find(c => c.ref.k === 'x' && [c.ref.a, c.ref.b].sort().join() === 'u1,u2')!;
+    r = withStrokes(r, [stamp({ ...seg('u3', x.ref, g(0, 0, [1, 1], [1, 1])), guide: true }, 3), stamp(seg('u4', g(0, 0, [0, 1], [0, 1]), g(0, 0, [1, 2], [0, 1])), 4)]);
+    // u3 hangs on u1 and u2 but nothing hangs on u3: all three guides go; u4 is no guide
+    expect(tidyGuides(r).geometry.strokes.map(s => s.id)).toEqual(['u4']);
+    const kept = withStrokes(r, [stamp(seg('u5', x.ref, g(0, 0, [0, 1], [1, 1])), 5)]);
+    expect(tidyGuides(kept).geometry.strokes.map(s => s.id)).toEqual(['u1', 'u2', 'u4', 'u5']);
   });
 });
 
@@ -226,7 +243,7 @@ describe('coincident curves split each other and erase as one', () => {
   });
 });
 
-test('erasing passes over a guide other strokes hang on, so nothing lights up that would not go', async () => {
+test('erasing offers every guide, referenced ones too (they go and freeze what hung on them); hidden guides are never hit', async () => {
   const { createEraseTracker } = await import('../../src/editor/eraseTracker');
   const r = withStrokes(GREY_CUBE, [stamp({ ...seg('u1', g(0, 0, [1, 2], [0, 1]), g(0, 0, [1, 2], [1, 1])), guide: true }, 1)]);
   const cand = intersectionSnapCandidates(r.geometry, [[-10, -10], [310, 310]]).find(c => c.ref.k === 'x' && (c.ref.a === 'u1' || c.ref.b === 'u1'))!;
@@ -234,12 +251,99 @@ test('erasing passes over a guide other strokes hang on, so nothing lights up th
   const arr2 = buildArrangement(r2.geometry);
   const tr = createEraseTracker();
   const t = tr.target(arr2, r2.geometry, r2);
-  expect(tr.peek(t, [152, 150], 5)).toBeNull(); // nothing else lies within reach there
-  expect(tr.take(t, [152, 150], 5, true)).toBeNull(); // a scrub or whole-line erase skips it too
-  expect(hitEdge(arr2, r2, [151, 4], 5)).toMatchObject({ kind: 'guide' }); // the guide is nearer here...
-  expect(tr.peek(t, [151, 4], 5)).toMatchObject({ kind: 'edge' }); // ...but erase offers the edge beyond it
-  expect(hitEdge(arr2, r2, [152, 150], 5)).toMatchObject({ kind: 'guide', stroke: 'u1' }); // select still finds it
-  // an unreferenced guide is still offered
-  const t1 = tr.target(buildArrangement(r.geometry), r.geometry, r);
-  expect(tr.peek(t1, [152, 150], 5)).toMatchObject({ kind: 'guide', stroke: 'u1' });
+  expect(tr.peek(t, [152, 150], 5)).toMatchObject({ kind: 'guide', stroke: 'u1' });
+  let hidden = true;
+  const th = createEraseTracker(() => hidden);
+  const t2 = th.target(arr2, r2.geometry, r2);
+  expect(th.peek(t2, [152, 150], 5)).toBeNull(); // nothing else within reach there
+  expect(th.peek(t2, [151, 4], 5)).toMatchObject({ kind: 'edge' }); // the edge beyond the hidden guide
+  hidden = false;
+  expect(th.peek(t2, [152, 150], 5)).toMatchObject({ kind: 'guide' });
+});
+
+test('whole-erasing a skeleton line after its crossing is gone clears the span that wraps the seam', () => {
+  // panel and fillet: periodic lines at 1/6 and 5/6 both ways; erase sk.h whole, then sk.v whole.
+  // Once sk.h is gone, sk.v's pieces 250..300 and 0..50 are one torus edge across the cell seam.
+  const L = (id: string, p: Parameters<typeof g>, q: Parameters<typeof g>): Stroke => ({ id, kind: 'line', p: g(...p), q: g(...q), seq: Number(id.slice(1)) });
+  let r = withStrokes(GREY_CUBE, [
+    L('u1', [0, -1, [1, 6], [1, 1]], [0, 0, [1, 6], [1, 1]]),
+    L('u2', [-1, 0, [1, 1], [1, 6]], [0, 0, [1, 1], [1, 6]]),
+    L('u3', [0, -1, [5, 6], [1, 1]], [0, 0, [5, 6], [1, 1]]),
+    L('u4', [-1, 0, [1, 1], [5, 6]], [0, 0, [1, 1], [5, 6]]),
+  ]);
+  for (const id of ['sk.h.0.0', 'sk.v.0.0']) {
+    const arr = buildArrangement(r.geometry);
+    const e = carrying(arr, id);
+    expect(e.length).toBeGreaterThan(0);
+    r = eraseWhole(r, arr, edgeHitAt(arr, r, e[0]));
+  }
+  const after = buildArrangement(r.geometry);
+  expect(carrying(after, 'sk.h.0.0')).toHaveLength(0);
+  expect(carrying(after, 'sk.v.0.0')).toHaveLength(0);
+  expect(after.torus.faces).toHaveLength(4);
+});
+
+test('erasing one edge that wraps the cell seam removes all of it', () => {
+  const L = (id: string, p: Parameters<typeof g>, q: Parameters<typeof g>): Stroke => ({ id, kind: 'line', p: g(...p), q: g(...q), seq: Number(id.slice(1)) });
+  let r = withStrokes(GREY_CUBE, [
+    L('u1', [0, -1, [1, 6], [1, 1]], [0, 0, [1, 6], [1, 1]]),
+    L('u2', [-1, 0, [1, 1], [1, 6]], [0, 0, [1, 1], [1, 6]]),
+  ]);
+  let arr = buildArrangement(r.geometry);
+  r = eraseWhole(r, arr, edgeHitAt(arr, r, carrying(arr, 'sk.h.0.0')[0]));
+  arr = buildArrangement(r.geometry);
+  const v = carrying(arr, 'sk.v.0.0');
+  expect(v).toHaveLength(1);
+  r = eraseEdge(r, edgeHitAt(arr, r, v[0]), arr);
+  const after = buildArrangement(r.geometry);
+  expect(carrying(after, 'sk.v.0.0')).toHaveLength(0);
+  expect(after.notices).toEqual([]);
+});
+
+describe('whole skeleton lines and clearing', () => {
+  const grid = (lattice: 'square' | 'triangle' | 'hexagon', repeat: [number, number], drop: [number, number] = [0, 1]): Recipe =>
+    recipeOf({ ...GREY_CUBE.geometry, skeleton: { ...GREY_CUBE.geometry.skeleton, lattice, drop }, repeat });
+
+  test('4×4 □: shift-erasing one cell\'s horizontal clears that row across the repeat, one edit', () => {
+    const r = grid('square', [4, 4]);
+    expect(skeletonLine(r, 'sk.h.1.2').sort()).toEqual(['sk.h.0.2', 'sk.h.1.2', 'sk.h.2.2', 'sk.h.3.2']);
+    expect(skeletonLine(r, 'sk.v.3.0').sort()).toEqual(['sk.v.3.0', 'sk.v.3.1', 'sk.v.3.2', 'sk.v.3.3']);
+    const arr = buildArrangement(r.geometry);
+    const next = eraseWhole(r, arr, edgeHitAt(arr, r, carrying(arr, 'sk.h.1.2')[0]));
+    expect(new Set(next.geometry.erasures.map(e => e.seq)).size).toBe(1);
+    const after = buildArrangement(next.geometry);
+    for (let i = 0; i < 4; i++) expect(carrying(after, `sk.h.${i}.2`)).toHaveLength(0);
+    expect(carrying(after, 'sk.h.0.1').length).toBeGreaterThan(0);
+    expect(after.notices).toEqual([]);
+  });
+
+  test('drop ½: head joints are offset row to row, so a vertical stays one cell; courses still run whole', () => {
+    const r = grid('square', [2, 2], [1, 2]);
+    expect(skeletonLine(r, 'sk.v.0.0')).toEqual(['sk.v.0.0']);
+    expect(skeletonLine(r, 'sk.h.0.1').sort()).toEqual(['sk.h.0.1', 'sk.h.1.1']);
+  });
+
+  test('△ 3×3: a line of each family runs through the repeat', () => {
+    const r = grid('triangle', [3, 3]);
+    expect(skeletonLine(r, 'sk.a.0.1').sort()).toEqual(['sk.a.0.1', 'sk.a.1.1', 'sk.a.2.1']);
+    expect(skeletonLine(r, 'sk.c.0.0').length).toBeGreaterThan(1);
+  });
+
+  test('clearSkeleton leaves one face and no notices, on every lattice, in one edit', () => {
+    for (const [l, rep] of [['square', [4, 4]], ['triangle', [2, 2]], ['hexagon', [2, 2]]] as const) {
+      const r = grid(l, [rep[0], rep[1]]);
+      const next = clearSkeleton(r, buildArrangement(r.geometry));
+      expect(new Set(next.geometry.erasures.map(e => e.seq)).size).toBe(1);
+      const after = buildArrangement(next.geometry);
+      expect([l, after.torus.faces.length, after.notices]).toEqual([l, 1, []]);
+    }
+  });
+
+  test('clearSkeleton keeps user strokes', () => {
+    const u1 = stamp(seg('u1', g(0, 0, [0, 1], [0, 1]), g(0, 0, [1, 1], [1, 1])), 1);
+    const r = withStrokes(GREY_CUBE, [u1]);
+    const next = clearSkeleton(r, buildArrangement(r.geometry));
+    expect(next.geometry.strokes).toEqual(r.geometry.strokes);
+    expect(carrying(buildArrangement(next.geometry), 'u1').length).toBeGreaterThan(0);
+  });
 });

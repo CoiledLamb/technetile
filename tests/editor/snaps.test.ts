@@ -2,7 +2,8 @@ import { describe, expect, test } from 'vitest';
 import { DEFAULT_SURFACE } from '../../src/editor/surface';
 import type { Built } from '../../src/editor/kernelClient';
 import type { Recipe } from '../../src/editor/recipe';
-import { nearestSnap, normalizeStroke, snapsNear, type Snap } from '../../src/editor/snaps';
+import { nearestSnap, normalizeStroke, shownDensity, snapsNear, type Snap } from '../../src/editor/snaps';
+import { GREY_CUBE } from '../../src/editor/recipe';
 import { buildArrangement, intersectionSnapCandidates, type Geometry, type SnapRef, type Stroke, type Vec2 } from '../../src/kernel';
 import { resolveStrokes } from '../../src/kernel/instantiate';
 import { g, seg, sq, withStrokes } from '../kernel/helpers';
@@ -111,5 +112,28 @@ describe('normalizeStroke', () => {
     const n = normalizeStroke(r, far) as typeof far;
     expect(n.c).toEqual(g(0, 0, [1, 2], [1, 2]));
     expect(n.from).toEqual({ k: 'x', a: 'p', b: 'q', near: [0.5, 0.5] });
+  });
+});
+
+describe('grid thinning by zoom', () => {
+  const at = (snapDensity: 2 | 3 | 4 | 5 | 6) => ({ ...GREY_CUBE, snapDensity }); // 300 mm cell
+  test('shownDensity: the density while its points are far enough apart, else its largest divisor that is, down to 1', () => {
+    expect(shownDensity(at(6), 40)).toBe(6);  // 50 mm apart
+    expect(shownDensity(at(6), 60)).toBe(3);  // 100 mm
+    expect(shownDensity(at(6), 120)).toBe(2); // 150 mm
+    expect(shownDensity(at(6), 200)).toBe(1);
+    expect(shownDensity(at(5), 61)).toBe(1);  // 5 has no divisor between
+  });
+  test('snapsNear with minSpacingMm offers only the thinned grid, and every point it offers is in the full set', () => {
+    const r = at(6);
+    const b = { geometry: r.geometry, arrangement: buildArrangement(r.geometry), snaps: [], cellSymmetries: [], ms: 0 } as Built;
+    const full = snapsNear(r, b, [150, 150], 400, { gridOnly: true });
+    const thin = snapsNear(r, b, [150, 150], 400, { gridOnly: true, minSpacingMm: 60 });
+    expect(thin.length).toBeLessThan(full.length);
+    const key = (s: { p: Vec2 }) => `${s.p[0].toFixed(6)},${s.p[1].toFixed(6)}`;
+    const all = new Set(full.map(key));
+    expect(thin.every(s => all.has(key(s)))).toBe(true);
+    expect(thin.some(s => Math.abs(s.p[0] - 100) < 1e-9 && Math.abs(s.p[1] - 200) < 1e-9)).toBe(true); // a ⅓ point inside the cell
+    expect(thin.some(s => Math.abs(s.p[0] - 50) < 1e-9)).toBe(false); // no ⅙ column
   });
 });

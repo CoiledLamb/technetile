@@ -16,8 +16,8 @@ export interface Selection { faces: number[]; edges: number[]; single: boolean; 
 const userStroke = (id: string | undefined): string | undefined => (id !== undefined && id !== '' && !id.startsWith('sk.') ? id : undefined);
 
 /** An edge within `reachMm` of the cursor wins (its edge class), else the face under it (its face class). */
-export function selectAt(arr: Arrangement, r: Recipe, cursor: Vec2, single: boolean, reachMm: number): Selection {
-  const hit = hitEdge(arr, r, cursor, reachMm);
+export function selectAt(arr: Arrangement, r: Recipe, cursor: Vec2, single: boolean, reachMm: number, guidesHidden = false): Selection {
+  const hit = hitEdge(arr, r, cursor, reachMm, guidesHidden ? () => true : undefined);
   if (hit?.kind === 'guide') return { faces: [], edges: [], single, stroke: userStroke(wholeStroke(hit)) };
   if (hit) {
     const cls = arr.classified.edgeClass[hit.torusEdge];
