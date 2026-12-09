@@ -31,7 +31,7 @@ import {
 import { onBuild, onPresent } from './deferred';
 import { curveMid } from './hit';
 import type { Built } from './kernelClient';
-import { sameRecipe, type Recipe } from './recipe';
+import { latticeCircleSteps, MAX_CIRCLE_STEPS, MIN_CIRCLE_STEPS, sameRecipe, type Recipe } from './recipe';
 import { normalizeStroke } from './snaps';
 
 type Off = [number, number];
@@ -104,6 +104,20 @@ export function setSkeleton(r: Recipe, patch: Partial<Skeleton>): Result {
 
 export function setSnapDensity(r: Recipe, d: SnapDensity): Recipe {
   return r.snapDensity === d ? r : { ...r, snapDensity: d };
+}
+
+/**
+ * Polar snaps: n points round every full circle. The lattice's own count (8 on □, 12 on △/⬡), which
+ * the kernel always offers, clears the setting; out of range or not whole leaves the recipe as is.
+ */
+export function setCircleSteps(r: Recipe, n: number): Recipe {
+  if (!(Number.isInteger(n) && n >= MIN_CIRCLE_STEPS && n <= MAX_CIRCLE_STEPS)) return r;
+  if (n === latticeCircleSteps(r.geometry.skeleton.lattice)) {
+    if (r.circleSteps === undefined) return r;
+    const { circleSteps: _drop, ...rest } = r;
+    return rest;
+  }
+  return r.circleSteps === n ? r : { ...r, circleSteps: n };
 }
 
 // ---------------------------------------------------------------------------------------------

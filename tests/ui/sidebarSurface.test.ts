@@ -151,7 +151,7 @@ test('the bevel menu closes on Esc and when focus leaves it, not when focus move
 test('units sit inside the fields, on the last field of a row (the cell row carries one on each: CSS shows only the last)', () => {
   const { host } = setup();
   const units = host.all().filter(e => e.tag === 'i' && e.textContent !== '▾').map(e => e.textContent);
-  expect(units).toEqual(['mm', 'mm', 'cells', 'mm', 'mm', 'reps', 'mm', '°']); // cell w and h (the first hides in a two-field row); then material's width and flow
+  expect(units).toEqual(['mm', 'mm', 'cells', 'pts', 'mm', 'mm', 'reps', 'mm', '°']); // cell w and h (the first hides in a two-field row); then material's width and flow
   expect(host.all().some(e => e.tag === 'section' && e.children[0]?.children[0]?.textContent === 'skeleton')).toBe(true);
 });
 
@@ -204,4 +204,19 @@ test('each section title folds its section away and back', () => {
     fold.fire('click');
     expect([sec.classes.has('shut'), fold.attrs['aria-expanded']]).toEqual([false, 'true']);
   }
+});
+
+test('points round a circle: shows the lattice count, commits a new one, refuses nonsense, clears at the lattice count', () => {
+  const { byLabel, commits } = setup();
+  const cs = byLabel('points round a circle');
+  expect(cs.value).toBe('8'); // □'s own steps
+  type(cs, '5', 'change');
+  expect(commits.map(r => r.circleSteps)).toEqual([5]);
+  expect(cs.value).toBe('5');
+  type(cs, '99', 'change');
+  expect(commits).toHaveLength(1);
+  expect(cs.value).toBe('5');
+  type(cs, '8', 'change');
+  expect(commits).toHaveLength(2);
+  expect('circleSteps' in commits[1]).toBe(false);
 });
