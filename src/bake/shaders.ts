@@ -21,7 +21,7 @@ export const PROFILE = { square: 0, chamfer: 1, round: 2, pillow: 3, cove: 4, og
  * distances to segments and arcs, and the box-filtered cross-sections. The marble pass shares them, so
  * its grout and inlay weights per sub-sample are the base pass's own.
  */
-const EDGE_LIB = /* glsl */ `
+export const EDGE_LIB = /* glsl */ `
 precision highp float;
 precision highp int;
 precision highp sampler2D;
@@ -194,7 +194,7 @@ export const BASE_FRAG = `${EDGE_LIB}void main() {
  * periodic on the slab it is given. uOne is always 1: loop bounds read from a uniform stay loops, where
  * D3D's compiler would unroll constant bounds and take seconds over it.
  */
-const NOISE_LIB = /* glsl */ `
+export const NOISE_LIB = /* glsl */ `
 uniform uint uSeed;
 uniform int uOne;
 // --- Noise, periodic on the slab ----------------------------------------------------------------
@@ -250,21 +250,10 @@ float cellGap(vec2 q, vec2 slab, float cellMm, uint sd) {
 `;
 
 /**
- * The marble pass (plan 4a §5.4). Per sub-sample, the base pass's grout and inlay weights give the
- * piece weight w; the piece instance is found by the nearest-edge rule over the extent (pieces.ts
- * holds its CPU twin); the point is turned into that instance's window on the slab and shaded there:
- * a cloudy ground, then veins as a crisp core box-filtered over the sub-sample footprint plus a soft
- * halo, their distance broken up by fine noise. Out: (Σ w·rgb, Σ w·roughness) / n, linear.
- * With uDebug, R is the instance index at the texel centre (−1 within half a grout width of an edge).
- * Paint: an instance whose paint texel says plain is its slot's flat colour instead; compiled with FLAT
- * (every piece plain, no stone anywhere) the stone code is left out, so the pass is cheap to link and run.
- *
- * Speed: a texel with no piece edge within half its diagonal lies in one instance, so it finds that
- * instance once, shades the smooth ground once (on a fine texel) and gathers the few veins near it
- * once; only grout weights (near a joint) and vein cores run per sub-sample. Texels that straddle an
- * edge do everything per sub-sample.
+ * The piece lookup shared by the marble and terrazzo passes: the piece instance at a point (pieces.ts
+ * holds its CPU twin), each instance's window, and the base pass's grout and inlay weights per sub-sample.
  */
-export const MARBLE_FRAG = `${EDGE_LIB}${NOISE_LIB}
+export const PIECE_LIB = /* glsl */ `
 uniform vec2 uExtentMm;
 uniform sampler2D uPEdges, uPSides, uPInst; // uPInst: two texels per instance
 uniform isampler2D uPIdx;   // the piece grid's starts, then its items from uPItemsOff
@@ -276,30 +265,6 @@ uniform int uHasInlay;      // any inlay edge: its strip reaches further than th
 // the stone's colour times the tint, per channel.
 uniform int uPPaintOff;
 uniform float uPlainRough;
-
-// Two vein networks: 0 on the slab, 1 periodic on the extent (for pieces that wrap the texture).
-uniform vec2 uSlab, uSlab1;
-// Both networks share one segment texture (network 1's from uVSegOff1 texels) and one index texture: the
-// starts and items of network 0, then of network 1, from the offsets in uVOff (items 0, starts 1, items 1).
-// Fewer samplers: some GPUs allow a fragment shader only 16.
-uniform sampler2D uVSegs;
-uniform isampler2D uVIdx;
-uniform int uVSegsW, uVIdxW, uVSegOff1;
-uniform ivec3 uVOff;
-uniform ivec2 uVGrid, uVGrid1;
-
-uniform vec3 uBaseCol, uVeinCol, uFineCol;
-uniform float uCloud, uGrain, uContrast, uFracture, uRough, uVariation;
-// This piece's cloud and contrast: the stone's, moved per piece by the variation (set in main per sub-sample).
-float gCloud = 0.0, gContrast = 0.0, gShift = 0.0;
-uniform int uDebug;
-// The ground and wash fields of each network's slab (fieldFrag below), and the size of their texels in mm.
-uniform sampler2D uFieldG, uFieldV, uFieldG1, uFieldV1;
-uniform float uFieldMm;
-${SWIRL_GRADE}
-
-const float FOOT_CAP = ${f(VEIN_FOOT_CAP_MM)};  // a vein's box filter is at most this wide; coarse texels average many sub-samples
-const float H_FAST = ${f(VEIN_FAST_MM)};        // texels with a half-diagonal up to this gather their veins once
 
 // --- Piece instances -------------------------------------------------------------------------
 
@@ -378,6 +343,76 @@ vec4 instanceAt(vec2 p) {
   float s = edgeDS(be, p).y;
   return vec4(texelFetch(uPSides, at(2 * be + (s >= 0.0 ? 0 : 1), uPSidesW), 0).xyz, bd);
 }
+
+// The base pass's grout and inlay weights at p, mod the texture period.
+vec2 groutInlay(vec2 p) {
+  vec2 pr = mod(p, uRect);
+  ivec2 bin = clamp(ivec2(floor(pr / (uRect / vec2(uGrid)))), ivec2(0), uGrid - 1);
+  int b = bin.y * uGrid.x + bin.x;
+  int q0 = texelFetch(uStarts, at(b, uStartsW), 0).r;
+  int q1 = texelFetch(uStarts, at(b + 1, uStartsW), 0).r;
+  float grout = 0.0, inlay = 0.0;
+  for (int q = q0; q < q1; q++) {
+    int e = texelFetch(uItems, at(q, uItemsW), 0).r;
+    vec4 e0 = texelFetch(uEdges, at(2 * e, uEdgesW), 0);
+    vec4 e1 = texelFetch(uEdges, at(2 * e + 1, uEdgesW), 0);
+    float d = e0.x < 0.5 ? distSeg(pr, e0.zw, e1.xy) : distArc(pr, e0.zw, e1.x, e1.y, e1.z);
+    int role = int(e0.y + 0.5);
+    if (role == 0) grout = max(grout, stripBox(d, uFoot, uGroutHalf));
+    else if (role == 1) inlay = max(inlay, stripBox(d, uFoot, INLAY_HALF));
+  }
+  return vec2(grout, inlay);
+}
+
+// The instance's window: q on its slab (unreduced), and which network it reads.
+vec2 windowAt(vec4 inst, vec2 pe, vec2 ref) {
+  float c = cos(inst.z), s = sin(inst.z);
+  vec2 d = pe - ref;
+  return vec2(c * d.x - s * d.y, s * d.x + c * d.y) + inst.xy;
+}
+
+`;
+
+/**
+ * The marble pass (plan 4a §5.4). Per sub-sample, the base pass's grout and inlay weights give the
+ * piece weight w; the piece instance is found by the nearest-edge rule over the extent (pieces.ts
+ * holds its CPU twin); the point is turned into that instance's window on the slab and shaded there:
+ * a cloudy ground, then veins as a crisp core box-filtered over the sub-sample footprint plus a soft
+ * halo, their distance broken up by fine noise. Out: (Σ w·rgb, Σ w·roughness) / n, linear.
+ * With uDebug, R is the instance index at the texel centre (−1 within half a grout width of an edge).
+ * Paint: an instance whose paint texel says plain is its slot's flat colour instead; compiled with FLAT
+ * (every piece plain, no stone anywhere) the stone code is left out, so the pass is cheap to link and run.
+ *
+ * Speed: a texel with no piece edge within half its diagonal lies in one instance, so it finds that
+ * instance once, shades the smooth ground once (on a fine texel) and gathers the few veins near it
+ * once; only grout weights (near a joint) and vein cores run per sub-sample. Texels that straddle an
+ * edge do everything per sub-sample.
+ */
+export const MARBLE_FRAG = `${EDGE_LIB}${NOISE_LIB}
+${PIECE_LIB}
+// Two vein networks: 0 on the slab, 1 periodic on the extent (for pieces that wrap the texture).
+uniform vec2 uSlab, uSlab1;
+// Both networks share one segment texture (network 1's from uVSegOff1 texels) and one index texture: the
+// starts and items of network 0, then of network 1, from the offsets in uVOff (items 0, starts 1, items 1).
+// Fewer samplers: some GPUs allow a fragment shader only 16.
+uniform sampler2D uVSegs;
+uniform isampler2D uVIdx;
+uniform int uVSegsW, uVIdxW, uVSegOff1;
+uniform ivec3 uVOff;
+uniform ivec2 uVGrid, uVGrid1;
+
+uniform vec3 uBaseCol, uVeinCol, uFineCol;
+uniform float uCloud, uGrain, uContrast, uFracture, uRough, uVariation;
+// This piece's cloud and contrast: the stone's, moved per piece by the variation (set in main per sub-sample).
+float gCloud = 0.0, gContrast = 0.0, gShift = 0.0;
+uniform int uDebug;
+// The ground and wash fields of each network's slab (fieldFrag below), and the size of their texels in mm.
+uniform sampler2D uFieldG, uFieldV, uFieldG1, uFieldV1;
+uniform float uFieldMm;
+${SWIRL_GRADE}
+
+const float FOOT_CAP = ${f(VEIN_FOOT_CAP_MM)};  // a vein's box filter is at most this wide; coarse texels average many sub-samples
+const float H_FAST = ${f(VEIN_FAST_MM)};        // texels with a half-diagonal up to this gather their veins once
 
 // --- Shading -------------------------------------------------------------------------------------
 
@@ -482,33 +517,6 @@ vec4 finishVeins(vec3 ground, float bold, float fine, float crack) {
   vec3 col = mix(ground, uVeinCol, bold);
   col = mix(col, uFineCol, fine * (1.0 - bold));
   return vec4(col, uRough);
-}
-
-// The base pass's grout and inlay weights at p, mod the texture period.
-vec2 groutInlay(vec2 p) {
-  vec2 pr = mod(p, uRect);
-  ivec2 bin = clamp(ivec2(floor(pr / (uRect / vec2(uGrid)))), ivec2(0), uGrid - 1);
-  int b = bin.y * uGrid.x + bin.x;
-  int q0 = texelFetch(uStarts, at(b, uStartsW), 0).r;
-  int q1 = texelFetch(uStarts, at(b + 1, uStartsW), 0).r;
-  float grout = 0.0, inlay = 0.0;
-  for (int q = q0; q < q1; q++) {
-    int e = texelFetch(uItems, at(q, uItemsW), 0).r;
-    vec4 e0 = texelFetch(uEdges, at(2 * e, uEdgesW), 0);
-    vec4 e1 = texelFetch(uEdges, at(2 * e + 1, uEdgesW), 0);
-    float d = e0.x < 0.5 ? distSeg(pr, e0.zw, e1.xy) : distArc(pr, e0.zw, e1.x, e1.y, e1.z);
-    int role = int(e0.y + 0.5);
-    if (role == 0) grout = max(grout, stripBox(d, uFoot, uGroutHalf));
-    else if (role == 1) inlay = max(inlay, stripBox(d, uFoot, INLAY_HALF));
-  }
-  return vec2(grout, inlay);
-}
-
-// The instance's window: q on its slab (unreduced), and which network it reads.
-vec2 windowAt(vec4 inst, vec2 pe, vec2 ref) {
-  float c = cos(inst.z), s = sin(inst.z);
-  vec2 d = pe - ref;
-  return vec2(c * d.x - s * d.y, s * d.x + c * d.y) + inst.xy;
 }
 
 const int NEAR = 16;
@@ -778,7 +786,16 @@ vec4 base() { return texelFetch(uBase, ivec2(gl_FragCoord.xy), 0); }
 `;
 
 export const HEIGHT_FRAG = `${FETCH}
-void main() { pc_fragColor = vec4(base().r, 0.0, 0.0, 1.0); }`;
+#ifdef RELIEF
+uniform sampler2D uRelief; // terrazzo: each texel's height offset on the pieces (mm, already weighted by them)
+#endif
+void main() {
+#ifdef RELIEF
+  pc_fragColor = vec4(base().r + texelFetch(uRelief, ivec2(gl_FragCoord.xy), 0).r, 0.0, 0.0, 1.0);
+#else
+  pc_fragColor = vec4(base().r, 0.0, 0.0, 1.0);
+#endif
+}`;
 
 /** Albedo (linear RGB) and surface (G roughness, B metal) from the base pass's material weights. */
 export const ALBEDO_FRAG = `${FETCH}

@@ -184,7 +184,7 @@ export const tieMm = (extentMm: [number, number]): number => 1e-3 + 4e-7 * Math.
 
 interface PieceInfo { root: number; ref: Vec2; wraps: IVec[]; key: number }
 
-export function packPieces(arr: Arrangement, extentMm: [number, number], m: Marble, slabMm: [number, number]): PackedPieces {
+export function packPieces(arr: Arrangement, extentMm: [number, number], m: Pick<Marble, 'seed' | 'flowDeg' | 'alignment'>, slabMm: [number, number]): PackedPieces {
   const { planar, torus, classified } = arr;
   const { A, B } = arr.period;
   const [Ex, Ey] = extentMm;
