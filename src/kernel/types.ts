@@ -6,7 +6,7 @@ export interface Skeleton {
   lattice: LatticeType;
   cellMm: [number, number]; // square: [w, h] (h != w = oblong); triangle/hexagon: [edge, edge] (must be equal)
   rotationDeg: 0 | 30 | 45; // square: 0|45; triangle/hexagon: 0|30
-  drop: Rat; // square only: [0,1] | [1,2] | [1,3]; triangle/hexagon: [0,1]
+  drop: Rat; // square only: [0,1] | [1,2] | [1,3] | [1,4]; triangle/hexagon: [0,1]
   intervals?: { x?: Rat; y?: Rat }; // square only: split position in (0,1) within the cell group, e.g. [2,3]
 }
 
@@ -16,7 +16,10 @@ export type SnapRef =
   // The point a fraction f along stroke s, in its period translate nearest `near`: a segment from p
   // to q, an arc from `from` to `to` counter-clockwise, a full circle counter-clockwise from the
   // skeleton's own x axis. A periodic line has none. Like x-snaps, it sees s before erasures.
-  | { k: 'p'; s: string; f: Rat; near: Vec2 };
+  | { k: 'p'; s: string; f: Rat; near: Vec2 }
+  // A fixed point at `near` (lattice coords): what an x- or p-snap becomes when the guide it hung
+  // on is removed. It follows the lattice (cell size), not the strokes it once met.
+  | { k: 'f'; near: Vec2 };
 
 // `seq` (spec §12.4) is the edit stamp: a non-negative safe integer, one higher than any `seq`
 // already in the recipe when the editor made the item. A stroke without `seq` counts as 0; an
@@ -50,3 +53,5 @@ export interface Geometry {
   erasures: EdgeRef[];
   roles: { at: EdgeRef; role: EdgeRole }[];
 }
+/** Grid snaps per cell edge: halves through sixths. */
+export type SnapDensity = 2 | 3 | 4 | 5 | 6;

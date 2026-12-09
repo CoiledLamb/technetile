@@ -7,12 +7,13 @@
 import { periodNotice } from '../editor/bakePack';
 import type { Built, Failed } from '../editor/kernelClient';
 import { lookOf, type Look } from '../editor/look';
-import type { Recipe } from '../editor/recipe';
+import { latticeCircleSteps, MAX_CIRCLE_STEPS, MIN_CIRCLE_STEPS, type Recipe } from '../editor/recipe';
 import { BEVELS, DEFAULT_SURFACE, extentOf, setSurface, texelDensity, type Bevel } from '../editor/surface';
 import {
-  failedRepeat, presentRepeat, requestRepeat, retryRepeat, setSkeleton, setSnapDensity, type PendingRepeat,
+  failedRepeat, presentRepeat, requestRepeat, retryRepeat, setCircleSteps, setSkeleton, setSnapDensity, type PendingRepeat,
 } from '../editor/skeletonEdits';
-import type { LatticeType, Rat, Skeleton } from '../kernel/index';
+import { MAX_REPEAT, type LatticeType, type Rat, type Skeleton, type SnapDensity } from '../kernel/index';
+import { clearSkeleton } from '../editor/tools/erase';
 import { icon } from './icons';
 import { createMaterialPanel } from './materialPanel';
 import { createPaintPanel } from './paintPanel';
@@ -38,8 +39,8 @@ export interface Sidebar {
 }
 
 const LATTICES: LatticeType[] = ['square', 'triangle', 'hexagon'];
-const DROPS: [Rat, string][] = [[[0, 1], '0'], [[1, 2], '½'], [[1, 3], '⅓']];
-const SNAPS: [2 | 3 | 4, string][] = [[2, '½'], [3, '⅓'], [4, '¼']];
+const DROPS: [Rat, string][] = [[[0, 1], '0'], [[1, 2], '½'], [[1, 3], '⅓'], [[1, 4], '¼']];
+const SNAPS: [SnapDensity, string][] = [[2, '½'], [3, '⅓'], [4, '¼'], [5, '⅕'], [6, '⅙']];
 const SPLITS: [Rat | null, string][] = [[null, '–'], [[1, 4], '¼'], [[1, 3], '⅓'], [[1, 2], '½'], [[2, 3], '⅔'], [[3, 4], '¾']];
 
 const ratKey = (r: Rat | undefined | null): string => (r ? `${r[0]}/${r[1]}` : '');
@@ -149,7 +150,7 @@ export function createSidebar(d: SidebarDeps): Sidebar {
   // show what was asked; once it is dropped they show the present's counts again.
   let pending: PendingRepeat | null = null;
   let failed: Failed['geometry'] | null = null; // the last failed build, until a build lands
-  const rn = num(1, 4, '1'), rm = num(1, 4, '1');
+  const rn = num(1, MAX_REPEAT, '1'), rm = num(1, MAX_REPEAT, '1');
   const onRepeat = (): void => {
     const req = requestRepeat(d.recipe(), Number(rn.value), Number(rm.value), d.built(), failed);
     pending = req.pending;
@@ -160,6 +161,26 @@ export function createSidebar(d: SidebarDeps): Sidebar {
   rm.addEventListener('change', onRepeat);
 
   const snap = group(SNAPS, v => d.commit(setSnapDensity(d.recipe(), v)), 'frac');
+  // Polar snaps: points round every full circle. A value out of range shows the present's again.
+  // Clear every skeleton line in one edit; grid snaps stay (they come from the lattice).
+  const clearBtn = mk('button', '', 'clear lines');
+  const clearSeg = mk('div', 'seg');
+  clearSeg.append(clearBtn);
+  clearBtn.title = 'Erase every skeleton line (snaps stay)';
+  clearBtn.addEventListener('click', () => {
+    const b = d.built(), r = d.recipe();
+    // Only against a build of the present: erasures found on an older arrangement could miss lines.
+    if (b && JSON.stringify(b.geometry) === JSON.stringify(r.geometry)) {
+      const next = clearSkeleton(r, b.arrangement);
+      if (next !== r) d.commit(next);
+    }
+    d.focusCanvas();
+  });
+  const cs = num(MIN_CIRCLE_STEPS, MAX_CIRCLE_STEPS, '1');
+  cs.addEventListener('change', () => {
+    const next = setCircleSteps(d.recipe(), Number(cs.value));
+    if (next !== d.recipe()) d.commit(next); else sync(d.recipe());
+  });
 
   // Surface: `input` previews a valid value, `change` commits it (an error shows and nothing is stored).
   const gw = num(0, 20, '0.5'), gd = num(0, 10, '0.5'), bs = num(0, 20, '0.5');
@@ -233,6 +254,8 @@ export function createSidebar(d: SidebarDeps): Sidebar {
       dropRow, splitRow, dropErr,
       row('repeat', [pre('x', rn, 'repeat x'), pre('y', rm, 'repeat y', 'cells')]), repErr, repNote,
       row('snap', [snap.el]),
+      row('circle', [pre('', cs, 'points round a circle', 'pts')]),
+      row('', [clearSeg]),
     ),
     section('surface',
       row('grout', [pre('w', gw, 'grout width'), pre('d', gd, 'grout depth', 'mm')]),
@@ -284,6 +307,7 @@ export function createSidebar(d: SidebarDeps): Sidebar {
     fillSplit(iy, sk.intervals?.y);
     if (!pending) { rn.value = String(r.geometry.repeat[0]); rm.value = String(r.geometry.repeat[1]); }
     for (const [v, b] of snap.btns) b.setAttribute('aria-pressed', String(v === r.snapDensity));
+    cs.value = String(r.circleSteps ?? latticeCircleSteps(sk.lattice));
   }
 
   function setBuilt(b: Built): void {

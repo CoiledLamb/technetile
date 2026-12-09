@@ -168,6 +168,7 @@ export function tiled(geom: Geometry, repeat: [number, number]): Geometry {
       const id = (s: string) => idIn(s, i, j);
       const sh = (r: SnapRef): SnapRef => (r.k === 'g' ? { ...r, i: r.i + i, j: r.j + j }
         : r.k === 'x' ? { k: 'x', a: id(r.a), b: id(r.b), near: [r.near[0] + i, r.near[1] + j] }
+        : r.k === 'f' ? { k: 'f', near: [r.near[0] + i, r.near[1] + j] }
         : { k: 'p', s: id(r.s), f: r.f, near: [r.near[0] + i, r.near[1] + j] });
       for (const s of geom.strokes) {
         if (s.kind === 'arc') strokes.push({ ...s, id: id(s.id), c: sh(s.c), r: sh(s.r), ...(s.from && s.to ? { from: sh(s.from), to: sh(s.to) } : {}) });

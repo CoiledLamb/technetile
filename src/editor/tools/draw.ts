@@ -60,8 +60,8 @@ export function initDraw(tool: Tool = 'segment'): DrawState {
 /** Switching tool cancels whatever is pending; the guide flag and the symmetry mode stay. */
 export function setTool(s: DrawState, tool: Tool): DrawState { return { ...initDraw(tool), guide: s.guide, sym: s.sym }; }
 export function toggleGuide(s: DrawState): DrawState { return { ...s, guide: !s.guide }; }
-const NEXT_SYM: Record<SymMode, SymMode> = { none: 'mirror', mirror: 'full', full: 'none' };
-/** M: none → mirror → full → none. */
+const NEXT_SYM: Record<SymMode, SymMode> = { none: 'mirror', mirror: 'rotate', rotate: 'full', full: 'none' };
+/** M: none → mirror → rotate → full → none. */
 export function cycleSym(s: DrawState): DrawState { return { ...s, sym: NEXT_SYM[s.sym] }; }
 export function cancel(s: DrawState): DrawState { return { ...s, pending: [], sweep: 0, lastAngle: null }; }
 /** The tools that draw: the others take no clicks and show no snap markers. */
