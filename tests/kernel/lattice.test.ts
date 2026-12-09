@@ -24,8 +24,8 @@ test('findRectPeriod reports cells and never throws past 64 cells', () => {
 });
 test('rejects irrational rotated aspect', () => expect(() => validateSkeleton({ ...sq(300,217), rotationDeg:45 },[1,1])).toThrow(/aspect/));
 test('rejects drop on triangle', () => expect(() => validateSkeleton({ ...tri(100), drop:[1,2] },[1,1])).toThrow(GeometryError));
-test('rejects repeat 5', () => expect(() => validateSkeleton(sq(300,300),[5,1])).toThrow(/repeat/));
+test('rejects repeat 7', () => expect(() => validateSkeleton(sq(300,300),[7,1])).toThrow(/repeat/));
 test('rejects 45° on hexagon', () => expect(() => validateSkeleton({ ...hex(100), rotationDeg:45 as any },[1,1])).toThrow(GeometryError));
 test('rejects non-positive or non-finite size', () => { expect(() => validateSkeleton(sq(0,300),[1,1])).toThrow(/size/); expect(() => validateSkeleton(sq(NaN,300),[1,1])).toThrow(/size/); });
 test('rejects unequal triangle edges', () => expect(() => validateSkeleton({ ...tri(100), cellMm:[100,90] },[1,1])).toThrow(/size/));
-test('rejects drop 1/4 and intervals outside (0,1)', () => { expect(() => validateSkeleton({ ...sq(300,300), drop:[1,4] },[1,1])).toThrow(/drop/); expect(() => validateSkeleton({ ...sq(300,300), intervals:{ x:[3,2] } },[1,1])).toThrow(/intervals/); });
+test('rejects drop 1/5 and intervals outside (0,1)', () => { expect(() => validateSkeleton({ ...sq(300,300), drop:[1,5] },[1,1])).toThrow(/drop/); expect(() => validateSkeleton({ ...sq(300,300), intervals:{ x:[3,2] } },[1,1])).toThrow(/intervals/); });

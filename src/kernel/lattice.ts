@@ -4,6 +4,8 @@ import type { Rat, Skeleton, Vec2 } from './types';
 
 const SQRT3 = Math.sqrt(3);
 const MAX_PERIOD_CELLS = 64;
+/** Repeat unit: 1..MAX_REPEAT lattice cells each way. */
+export const MAX_REPEAT = 6;
 const SEARCH = 16;
 // Allowed rotated-square aspects w:h (inverses are checked too).
 const ROTATED_ASPECTS: Rat[] = [[1, 1], [2, 1], [3, 2], [4, 3], [3, 1]];
@@ -34,7 +36,7 @@ export function validateSkeleton(s: Skeleton, repeat: [number, number]): void {
   if (!LATTICES.includes(s.lattice)) throw new GeometryError('recipe-invalid', `unknown lattice ${show(s.lattice)}`);
   if (!Array.isArray(repeat) || repeat.length !== 2) throw new GeometryError('repeat-range', `repeat ${show(repeat)} must be [N, M]`);
   for (const n of repeat) {
-    if (!Number.isInteger(n) || n < 1 || n > 4) throw new GeometryError('repeat-range', `repeat ${show(repeat, 'x')} outside 1..4`);
+    if (!Number.isInteger(n) || n < 1 || n > MAX_REPEAT) throw new GeometryError('repeat-range', `repeat ${show(repeat, 'x')} outside 1..${MAX_REPEAT}`);
   }
   if (!Array.isArray(s.cellMm) || s.cellMm.length !== 2) throw new GeometryError('size-invalid', `cellMm ${show(s.cellMm)} must be [w, h]`);
   const [w, h] = s.cellMm;
@@ -55,7 +57,7 @@ export function validateSkeleton(s: Skeleton, repeat: [number, number]): void {
     if (!ok) throw new GeometryError('aspect-not-rational', `${w}x${h} at 45°`);
   }
 
-  const dropOk = isRat(s.drop) && (sameRat(s.drop, 0, 1) || (square && (sameRat(s.drop, 1, 2) || sameRat(s.drop, 1, 3))));
+  const dropOk = isRat(s.drop) && (sameRat(s.drop, 0, 1) || (square && (sameRat(s.drop, 1, 2) || sameRat(s.drop, 1, 3) || sameRat(s.drop, 1, 4))));
   if (!dropOk) throw new GeometryError('drop-invalid', `drop ${show(s.drop)} on ${s.lattice}`);
 
   if (s.intervals !== undefined) {

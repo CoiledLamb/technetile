@@ -2,6 +2,7 @@
 // the pointer and key wiring lives in src/ui/input.ts.
 
 import { toLattice, type Arrangement, type EdgeRef, type SnapRef, type Stroke, type Vec2 } from '../../kernel/index';
+import { erasureSpans } from '../../kernel/instantiate';
 import { curveMid, spanPieces, type EdgeHit, type GuideHit } from '../hit';
 import { nextSeq, type Recipe } from '../recipe';
 
@@ -18,30 +19,60 @@ export function nearOf(r: Recipe, mid: Vec2): Vec2 {
 }
 
 /**
- * The erasures that remove one whole torus edge: for each span of its chain (the run spanPieces
- * returns), one ref per stroke the span carries, at the middle of one of its pieces, all stamped
- * `seq`. This is also what merging faces erases.
+ * Keeps the erasures `extra` that still find an edge after `base` and the ones before them: a piece
+ * that is a period copy of one already erased finds nothing (a build notice), so it goes.
  */
-export function edgeErasures(r: Recipe, arr: Arrangement, torusEdge: number, seq: number): EdgeRef[] {
-  const te = arr.torus.edges[torusEdge];
+function live(r: Recipe, base: EdgeRef[], extra: EdgeRef[]): EdgeRef[] {
+  if (extra.length === 0) return base;
+  const old = r.geometry.erasures;
+  const spans = erasureSpans({ ...r.geometry, erasures: [...old, ...base, ...extra] });
+  return [...base, ...extra.filter((_, k) => spans[old.length + base.length + k] !== null)];
+}
+
+/** One erasure per stroke of each real planar piece in `pieces`, at the piece's middle. */
+function pieceErasures(r: Recipe, arr: Arrangement, pieces: Iterable<number>, seq: number, only?: string[]): EdgeRef[] {
   const out: EdgeRef[] = [];
-  const done = new Set<number>();
-  for (const p of te.pieces) {
-    const pe = arr.planar.edges[p.edge];
-    if (pe.virtual || done.has(p.edge)) continue;
-    for (const id of spanPieces(arr, { torusEdge, planarEdge: p.edge })) done.add(id);
+  for (const id of pieces) {
+    const pe = arr.planar.edges[id];
+    if (pe.virtual) continue;
     const near = nearOf(r, curveMid(pe.curve));
-    for (const stroke of new Set([pe.stroke, ...pe.mergedFrom])) out.push({ stroke, near, seq });
+    for (const stroke of new Set([pe.stroke, ...pe.mergedFrom])) if (!only || only.includes(stroke)) out.push({ stroke, near, seq });
   }
   return out;
 }
 
-/** The edge hit, erased: one erasure per contributing stroke at the edge's midpoint, all stamped alike. */
-export function eraseEdge(r: Recipe, hit: EdgeHit): Recipe {
+/**
+ * The erasures that remove one whole torus edge: for each span of its chain (the run spanPieces
+ * returns), one ref per stroke the span carries, at the middle of one of its pieces, all stamped
+ * `seq`; plus one for each other piece of the span that the first leaves standing (a span that
+ * wraps the cell seam is two pieces of the one stroke). This is also what merging faces erases.
+ */
+export function edgeErasures(r: Recipe, arr: Arrangement, torusEdge: number, seq: number): EdgeRef[] {
+  const te = arr.torus.edges[torusEdge];
+  const out: EdgeRef[] = [];
+  const rest: number[] = [];
+  const done = new Set<number>();
+  for (const p of te.pieces) {
+    const pe = arr.planar.edges[p.edge];
+    if (pe.virtual || done.has(p.edge)) continue;
+    const span = spanPieces(arr, { torusEdge, planarEdge: p.edge });
+    for (const id of span) done.add(id);
+    rest.push(...span.filter(id => id !== p.edge));
+    out.push(...pieceErasures(r, arr, [p.edge], seq));
+  }
+  return live(r, out, pieceErasures(r, arr, rest, seq));
+}
+
+/**
+ * The edge hit, erased: one erasure per contributing stroke at the edge's midpoint, all stamped
+ * alike. Given the arrangement, also the rest of the highlighted span (see edgeErasures).
+ */
+export function eraseEdge(r: Recipe, hit: EdgeHit, arr?: Arrangement): Recipe {
   if (hit.strokes.length === 0) return r;
   const near = nearOf(r, hit.mid);
   const seq = nextSeq(r);
-  const erasures = hit.strokes.map(stroke => ({ stroke, near, seq }));
+  const base = hit.strokes.map(stroke => ({ stroke, near, seq }));
+  const erasures = arr ? live(r, base, pieceErasures(r, arr, spanPieces(arr, hit).filter(id => id !== hit.planarEdge), seq, hit.strokes)) : base;
   return { ...r, geometry: { ...r.geometry, erasures: [...r.geometry.erasures, ...erasures] } };
 }
 
@@ -55,17 +86,18 @@ export const dropOf = (r: Recipe, id: string): Recipe => ({
   },
 });
 
-/** A skeleton line is never deleted: it is erased along every torus edge that carries it. */
+/** A skeleton line is never deleted: it is erased along every piece of every torus edge that carries it. */
 function eraseSkeleton(r: Recipe, arr: Arrangement, id: string): Recipe {
   const seq = nextSeq(r);
-  const erasures = [];
+  const found: EdgeRef[] = [];
   for (const e of arr.torus.edges) {
     if (!e.strokes.includes(id)) continue;
-    const real = e.pieces.map(p => arr.planar.edges[p.edge]).filter(p => !p.virtual);
-    const own = real.find(p => p.stroke === id || p.mergedFrom.includes(id)) ?? real[0];
-    if (!own) continue;
-    erasures.push({ stroke: id, near: nearOf(r, curveMid(own.curve)), seq });
+    const real = e.pieces.map(p => p.edge).filter(p => !arr.planar.edges[p].virtual);
+    const own = real.filter(p => arr.planar.edges[p].stroke === id || arr.planar.edges[p].mergedFrom.includes(id));
+    if (own.length > 0) found.push(...pieceErasures(r, arr, own, seq, [id]));
+    else if (real.length > 0) found.push({ stroke: id, near: nearOf(r, curveMid(arr.planar.edges[real[0]].curve)), seq });
   }
+  const erasures = live(r, [], found);
   return erasures.length === 0 ? r : { ...r, geometry: { ...r.geometry, erasures: [...r.geometry.erasures, ...erasures] } };
 }
 

@@ -62,7 +62,7 @@ export function createInput(d: InputDeps): Input {
   /** Erase what a hit names: the edge, or with `whole` its line; a guide goes whole. */
   const apply = (hit: EdgeHit | GuideHit, arr: Arrangement, whole: boolean): void => {
     const r = d.recipe();
-    const next = hit.kind === 'edge' && !whole ? eraseEdge(r, hit) : eraseWhole(r, arr, hit);
+    const next = hit.kind === 'edge' && !whole ? eraseEdge(r, hit, arr) : eraseWhole(r, arr, hit);
     if (!sameRecipe(next, r)) d.commit(next);
     d.view.setEdgeHover(null);
   };

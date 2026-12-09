@@ -6,7 +6,7 @@ export interface Skeleton {
   lattice: LatticeType;
   cellMm: [number, number]; // square: [w, h] (h != w = oblong); triangle/hexagon: [edge, edge] (must be equal)
   rotationDeg: 0 | 30 | 45; // square: 0|45; triangle/hexagon: 0|30
-  drop: Rat; // square only: [0,1] | [1,2] | [1,3]; triangle/hexagon: [0,1]
+  drop: Rat; // square only: [0,1] | [1,2] | [1,3] | [1,4]; triangle/hexagon: [0,1]
   intervals?: { x?: Rat; y?: Rat }; // square only: split position in (0,1) within the cell group, e.g. [2,3]
 }
 
@@ -50,3 +50,5 @@ export interface Geometry {
   erasures: EdgeRef[];
   roles: { at: EdgeRef; role: EdgeRole }[];
 }
+/** Grid snaps per cell edge: halves through sixths. */
+export type SnapDensity = 2 | 3 | 4 | 5 | 6;

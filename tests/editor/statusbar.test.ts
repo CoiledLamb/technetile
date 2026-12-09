@@ -112,8 +112,11 @@ test('the symmetry button swaps its icon with the mode', () => {
   bar.setSymMode('mirror');
   const mirror = svg('mirrorM');
   expect(button('mirrorM').title).toBe('symmetry: mirror (M)');
+  bar.setSymMode('rotate');
+  const rotate = svg('rotateM');
+  expect(button('rotateM').title).toBe('symmetry: rotate (M)');
   bar.setSymMode('full');
-  expect(new Set([off, mirror, svg('fullM')]).size).toBe(3);
+  expect(new Set([off, mirror, rotate, svg('fullM')]).size).toBe(4);
 });
 
 test('the symmetry button shows the mode; the pressed tool and toggles are marked', () => {

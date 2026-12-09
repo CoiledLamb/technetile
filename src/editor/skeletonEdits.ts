@@ -25,8 +25,8 @@
 import { bbox, closestParam, translate, type Curve } from '../kernel/curves';
 import { erasureSpans, resolveStrokes, spanOf, strokeLinePeriod, strokePoint, translatesNear, type Resolved } from '../kernel/instantiate';
 import {
-  fromLattice, GeometryError, latticeBasis, periodVectors, toLattice, validateGeometry,
-  type EdgeRef, type EdgeRole, type Geometry, type Skeleton, type SnapRef, type Stroke, type Vec2,
+  fromLattice, GeometryError, latticeBasis, MAX_REPEAT, periodVectors, toLattice, validateGeometry,
+  type EdgeRef, type EdgeRole, type Geometry, type Skeleton, type SnapDensity, type SnapRef, type Stroke, type Vec2,
 } from '../kernel/index';
 import { onBuild, onPresent } from './deferred';
 import { curveMid } from './hit';
@@ -102,7 +102,7 @@ export function setSkeleton(r: Recipe, patch: Partial<Skeleton>): Result {
   return same(s, s0) ? { recipe: r } : { recipe: { ...r, geometry } };
 }
 
-export function setSnapDensity(r: Recipe, d: 2 | 3 | 4): Recipe {
+export function setSnapDensity(r: Recipe, d: SnapDensity): Recipe {
   return r.snapDensity === d ? r : { ...r, snapDensity: d };
 }
 
@@ -496,11 +496,11 @@ function shrink(r0: Recipe, n: number, m: number): Recipe {
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Repeat n × m, 1..4 each. Growing needs `built`, the current build of r; missing or stale gives
+ * Repeat n × m, 1..MAX_REPEAT (6) each. Growing needs `built`, the current build of r; missing or stale gives
  * { error: 'stale' } (the UI retries when the build lands). See the header for what is kept.
  */
 export function setRepeat(r: Recipe, n: number, m: number, built?: Built): Result {
-  if (![n, m].every(x => Number.isInteger(x) && x >= 1 && x <= 4)) return { error: 'repeat-range' };
+  if (![n, m].every(x => Number.isInteger(x) && x >= 1 && x <= MAX_REPEAT)) return { error: 'repeat-range' };
   const [N, M] = r.geometry.repeat;
   if (n === N && m === M) return { recipe: r };
   const grows = n > N || m > M;

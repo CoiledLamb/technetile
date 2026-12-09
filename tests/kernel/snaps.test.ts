@@ -15,6 +15,12 @@ test('hexagon candidates d=2: corners, centre, edge midpoints, and half way out 
   expect(has([1, 4], [0, 1])).toBe(true);   // half way to the edge midpoint (1/2, 0)
 });
 test('hexagon candidates d=4: spokes in quarters', () => expect(gridSnapCandidates(hex(100), 4, [0,0])).toHaveLength(7 + 18 + 36));
+test('square candidates d=5 and d=6: fifths and sixths along every edge', () => {
+  const c5 = gridSnapCandidates(sq(300,300), 5, [0,0]), c6 = gridSnapCandidates(sq(300,300), 6, [0,0]);
+  expect(c5).toHaveLength(4 + 1 + 4 * 4);
+  expect(c6).toHaveLength(4 + 1 + 4 * 5);
+  expect(c5.some(r => r.u[0] * 5 === 2 * r.u[1] && r.v[0] === 0)).toBe(true); // (2/5, 0)
+});
 test('density 3 works and candidates are in the given cell', () => {
   const c = gridSnapCandidates(sq(300,300), 3, [2,1]);
   expect(c).toHaveLength(4 + 1 + 4 * 2);
