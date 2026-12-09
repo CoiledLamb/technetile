@@ -781,7 +781,7 @@ void main() {
         }
       }
     }
-    float nl = max(3.0, floor(slab.y / (0.08 * S) + 0.5));
+    float nl = max(3.0, floor(slab.y / (0.05 * S) + 0.5));
     float nMacro = pnoise(wq, slab, min(slab * 0.5, vec2(1.8 * S, 1.2 * S)), uSeed + 93u);
     float nFlow  = pnoise(wq, slab, vec2(0.45 * S, 0.08 * S), uSeed + 94u);
     float nFray  = pnoise(wq, slab, vec2(0.10 * S, 0.025 * S), uSeed + 95u);
@@ -805,8 +805,8 @@ void main() {
     float hw = float(hash3(uint(idi), 8u, uSeed + 109u) >> 8) / 16777216.0;
 
     // Many thin layers, a few thick, swelling and pinching out along their run.
-    float pinch = smoothstep(0.24, 0.80, mix(nFlow, nMacro, 0.35));
-    float w = mix(0.06, 0.82, hw * hw) * pinch;
+    float pinch = mix(0.35, 1.0, smoothstep(0.2, 0.7, mix(nFlow, nMacro, 0.35)));
+    float w = mix(0.2, 0.95, hw) * pinch;
     float pinchMask = smoothstep(0.0, 0.12, w);
 
     // Edges: firmer on the sheared leading side, a wide smoky bleed on the trailing side, softer in calm stone.
@@ -827,15 +827,15 @@ void main() {
     float body = max(core, 0.42 * subBand * smoothstep(0.22, 0.78, nCloud));
 
     float light = 0.0, dark = 0.0;
-    if (hv < 0.26)      light = body;        // light plumes
-    else if (hv < 0.40) light = 0.55 * body; // hazy pale veils
-    else if (hv < 0.62) dark  = 0.65 * body; // smoky mid-dark layers
-    else if (hv < 0.80) dark  = body;        // dense dark layers
+    if (hv < 0.3)       light = body;        // light plumes
+    else if (hv < 0.45) light = 0.6 * body; // hazy pale veils
+    else if (hv < 0.68) dark  = 0.7 * body; // smoky mid-dark layers
+    else if (hv < 0.88) dark  = body;        // dense dark layers
 
     // A dark seam along sheared contacts, and wisps.
     float bMask = smoothstep(0.0, 0.06, b) * (1.0 - smoothstep(0.94, 1.0, b));
     float seamEdge = (1.0 - smoothstep(0.0, max(0.035, 1.5 * fw), abs(b - lo1))) * smoothstep(0.25, 0.85, st) * smoothstep(0.30, 0.78, nFray) * pinchMask * bMask;
-    dark = max(dark, 0.75 * seamEdge * step(hv, 0.74));
+    dark = max(dark, 0.75 * seamEdge * step(hv, 0.88));
     float wisp = smoothstep(0.58, 0.90, 0.55 * nFray + 0.45 * nFlow) * mix(0.35, 1.0, st);
     if (hv < 0.36) light = max(light, 0.38 * wisp * body);
     else           dark  = max(dark,  0.35 * wisp * smoothstep(0.20, 0.75, mottle));
