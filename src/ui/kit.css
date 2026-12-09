@@ -1,0 +1,35 @@
+/* The UI kit's parts (kit.ts). One button: 30 px, hairline border, ground fill; pressed and open
+   wear the teal ring. Panels set layout only and never restyle these. */
+.k-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 30px; margin: 0; padding: 0 8px; white-space: nowrap; cursor: pointer;
+  border: 1px solid var(--rule); background: var(--ground); color: var(--text); font: inherit;
+}
+.k-btn:hover:not(:disabled) { background: var(--rule); }
+.k-btn[aria-pressed="true"], .k-btn[aria-expanded="true"] { background: var(--tint); color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+/* An armed destructive action (press again to confirm) rings amber instead. */
+.k-btn.k-danger[aria-pressed="true"] { background: var(--ground); color: var(--warn); box-shadow: inset 0 0 0 2px var(--warn); }
+.k-btn:disabled { opacity: 0.4; cursor: default; }
+.k-btn .icon { display: inline-flex; }
+.k-btn .icon svg { display: block; }
+.k-btn kbd { font: inherit; color: var(--line); }
+.k-btn[aria-pressed="true"] kbd { color: var(--accent); }
+.k-btn[hidden] { display: none; }
+
+/* Segmented: buttons share their borders. */
+.k-seg { display: flex; }
+.k-seg > .k-btn { flex: 1; }
+.k-seg > .k-btn + .k-btn { margin-left: -1px; }
+.k-seg.k-wrap { flex-wrap: wrap; }
+.k-seg.k-wrap > .k-btn { flex: 1 0 auto; margin-top: -1px; }
+
+.k-slider { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; }
+.k-slider input { width: 100%; margin: 0; accent-color: var(--accent); }
+.k-slider output { min-width: 4ch; text-align: right; color: var(--label); font-variant-numeric: tabular-nums; }
+
+.k-swatch { height: 30px; width: 100%; margin: 0; padding: 2px; border: 1px solid var(--rule); background: var(--ground); cursor: pointer; }
+
+.k-item { display: flex; align-items: center; gap: 6px; }
+.k-item > :not(.k-x) { flex: 1; min-width: 0; }
+.k-x { width: 30px; padding: 0; }
+.k-add { width: 100%; }

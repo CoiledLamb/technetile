@@ -3,6 +3,7 @@
 // what happened. The exporter's code (and fflate) loads on the first download.
 
 import type { Preset } from '../export/presets';
+import { button, press, seg, type ButtonOpts } from './kit';
 import { aspectError, DEFAULT_RESOLUTION, exportSize, pxPerMetre, RESOLUTIONS, type Resolution } from '../export/size';
 
 export interface ExportInfo {
@@ -55,23 +56,9 @@ export function createExportPanel(d: ExportPanelDeps): ExportPanel {
   let busy = false;
   let square = false;
 
-  const presetRow = mk('div', 'ex-row');
-  const presetBtns = d.presets.map(p => {
-    const b = mk('button', '', p.label);
-    b.type = 'button';
-    b.addEventListener('click', () => { preset = p; render(); });
-    presetRow.append(b);
-    return { p, b };
-  });
-  const resRow = mk('div', 'ex-row');
-  const resBtns = RESOLUTIONS.map(r => {
-    const b = mk('button', '', String(r));
-    b.type = 'button';
-    if (r === 4096) b.title = 'may be slow, or too big for a small GPU';
-    b.addEventListener('click', () => { res = r; render(); });
-    resRow.append(b);
-    return { r, b };
-  });
+  const presetSeg = seg(d.presets.map((p): [Preset, ButtonOpts] => [p, { text: p.label }]), p => { preset = p; render(); }, { wrap: true, label: 'engine' });
+  const resSeg = seg(RESOLUTIONS.map((r): [Resolution, ButtonOpts] => [r, { text: String(r), tip: r === 4096 ? 'may be slow, or too big for a small GPU' : undefined }]),
+    r => { res = r; render(); }, { label: 'resolution' });
   const folderRow = mk('label', 'ex-folder');
   const folder = mk('input', '');
   folder.type = 'text';
@@ -80,20 +67,17 @@ export function createExportPanel(d: ExportPanelDeps): ExportPanel {
   folder.setAttribute('aria-label', 'Godot folder for the .tres paths');
   folder.title = 'the res:// folder the .tres points at';
   folderRow.append(mk('span', '', 'res folder'), folder);
-  const squareBtn = mk('button', 'ex-square');
-  squareBtn.type = 'button';
-  squareBtn.addEventListener('click', () => { square = !square; render(); });
+  const squareBtn = button({ onClick: () => { square = !square; render(); } });
   const sizeLine = mk('div', 'ex-size');
-  const go = mk('button', 'ex-go', 'download zip');
-  go.type = 'button';
+  const go = button({ text: 'download zip' });
   const status = mk('div', 'ex-status');
   status.setAttribute('role', 'status');
   const cc0 = mk('div', 'ex-note', 'textures are CC0: free for any use, no credit needed');
-  panel.append(mk('div', 'ex-head', 'EXPORT'), presetRow, folderRow, resRow, squareBtn, sizeLine, go, status, cc0);
+  panel.append(mk('div', 'ex-head', 'export'), presetSeg.el, folderRow, resSeg.el, squareBtn, sizeLine, go, status, cc0);
 
   function render(): void {
-    for (const { p, b } of presetBtns) b.setAttribute('aria-pressed', String(p === preset));
-    for (const { r, b } of resBtns) b.setAttribute('aria-pressed', String(r === res));
+    presetSeg.set(preset);
+    resSeg.set(res);
     folderRow.hidden = !preset.folder;
     const info = d.info();
     if (!info) {
@@ -105,7 +89,7 @@ export function createExportPanel(d: ExportPanelDeps): ExportPanel {
     if (!folder.value) folder.placeholder = `res://textures/${slugLike(info.name)}/`;
     squareBtn.hidden = info.square === null;
     if (!info.square) square = false;
-    squareBtn.setAttribute('aria-pressed', String(square));
+    press(squareBtn, square);
     if (info.square) squareBtn.textContent = `fit to square · stretch ${(info.square.stretch * 100).toFixed(2)}%`;
     const ext = square && info.square ? info.square.extentMm : info.extentMm;
     const size = square ? [res, res] as [number, number] : exportSize(ext, res);
