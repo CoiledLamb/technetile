@@ -87,8 +87,8 @@ export const TERRAZZO_PRESETS: Record<TerrazzoPresetName, TerrazzoPreset> = {
     chips: [chip('#efe6d6', 0.35, 'marble', 'crema'), chip('#8a1a14', 0.2, 'marble', 'rosso'), chip('#2f4a3a', 0.25, 'marble', 'verde'), chip('#2a2724', 0.2)],
   },
   cement: {
-    sizeMm: 7, spread: 0.5, density: 0.9, shape: 0.2, gapMm: 1.5, dust: 0.5, scatter: 1, poured: false,
-    binder: { colour: '#8f8f8c', cloud: 0.25, grain: 0.5, holes: 0.4 }, polish: 0.55, relief: -0.3, variation: 0.15,
+    sizeMm: 9, spread: 0.5, density: 0.9, shape: 0.2, gapMm: 1.5, dust: 0.5, scatter: 1, poured: false,
+    binder: { colour: '#6f706d', cloud: 0.25, grain: 0.5, holes: 0.4 }, polish: 0.55, relief: -0.3, variation: 0.15,
     chips: [chip('#c4c4bf', 0.4), chip('#626366', 0.35), chip('#a3a4a1', 0.25)],
   },
   'cream concrete': {
@@ -97,8 +97,8 @@ export const TERRAZZO_PRESETS: Record<TerrazzoPresetName, TerrazzoPreset> = {
     chips: [chip('#d8d3c8', 0.6), chip('#9c968b', 0.4)],
   },
   'salt and pepper': {
-    sizeMm: 5, spread: 0.5, density: 0.55, shape: 0.5, gapMm: 1.2, dust: 0.2, scatter: 1, poured: true,
-    binder: { colour: '#a9a6a0', cloud: 0.4, grain: 0.6, holes: 0.4 }, polish: 0.45, relief: 0, variation: 0.1,
+    sizeMm: 3, spread: 0.5, density: 0.4, shape: 0.5, gapMm: 1.2, dust: 0.2, scatter: 1, poured: true,
+    binder: { colour: '#c4c0b8', cloud: 0.4, grain: 0.6, holes: 0.4 }, polish: 0.45, relief: 0, variation: 0.1,
     chips: [chip('#efeee9', 0.5), chip('#2d2d2e', 0.35), chip('#8a8782', 0.15)],
   },
   'exposed aggregate': {
