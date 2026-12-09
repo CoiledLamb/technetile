@@ -9,6 +9,9 @@
 .k-btn[aria-pressed="true"], .k-btn[aria-expanded="true"] { background: var(--tint); color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
 /* An armed destructive action (press again to confirm) rings amber instead. */
 .k-btn.k-danger[aria-pressed="true"] { background: var(--ground); color: var(--warn); box-shadow: inset 0 0 0 2px var(--warn); }
+/* The one named exception (Cleo, 2026-12-09): the final action of a flow, filled teal. Export's download only. */
+.k-btn.k-primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.k-btn.k-primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.1); }
 .k-btn:disabled { opacity: 0.4; cursor: default; }
 .k-btn .icon { display: inline-flex; }
 .k-btn .icon svg { display: block; }

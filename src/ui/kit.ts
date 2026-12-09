@@ -1,6 +1,7 @@
 // The UI kit: the few parts every panel builds from, so the app has one button, one segmented
 // control, one slider and one swatch. Panels compose these and add layout only; a panel that wants a
-// button of another kind needs Cleo's say-so first (one button style, 2026-12-09).
+// button of another kind needs Cleo's say-so first (one button style, 2026-12-09). The one named
+// exception so far: `k-primary`, filled teal, for export's download.
 // Copy rules the kit carries: a control's name and explanation go in its tooltip, not in help text;
 // a control with a key shows that key beside it; a slider always shows its value with its unit.
 

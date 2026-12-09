@@ -69,7 +69,7 @@ export function createExportPanel(d: ExportPanelDeps): ExportPanel {
   folderRow.append(mk('span', '', 'res folder'), folder);
   const squareBtn = button({ onClick: () => { square = !square; render(); } });
   const sizeLine = mk('div', 'ex-size');
-  const go = button({ text: 'download zip' });
+  const go = button({ text: 'download zip', cls: 'k-primary' });
   const status = mk('div', 'ex-status');
   status.setAttribute('role', 'status');
   const cc0 = mk('div', 'ex-note', 'textures are CC0: free for any use, no credit needed');
