@@ -1,13 +1,15 @@
 // The recipe: what the editor saves, shares and undoes. Pure data, no DOM.
 
 import { normalizeSeq, validateGeometry, type Geometry, type LatticeType, type SnapDensity } from '../kernel/index';
+import { parseMaterial, type Marble } from './material';
 import { DEFAULT_SURFACE, parseSurface, type Surface } from './surface';
 
 /**
+ * `material` absent means the grey placeholder; the key is never present as undefined or null.
  * `circleSteps`: polar snaps, N points round every full circle (see editor/snaps.ts polarSnaps).
  * Absent: the lattice's own steps only (8 on □, 12 on △ and ⬡), which the kernel always offers.
  */
-export interface Recipe { version: 1; geometry: Geometry; snapDensity: SnapDensity; surface: Surface; circleSteps?: number }
+export interface Recipe { version: 1; geometry: Geometry; snapDensity: SnapDensity; surface: Surface; material?: Marble; circleSteps?: number }
 
 export const MIN_CIRCLE_STEPS = 3;
 export const MAX_CIRCLE_STEPS = 36;
@@ -54,6 +56,8 @@ export function parseRecipe(json: unknown): { recipe: Recipe } | { error: string
     if (cs !== undefined && !(Number.isInteger(cs) && (cs as number) >= MIN_CIRCLE_STEPS && (cs as number) <= MAX_CIRCLE_STEPS)) return { error: 'bad circleSteps' };
     const sf = parseSurface(cur.surface);
     if ('error' in sf) return sf;
+    const mt = parseMaterial(cur.material);
+    if ('error' in mt) return mt;
     let geometry = JSON.parse(JSON.stringify(cur.geometry)) as Geometry;
     try {
       validateGeometry(geometry);
@@ -63,7 +67,10 @@ export function parseRecipe(json: unknown): { recipe: Recipe } | { error: string
       const code = typeof (e as { code?: unknown })?.code === 'string' ? (e as { code: string }).code : '';
       return { error: code ? `bad geometry: ${code}` : 'bad geometry' };
     }
-    return { recipe: { version: 1, geometry, snapDensity: sd, surface: sf.surface, ...(cs !== undefined ? { circleSteps: cs as number } : {}) } };
+    const recipe: Recipe = { version: 1, geometry, snapDensity: sd, surface: sf.surface };
+    if (mt.material) recipe.material = mt.material;
+    if (cs !== undefined) recipe.circleSteps = cs as number;
+    return { recipe };
   } catch {
     return { error: 'bad shape' };
   }

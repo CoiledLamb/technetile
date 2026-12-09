@@ -1,16 +1,18 @@
 // The variety gate (spec §7.5): a release gate. Seed 7, up to 20000 fuzzed recipes across the six
 // presets; count the distinct variety hashes of arrangements in which no face is a sliver. The
 // guards and the hash are frozen: the gate is never met by loosening them or by special cases.
+// Runs in the full tier only (TEST_TIER=full: nightly, manual runs and pushes to main).
 
 import { expect, test } from 'vitest';
 import { FUZZ_PRESETS, mulberry32, randomGeometry } from '../../src/kernel/fuzz';
 import { buildArrangement, isSliver } from '../../src/kernel/index';
+import { FULL_TIER } from '../tier';
 
 const COUNT = 20000;
 const TIMEOUT_MS = 90_000;
 const BUDGET_MS = 80_000; // stop generating here, leaving headroom inside the test timeout
 
-test('variety gate: ≥ 300 distinct sliver-free structures', () => {
+test.runIf(FULL_TIER)('variety gate: ≥ 300 distinct sliver-free structures', () => {
   const rng = mulberry32(7);
   const start = performance.now();
   const all = new Set<string>();
