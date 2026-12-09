@@ -204,7 +204,11 @@ export function createBaker(renderer: WebGLRenderer): Baker {
   function fieldFor(m: Marble, slab: [number, number], texelMm: number, bed: [number, number] = BED_DIRS[0]): Field {
     const n: [number, number] = [Math.max(1, Math.ceil(slab[0] / texelMm)), Math.max(1, Math.ceil(slab[1] / texelMm))];
     const swirl = m.swirl > 0;
-    const key = JSON.stringify([m.seed, m.fracture, m.wash, m.streak, m.widthMm, m.contrast, slab, n, swirl ? [m.swirl, m.balance, m.busy, bed] : 0]);
+    // A swirl stone's V is the mineral map, which reads none of the wash and crack controls (and G only seed and streak),
+    // so a drag of contrast or cloud regrades without redrawing it.
+    const key = JSON.stringify(swirl
+      ? [m.seed, m.streak, slab, n, 'swirl', m.swirl, m.balance, m.busy, bed]
+      : [m.seed, m.fracture, m.wash, m.streak, m.widthMm, m.contrast, slab, n]);
     const hit = fieldCache.find(c => c.key === key);
     if (hit) { fieldCache = [hit, ...fieldCache.filter(c => c !== hit)]; return hit; }
     const rt = (): WebGLRenderTarget => {

@@ -563,7 +563,7 @@ void main() {
     }
     // In the centre's bin frame when reading the gathered veins, else reduced onto the slab.
     vec2 q = useNear ? qm + (qu - qc) : mod(qu, slab);
-    vec3 fv;
+    vec3 fv = vec3(0.0);
     vec3 g = groundAt(q, wr, fv);
     float bold = 0.0, fine = 0.0, disp = 10.0;
     int b = useNear ? 0 : vBin(q, wr);
