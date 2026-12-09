@@ -36,8 +36,7 @@ export function createPaintPanel(host: HTMLElement, d: PaintPanelDeps): PaintPan
     const id = next.paint!.slots[next.paint!.slots.length - 1].id;
     d.pickSlot(id);
   });
-  const hint = mk('p', 'paint-hint', 'P paints · click fills every piece like it · shift-click one piece · drag paints each piece · alt-click picks a slot up · drag a number onto another to swap');
-  host.replaceChildren(list, add, hint);
+  host.replaceChildren(list, add);
 
   let dragFrom: string | null = null;
   function rowOf(id: string, n: number, colour: string, material: SlotMaterial, active: boolean): HTMLElement {
