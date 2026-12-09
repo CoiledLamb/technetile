@@ -286,7 +286,8 @@ async function start(): Promise<void> {
     input?.cancelGesture();
     if (act()) shown();
   };
-  const openSlot = (id: SlotId): void => switchSlot(() => sess.open(id));
+  // The material follows the user from pattern to pattern (built-ins only; own slots keep theirs).
+  const openSlot = (id: SlotId): void => { const carry = hist().present().material ?? null; switchSlot(() => sess.open(id, carry)); };
   // Ctrl+Z brings back a removed slot first, else steps the open history.
   const undo = (): void => {
     if (sess.canUndoRemove()) { switchSlot(() => sess.undoRemove()); return; }
