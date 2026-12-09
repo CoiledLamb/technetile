@@ -1,10 +1,10 @@
-// The tool bar's, lattice buttons', preset actions' and bevel picker's icons: one 16 × 16 family (stroke 1.35, round caps and joins, currentColor), so a
+// The tool bar's, lattice buttons', preset actions', bevel picker's and reroll button's icons: one 16 × 16 family (stroke 1.35, round caps and joins, currentColor), so a
 // pressed button's colour reaches its icon. Constant markup only; nothing from a recipe goes in here.
 
 export type IconName = 'segment' | 'line' | 'circle' | 'arc' | 'erase' | 'select' | 'guide' | 'undo' | 'redo' | 'fit'
   | 'sym-none' | 'sym-mirror' | 'sym-full' | 'lat-square' | 'lat-triangle' | 'lat-hexagon'
   | 'save-new' | 'rename' | 'delete' | 'yours' | 'backup' | 'load' | 'all' | 'search'
-  | 'bev-square' | 'bev-chamfer' | 'bev-round' | 'bev-pillow' | 'bev-cove' | 'bev-ogee' | 'bev-step';
+  | 'bev-square' | 'bev-chamfer' | 'bev-round' | 'bev-pillow' | 'bev-cove' | 'bev-ogee' | 'bev-step' | 'dice';
 
 /** A bevel's cross-section (user-drawn, stroke 1.4): the piece shaded, its outline, the joint floor dim. */
 const bevel = (outline: string): string => `<path d="${outline} H2 Z" fill="currentColor" fill-opacity="0.18" stroke="none"/>`
@@ -49,6 +49,8 @@ const BODY: Record<IconName, string> = {
   'bev-cove': bevel('M2 4 H7.5 A5.5 5.5 0 0 0 13 9.5 V13'),
   'bev-ogee': bevel('M2 4 H5.2 C8.4 4 8.8 5.6 9 7.1 C9.2 8.6 9.8 10.2 13 10.2 V13'),
   'bev-step': bevel('M2 4 H8.5 V8.5 H13 V13'),
+  // Reroll: a die showing five.
+  dice: '<rect x="2.5" y="2.5" width="11" height="11" rx="2"/><circle cx="5.3" cy="5.3" r="0.95" fill="currentColor" stroke="none"/><circle cx="10.7" cy="5.3" r="0.95" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r="0.95" fill="currentColor" stroke="none"/><circle cx="5.3" cy="10.7" r="0.95" fill="currentColor" stroke="none"/><circle cx="10.7" cy="10.7" r="0.95" fill="currentColor" stroke="none"/>',
 };
 
 /** The icon as an element to put in a button (hidden from screen readers: the button carries the name). */

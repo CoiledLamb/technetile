@@ -8,7 +8,8 @@ import { sameRecipe, type Recipe } from './editor/recipe';
 import { bakeNote, bakeRect } from './editor/bakePack';
 import { createBakeQueue, type BakeQueue } from './editor/bakeQueue';
 import type { Channel } from './editor/channels';
-import { extentOf, heightRange, sameSurface, type Surface } from './editor/surface';
+import { lookOf, sameLook, type Look } from './editor/look';
+import { extentOf, heightRange, type Surface } from './editor/surface';
 import type { BakedMaps, Baker } from './bake/baker';
 import type { Floor } from './ui/floor3d';
 import { buildLayout } from './ui/layout';
@@ -86,11 +87,11 @@ function focusStage(): void {
 
 // The 3D floor and its baker: three.js loads after the first 2D draw, and the editor never waits for it.
 // Until then (or when the floor can't run) the channel and bake calls below change nothing on screen.
-let floor3d: { floor: Floor; baker: Baker; queue: BakeQueue<Surface> } | null = null;
+let floor3d: { floor: Floor; baker: Baker; queue: BakeQueue<Look> } | null = null;
 let loading3d = false;
 let channel: Channel = 'lit';
-/** The surface of the last bake asked for: a commit or preview equal to it bakes nothing new. */
-let bakedSurface: Surface | null = null;
+/** The look (surface and material) of the last bake asked for: a commit or preview equal to it bakes nothing new. */
+let bakedLook: Look | null = null;
 let lastBakeMs = NaN; // dev: the last bake's wall time after gl.finish()
 
 function setChannel(c: Channel): void {
@@ -99,18 +100,18 @@ function setChannel(c: Channel): void {
   floor3d?.floor.setChannel(c);
 }
 
-/** Bakes `s` on the latest build in the next frame; requests in one frame run one bake. */
-function requestBake(s: Surface): void {
+/** Bakes `l` on the latest build in the next frame; requests in one frame run one bake. */
+function requestBake(l: Look): void {
   if (!floor3d) return;
-  bakedSurface = s;
-  floor3d.queue.request(s);
+  bakedLook = l;
+  floor3d.queue.request(l);
 }
-/** A surface edit, preview or slot switch: a bake only when the surface differs from the last one asked for. */
-function surfaceShown(s: Surface): void {
-  if (bakedSurface === null || !sameSurface(s, bakedSurface)) requestBake(s);
+/** A surface or material edit, preview or slot switch: a bake only when the look differs from the last one asked for. */
+function lookShown(l: Look): void {
+  if (bakedLook === null || !sameLook(l, bakedLook)) requestBake(l);
 }
 
-function bakeNow(s: Surface): void {
+function bakeNow({ surface: s, material }: Look): void {
   const f = floor3d, b = latestBuilt;
   if (!f || !b) return;
   const gl = f.floor.renderer.getContext();
@@ -118,7 +119,7 @@ function bakeNow(s: Surface): void {
   const t0 = performance.now();
   let maps: BakedMaps | null;
   try {
-    maps = f.baker.bake({ built: b, surface: s }); // null: no rectangular period, the floor shows nothing
+    maps = f.baker.bake({ built: b, surface: s, material }); // null: no rectangular period, the floor shows nothing
   } catch (e) {
     console.error(e);
     f.floor.setMaps(null, heightRange(s)); // never the last bake's maps under this recipe
@@ -141,11 +142,13 @@ function load3d(): void {
     let baker: Baker;
     try { baker = createBaker(floor.renderer); } catch (e) { floor.dispose(); throw e; } // no dead pane left behind
     floor3d = { floor, baker, queue: createBakeQueue(bakeNow, fn => void requestAnimationFrame(() => fn())) };
+    // Marble's programs take seconds to link on some drivers; start that now, off the main thread where it can be.
+    baker.warm().catch((e: unknown) => console.warn('marble warm-up failed', e));
     floor.setChannel(channel);
-    floor.onRestored(() => { if (bakedSurface) requestBake(bakedSurface); });
+    floor.onRestored(() => { if (bakedLook) requestBake(bakedLook); });
     new ResizeObserver(() => floor.resize()).observe(layout.view3d);
-    const s = session?.history().present().surface;
-    if (s) requestBake(s);
+    const r = session?.history().present();
+    if (r) requestBake(lookOf(r));
   }).catch((e: unknown) => console.error(e));
 }
 
@@ -169,9 +172,9 @@ function redraw(b: Built): void {
 
 kernel.onBuilt(b => {
   statusbar.setFailure(null); statusbar.setBuilt(b); redraw(b); sidebar?.setBuilt(b);
-  // A new build bakes with the present surface; the first one, once drawn, loads the floor.
-  const s = session?.history().present().surface;
-  if (floor3d && s) requestBake(s); else load3d();
+  // A new build bakes with the present look; the first one, once drawn, loads the floor.
+  const r = session?.history().present();
+  if (floor3d && r) requestBake(lookOf(r)); else load3d();
 });
 kernel.onFailed(f => {
   statusbar.setFailure({ code: f.code, message: f.message });
@@ -237,7 +240,7 @@ async function start(): Promise<void> {
     if (symNote && !onPresent(symNote, r)) { symNote = null; showNotes(); }
     if (builtIsPresent(latestBuilt, r)) statusbar.setFailure(null); // back to the last good build: no build comes
     kernel.request(r.geometry);
-    surfaceShown(r.surface); // on the last build; a build on its way bakes again
+    lookShown(lookOf(r)); // on the last build; a build on its way bakes again
     persistence.changed();
     sidebar?.sync(r);
     refreshHistory();
@@ -259,7 +262,7 @@ async function start(): Promise<void> {
     showNotes();
     statusbar.setFailure(null);
     kernel.request(r.geometry);
-    if (builtIsPresent(latestBuilt, r)) surfaceShown(r.surface); // no build comes, so the surface bakes here
+    if (builtIsPresent(latestBuilt, r)) lookShown(lookOf(r)); // no build comes, so the look bakes here
     sidebar?.sync(r);
     syncPresets(); // the tab follows a slot switch (never an in-place edit)
     const fit = fitAfterStarter(r, latestBuilt);
@@ -283,7 +286,8 @@ async function start(): Promise<void> {
     input?.cancelGesture();
     if (act()) shown();
   };
-  const openSlot = (id: SlotId): void => switchSlot(() => sess.open(id));
+  // The material follows the user from pattern to pattern (built-ins only; own slots keep theirs).
+  const openSlot = (id: SlotId): void => { const carry = hist().present().material ?? null; switchSlot(() => sess.open(id, carry)); };
   // Ctrl+Z brings back a removed slot first, else steps the open history.
   const undo = (): void => {
     if (sess.canUndoRemove()) { switchSlot(() => sess.undoRemove()); return; }
@@ -296,7 +300,7 @@ async function start(): Promise<void> {
     recipe: () => hist().present(),
     built: () => latestBuilt,
     commit,
-    preview: s => surfaceShown(s),
+    preview: l => lookShown(l),
     rect: () => (latestBuilt ? bakeRect(latestBuilt) : null), // null whenever the baker can't bake
     focusCanvas,
   });
@@ -327,12 +331,15 @@ async function start(): Promise<void> {
       if (!builtIsPresent(b, r)) throw new Error('still building, try again in a moment');
       if (f.floor.renderer.getContext().isContextLost()) throw new Error('the 3D view lost its GPU context; try again');
       const [{ exportZip }, hash] = await Promise.all([import('./export/bundle'), encodeRecipe(r)]);
+      // The bake below blocks the main thread for a second or two at large sizes: let the panel paint its
+      // "exporting…" state first (a frame, then a task after it).
+      await new Promise<void>(res => requestAnimationFrame(() => setTimeout(res, 0)));
       let maps: BakedMaps | null = null;
       try {
         const sq = o.square && info.square && info.squareExtent ? { ...info.square, extent: info.squareExtent } : null;
         // A square fit bakes more whole repeats and stretches them to res × res; the recipe itself is unchanged.
         const surface: Surface = sq ? { ...r.surface, extent: sq.extent } : r.surface;
-        maps = f.baker.bake({ built: b, surface, sizePx: sq ? [res, res] : exportSize(info.extentMm, res) });
+        maps = f.baker.bake({ built: b, surface, material: r.material, sizePx: sq ? [res, res] : exportSize(info.extentMm, res) });
         if (!maps) throw new Error('nothing to export');
         return exportZip({
           maps, recipe: r, name: info.name, preset, folder: o.folder || undefined, stretch: sq?.stretch,

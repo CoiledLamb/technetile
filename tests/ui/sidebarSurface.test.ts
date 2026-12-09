@@ -32,7 +32,7 @@ function setup(rect: { wMm: number; hMm: number } | null = { wMm: 300, hMm: 300 
     host: host as unknown as HTMLElement,
     recipe: () => present, built: () => null,
     commit: r => { commits.push(r); present = r; sb.sync(r); },
-    preview: s => previews.push(s), rect: () => rect, focusCanvas: () => undefined,
+    preview: l => previews.push(l.surface), rect: () => rect, focusCanvas: () => undefined,
   });
   const byLabel = (l: string) => host.all().find(e => e.attrs['aria-label'] === l)!;
   const section = host.all().find(e => e.tag === 'section' && e.children[0]?.children[0]?.textContent === 'surface')!;
@@ -151,7 +151,7 @@ test('the bevel menu closes on Esc and when focus leaves it, not when focus move
 test('units sit inside the fields, on the last field of a row (the cell row carries one on each: CSS shows only the last)', () => {
   const { host } = setup();
   const units = host.all().filter(e => e.tag === 'i' && e.textContent !== '▾').map(e => e.textContent);
-  expect(units).toEqual(['mm', 'mm', 'cells', 'mm', 'mm', 'reps']); // cell w and h (the first hides in a two-field row)
+  expect(units).toEqual(['mm', 'mm', 'cells', 'mm', 'mm', 'reps', 'mm', '°']); // cell w and h (the first hides in a two-field row); then material's width and flow
   expect(host.all().some(e => e.tag === 'section' && e.children[0]?.children[0]?.textContent === 'skeleton')).toBe(true);
 });
 

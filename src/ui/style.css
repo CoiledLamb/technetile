@@ -96,6 +96,10 @@ button:focus-visible, .popover button:focus-visible { outline: 1px solid var(--t
 .side input[type=number] { font-variant-numeric: tabular-nums; appearance: textfield; }
 /* No spin buttons: their slot would sit between the value and its unit (arrow keys still step). */
 .side input[type=number]::-webkit-inner-spin-button, .side input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+/* The material section: sliders and the three colour swatches fill their cell. */
+.side input[type=range] { width: 100%; margin: 0; accent-color: var(--accent); }
+.swatches { display: flex; gap: 6px; }
+.side input[type=color] { flex: 1; min-width: 0; height: 30px; margin: 0; padding: 2px; border: 1px solid var(--rule); background: var(--ground); cursor: pointer; }
 .seg { display: flex; border: 1px solid var(--rule); }
 .seg button {
   flex: 1; height: 30px; margin: 0; padding: 0 4px; white-space: nowrap; cursor: pointer;
