@@ -38,12 +38,14 @@ import type { Built } from '../editor/kernelClient';
 import { sceneOf } from '../editor/scene';
 import { srgbToLinear } from '../editor/srgb';
 import { extentOf, PLACEHOLDER, previewSize, reachMm, type Surface } from '../editor/surface';
-import { linearColour, veinParams, type Marble } from '../editor/material';
+import { linearColour, MARBLE_PRESETS, veinParams, type Marble, type Material, type PresetName } from '../editor/material';
+import { chipFieldKey, type Terrazzo } from '../editor/terrazzo';
+import { CHIP_FIELD_FRAG, FIELD_MAX, SWATCH_MM, SWATCH_PX, TERRAZZO_FRAG, tzRough, tzSlab } from './terrazzo';
 import { packPieces, tieMm, type PackedPieces } from './pieces';
 import { MARBLE_DEFAULT } from '../editor/material';
 import { ALBEDO_FRAG, AO_FRAG, BASE_FRAG, HEIGHT_FRAG, FIELD_FRAG, MARBLE_DOWN_FRAG, MARBLE_FRAG, NORMAL_FRAG, PROFILE, QUAD_VERT, READ_FRAG, SURFACE_FRAG, VEIN_FAST_MM, VEIN_FOOT_CAP_MM } from './shaders';
 import { packVeins, type PackedVeins } from './veinPack';
-import { growVeins, slabSize } from './veins';
+import { growVeins, hash32, slabSize } from './veins';
 import { bedDirFor, BED_DIRS, createSwirlTextures, gradeStops, stopsOf, SWIRL_FRAG, SWIRL_LOCKED, swirlAspect, swirlEnergy, swirlSeed, type SwirlTextures } from './swirl';
 
 export type MapName = 'height' | 'albedo' | 'surface' | 'normal' | 'ao'; // surface: G roughness, B metal (three.js's own channels)
@@ -56,7 +58,7 @@ export type MapName = 'height' | 'albedo' | 'surface' | 'normal' | 'ao'; // surf
  * is the material (MARBLE_DEFAULT when the recipe has none), tinted by its colour (stoneTint).
  */
 export type PiecePaint = { colour: string; material: 'plain' | 'stone' } | null;
-export interface BakeRequest { built: Built; surface: Surface; sizePx?: [number, number]; material?: Marble | null; paint?: PiecePaint[]; debugInstances?: true }
+export interface BakeRequest { built: Built; surface: Surface; sizePx?: [number, number]; material?: Material | null; paint?: PiecePaint[]; debugInstances?: true }
 export interface BakedMaps {
   size: [number, number]; levels: number; extentMm: [number, number];
   textures: Record<MapName, Texture>;           // RepeatWrapping, LinearMipmapLinearFilter and max anisotropy (height: nearest), our own levels
@@ -213,7 +215,27 @@ export function createBaker(renderer: WebGLRenderer): Baker {
   });
   let swirlTex: SwirlTextures | null = null;
   const marbleDownMat = material(MARBLE_DOWN_FRAG, { uSrc: { value: null }, uSrcSize: { value: new Vector2() } });
-  const mats = [baseMat, heightMat, albedoMat, surfaceMat, normalMat, aoMat, readMat, marbleMat, flatMat, marbleDownMat, albedoMarbleMat, surfaceMarbleMat, fieldMat, swirlMat];
+  // Terrazzo: its own pass (sharing the base and piece uniforms with the marble pass), the same compiled with RELIEF
+  // for the height offset, the height pass that adds it, and the chip field.
+  const v3s = (): Vector3[] => Array.from({ length: 4 }, () => new Vector3());
+  const tzMat = material(TERRAZZO_FRAG, {
+    ...marbleMat.uniforms,
+    uChipF: { value: null }, uChipF1: { value: null }, uChipN: { value: new Vector2(1, 1) }, uChipN1: { value: new Vector2(1, 1) },
+    uPoured: { value: 0 }, uChipCount: { value: 2 }, uChipCum: { value: [1, 1, 1, 1] }, uChipCol: { value: v3s() }, uChipSw: { value: [0, 0, 0, 0] },
+    uSw0: { value: null }, uSw1: { value: null }, uSw2: { value: null }, uSw3: { value: null },
+    uSwMm: { value: Array.from({ length: 4 }, () => new Vector2(1, 1)) }, uSwLod: { value: [0, 0, 0, 0] },
+    uScatter: { value: 1 }, uDust: { value: 0 }, uSize: { value: 10 }, uGap: { value: 0 }, uBinderCol: { value: new Vector3() },
+    uBCloud: { value: 0 }, uBGrain: { value: 0 }, uHoles: { value: 0 }, uRoughChip: { value: 0.5 }, uRoughBinder: { value: 0.5 }, uRelief: { value: 0 },
+  });
+  const reliefMat = material(TERRAZZO_FRAG, tzMat.uniforms);
+  reliefMat.defines = { RELIEF: '' };
+  const heightReliefMat = material(HEIGHT_FRAG, { uBase: heightMat.uniforms.uBase, uRelief: { value: null } });
+  heightReliefMat.defines = { RELIEF: '' };
+  const chipFieldMat = material(CHIP_FIELD_FRAG, {
+    uSeed: { value: 0 }, uOne: { value: 1 }, uSlab: { value: new Vector2() }, uFieldN: { value: new Vector2() },
+    uSize: { value: 10 }, uSpread: { value: 0 }, uDensity: { value: 1 }, uShape: { value: 0 }, uGap: { value: 0 },
+  });
+  const mats = [baseMat, heightMat, albedoMat, surfaceMat, normalMat, aoMat, readMat, marbleMat, flatMat, marbleDownMat, albedoMarbleMat, surfaceMarbleMat, fieldMat, swirlMat, tzMat, reliefMat, heightReliefMat, chipFieldMat];
 
   // A network's fields depend on the seed, the field controls, the slab and the texel size: the last two
   // (slab and extent) are kept across bakes, so a drag of a vein or colour control redraws none.
@@ -343,6 +365,129 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     return [vs.tex, vid.tex];
   }
 
+  // A chip field depends on the chip geometry dials, the slab and its texel count: colour, binder, finish and scatter
+  // edits reuse it.
+  interface ChipField { key: string; rt: WebGLRenderTarget; n: [number, number] }
+  let chipCache: ChipField[] = [];
+  function chipFieldFor(t: Terrazzo, slab: [number, number], texelMm: number): ChipField {
+    const n: [number, number] = [Math.min(FIELD_MAX, Math.max(1, Math.ceil(slab[0] / texelMm))), Math.min(FIELD_MAX, Math.max(1, Math.ceil(slab[1] / texelMm)))];
+    const key = JSON.stringify([chipFieldKey(t), slab, n]);
+    const hit = chipCache.find(c => c.key === key);
+    if (hit) { chipCache = [hit, ...chipCache.filter(c => c !== hit)]; return hit; }
+    const rt = new WebGLRenderTarget(n[0], n[1], { type: HalfFloatType, format: RGBAFormat, depthBuffer: false, generateMipmaps: false, minFilter: NearestFilter, magFilter: NearestFilter });
+    const u = chipFieldMat.uniforms;
+    u.uSeed.value = hash32(t.seed, 0x7e44a) >>> 0;
+    (u.uSlab.value as Vector2).set(slab[0], slab[1]);
+    (u.uFieldN.value as Vector2).set(n[0], n[1]);
+    u.uSize.value = t.sizeMm; u.uSpread.value = t.spread; u.uDensity.value = t.density; u.uShape.value = t.shape; u.uGap.value = t.gapMm;
+    draw(chipFieldMat, rt, 0);
+    const f: ChipField = { key, rt, n };
+    for (const old of chipCache.slice(2)) old.rt.dispose();
+    chipCache = [f, ...chipCache.slice(0, 2)];
+    return f;
+  }
+
+  // A chip slot's swatch: a marble preset over a periodic square of stone, or the recipe's own tile baked plain.
+  // Kept while its key holds, so only an edit of what it shows bakes it again.
+  interface Swatch { key: string; tex: Texture; mm: [number, number]; texelMm: number; dispose(): void }
+  let swatchCache: Swatch[] = [];
+  const builtIds = new WeakMap<Built, number>();
+  let nextBuiltId = 1;
+  function marbleSwatch(name: PresetName): Swatch {
+    const key = `marble:${name}`;
+    const hit = swatchCache.find(c => c.key === key);
+    if (hit) return hit;
+    const m: Marble = { ...structuredClone(MARBLE_PRESETS[name]), type: 'marble', seed: 1, flowDeg: 0, variation: 0 };
+    const S = SWATCH_MM, slab: [number, number] = [S, S], texel = S / SWATCH_PX;
+    // One piece everywhere (no edges, the fallback instance at window 0), one sub-sample per texel.
+    const pk: PackedPieces = {
+      extentMm: slab, edges: new Float32Array(0), sides: new Float32Array(0), count: 0,
+      instances: new Float32Array(8), instanceCount: 1, pieceOfInstance: [0], fallback: 0,
+      grid: { nx: 1, ny: 1, starts: new Int32Array([0, 0]), items: new Int32Array(0) },
+    };
+    const tex = uploadPieces(pk, new Float32Array([1, 1, 1, 0]), false);
+    const bu = baseMat.uniforms;
+    const rt = new WebGLRenderTarget(SWATCH_PX, SWATCH_PX, { type: HalfFloatType, format: RGBAFormat, depthBuffer: false, generateMipmaps: true, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter });
+    rt.texture.wrapS = rt.texture.wrapT = RepeatWrapping;
+    try {
+      const vk = veinsFor(m, slab);
+      tex.push(...uploadMarble(m, vk, vk));
+      const fd = fieldFor(m, slab, texel);
+      const mu = marbleMat.uniforms;
+      mu.uFieldG.value = mu.uFieldG1.value = fd.g.texture; mu.uFieldV.value = mu.uFieldV1.value = fd.v.texture;
+      mu.uFieldMm.value = texel;
+      (bu.uTexel.value as Vector2).set(texel, texel);
+      bu.uS.value = 1; bu.uFoot.value = texel; bu.uGroutHalf.value = 0;
+      // The edge bins go unread (no piece edge anywhere), but an integer sampler left without an integer texture
+      // fails the whole draw: bind the pieces' own.
+      bu.uEdges.value = tex[0]; bu.uStarts.value = bu.uItems.value = tex[3];
+      draw(marbleMat, rt, 0);
+    } finally {
+      bu.uEdges.value = bu.uStarts.value = bu.uItems.value = null;
+      for (const t of tex) t.dispose();
+      for (const k of ['uPEdges', 'uPSides', 'uPInst', 'uPIdx', 'uVSegs', 'uVIdx', 'uFieldG', 'uFieldV', 'uFieldG1', 'uFieldV1']) marbleMat.uniforms[k].value = null;
+    }
+    const sw: Swatch = { key, tex: rt.texture, mm: slab, texelMm: texel, dispose: () => rt.dispose() };
+    swatchCache.push(sw);
+    return sw;
+  }
+  function tileSwatch(req: BakeRequest): Swatch | null {
+    let bid = builtIds.get(req.built);
+    if (bid === undefined) { bid = nextBuiltId++; builtIds.set(req.built, bid); }
+    const surface: Surface = { ...req.surface, extent: [1, 1] };
+    const key = `tile:${JSON.stringify([bid, surface, req.paint ?? null])}`;
+    const hit = swatchCache.find(c => c.key === key);
+    if (hit) return hit;
+    for (const old of swatchCache.filter(c => c.key.startsWith('tile:'))) old.dispose();
+    swatchCache = swatchCache.filter(c => !c.key.startsWith('tile:'));
+    const maps = bake({ built: req.built, surface, material: null, paint: req.paint });
+    if (!maps) return null;
+    const sw: Swatch = { key, tex: maps.textures.albedo, mm: maps.extentMm, texelMm: Math.max(maps.extentMm[0] / maps.size[0], maps.extentMm[1] / maps.size[1]), dispose: () => maps.dispose() };
+    swatchCache.push(sw);
+    return sw;
+  }
+  /** Each chip slot's swatch (null for a flat colour), drawn before the bake's own passes set their uniforms. */
+  function swatchesFor(t: Terrazzo, req: BakeRequest): (Swatch | null)[] {
+    return t.chips.map(c => (c.source === 'marble' && c.marble ? marbleSwatch(c.marble) : c.source === 'tile' ? tileSwatch(req) : null));
+  }
+
+  /** Sets the terrazzo pass's own uniforms. */
+  function uploadTerrazzo(t: Terrazzo, cf: ChipField, cf1: ChipField, slab: [number, number], slab1: [number, number], sw: (Swatch | null)[], texelMm: number): void {
+    const u = tzMat.uniforms;
+    u.uChipF.value = cf.rt.texture; u.uChipF1.value = cf1.rt.texture;
+    (u.uChipN.value as Vector2).set(...cf.n); (u.uChipN1.value as Vector2).set(...cf1.n);
+    (u.uSlab.value as Vector2).set(...slab); (u.uSlab1.value as Vector2).set(...slab1);
+    u.uPoured.value = t.poured ? 1 : 0;
+    u.uChipCount.value = t.chips.length;
+    const total = t.chips.reduce((a, c) => a + c.share, 0);
+    let acc = 0;
+    const cum = [1, 1, 1, 1], swOn = [0, 0, 0, 0], lod = [0, 0, 0, 0];
+    t.chips.forEach((c, k) => {
+      acc += c.share / total;
+      cum[k] = k === t.chips.length - 1 ? 1 : acc;
+      const s = sw[k];
+      const col = u.uChipCol.value as Vector3[];
+      if (s) {
+        swOn[k] = 1;
+        col[k].set(...stoneTint(c.colour, c.source === 'marble' && c.marble ? MARBLE_PRESETS[c.marble].colours.base : '#ffffff'));
+        (u.uSwMm.value as Vector2[])[k].set(...s.mm);
+        lod[k] = Math.max(0, Math.log2(texelMm / s.texelMm));
+        u[`uSw${k}`].value = s.tex;
+      } else {
+        col[k].set(...linearColour(c.colour));
+        u[`uSw${k}`].value = null;
+      }
+    });
+    u.uChipCum.value = cum; u.uChipSw.value = swOn; u.uSwLod.value = lod;
+    u.uScatter.value = t.scatter; u.uDust.value = t.dust; u.uSize.value = t.sizeMm; u.uGap.value = t.gapMm;
+    (u.uBinderCol.value as Vector3).set(...linearColour(t.binder.colour));
+    u.uBCloud.value = t.binder.cloud; u.uBGrain.value = t.binder.grain; u.uHoles.value = t.binder.holes;
+    const [rc, rb] = tzRough(t.polish);
+    u.uRoughChip.value = rc; u.uRoughBinder.value = rb;
+    u.uRelief.value = t.relief; u.uVariation.value = t.variation;
+    u.uSeed.value = hash32(t.seed, 0x7e44a) >>> 0;
+  }
+
   /** Draws `mat` into mip `level` of `rt`, restoring the renderer's own target. */
   function draw(mat: ShaderMaterial, rt: WebGLRenderTarget, level: number): void {
     const prev = renderer.getRenderTarget(), face = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel();
@@ -381,6 +526,9 @@ export function createBaker(renderer: WebGLRenderer): Baker {
 
     const first = packFor(built, reach(0));
     if (first === null) return null;
+    // Terrazzo's swatches first: the tile swatch is a bake of its own, through the same passes.
+    const tz = req.material?.type === 'terrazzo' ? req.material : null;
+    const swatches = tz ? swatchesFor(tz, req) : [];
     const sc = sceneOf(arr);
 
     const targets = {} as Record<MapName, WebGLRenderTarget>;
@@ -402,24 +550,38 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     const paint = req.paint ?? [];
     const painted = paint.some(p => p !== null);
     const stoneAt = (pp: number): boolean => { const p = paint[pp] ?? null; return p === null ? req.material != null : p.material === 'stone'; };
-    const mt = req.material ?? (painted && arr.classified.physicalPieces.some((_, i) => stoneAt(i)) ? MARBLE_DEFAULT : null);
-    const pass = mt ? marbleMat : painted ? flatMat : null;
+    // Under terrazzo, a stone slot is the terrazzo tinted by its colour (over the binder's).
+    const marbleReq = req.material?.type === 'marble' ? req.material : null;
+    const mt = tz ? null : marbleReq ?? (painted && arr.classified.physicalPieces.some((_, i) => stoneAt(i)) ? MARBLE_DEFAULT : null);
+    const pass = tz ? tzMat : mt ? marbleMat : painted ? flatMat : null;
     let marble: WebGLRenderTarget | null = null, marble2: WebGLRenderTarget | null = null;
+    // Terrazzo's height offset (chip relief, air holes), ping-ponged down the levels like the marble.
+    let relief: WebGLRenderTarget | null = null, relief2: WebGLRenderTarget | null = null;
     let marbleTex: DataTexture[] = [];
     const albedoPass = pass ? albedoMarbleMat : albedoMat, surfacePass = pass ? surfaceMarbleMat : surfaceMat;
     if (pass) {
       try {
-        const slab = slabSize(extentMm);
-        const pk = packPieces(arr, extentMm, mt ?? MARBLE_DEFAULT, slab);
+        const slab = tz ? tzSlab(extentMm) : slabSize(extentMm);
+        // Terrazzo windows turn freely: chips have no flow.
+        const pk = packPieces(arr, extentMm, tz ? { seed: tz.seed, flowDeg: 0, alignment: 1 } : mt ?? MARBLE_DEFAULT, slab);
         const grey = srgbToLinear(PLACEHOLDER.piece.srgb / 255);
         const pt = new Float32Array(4 * pk.instanceCount);
         for (let i = 0; i < pk.instanceCount; i++) {
           const pp = pk.pieceOfInstance[i], p = paint[pp] ?? null;
           if (p !== null && p.material === 'plain') pt.set([...linearColour(p.colour), 1], 4 * i);
           else if (!stoneAt(pp)) pt.set([grey, grey, grey, 1], 4 * i); // unpainted without a material: the placeholder
-          else pt.set([...(p === null ? [1, 1, 1] : stoneTint(p.colour, (mt ?? MARBLE_DEFAULT).colours.base)), 0], 4 * i);
+          else pt.set([...(p === null ? [1, 1, 1] : stoneTint(p.colour, tz ? tz.binder.colour : (mt ?? MARBLE_DEFAULT).colours.base)), 0], 4 * i);
         }
         marbleTex = uploadPieces(pk, pt, req.debugInstances === true);
+        if (tz) {
+          let wraps = tz.poured;
+          for (let i = 0; i < pk.instanceCount; i++) wraps ||= pk.instances[8 * i + 4] > 0.5;
+          // The field's texels: about ¾ of the finest texel, not under 0.3 mm (the smallest chips are mm wide).
+          const fieldMm = Math.max(0.75 * texelMm(0), 0.3);
+          const cf = chipFieldFor(tz, slab, fieldMm);
+          const cf1 = wraps ? chipFieldFor(tz, extentMm, fieldMm) : cf;
+          uploadTerrazzo(tz, cf, cf1, slab, wraps ? extentMm : slab, swatches, texelMm(0));
+        }
         if (mt) {
           let wraps = false;
           for (let i = 0; i < pk.instanceCount; i++) wraps ||= pk.instances[8 * i + 4] > 0.5;
@@ -439,11 +601,12 @@ export function createBaker(renderer: WebGLRenderer): Baker {
         const marbleTarget = (): WebGLRenderTarget => new WebGLRenderTarget(size[0], size[1], { type: HalfFloatType, format: RGBAFormat, depthBuffer: false, generateMipmaps: false, minFilter: NearestFilter, magFilter: NearestFilter });
         marble = marbleTarget();
         if (levels > 1) marble2 = marbleTarget();
+        if (tz && (tz.relief !== 0 || tz.binder.holes > 0)) { relief = marbleTarget(); if (levels > 1) relief2 = marbleTarget(); }
       } catch (e) {
         for (const t of marbleTex) t.dispose();
         for (const { name } of MAPS) targets[name].dispose();
         base.dispose();
-        marble?.dispose(); marble2?.dispose();
+        marble?.dispose(); marble2?.dispose(); relief?.dispose(); relief2?.dispose();
         throw e;
       }
     }
@@ -481,9 +644,21 @@ export function createBaker(renderer: WebGLRenderer): Baker {
             }
             albedoMarbleMat.uniforms.uMarble.value = surfaceMarbleMat.uniforms.uMarble.value = dst.texture;
           }
+          if (relief) {
+            const dst = k % 2 === 1 ? relief2! : relief;
+            if (k === 0) { relief.viewport.set(0, 0, w, h); draw(reliefMat, relief, 0); }
+            else {
+              const [pw, ph] = levelSize(size, k - 1);
+              marbleDownMat.uniforms.uSrc.value = (k % 2 === 1 ? relief : relief2!).texture;
+              (marbleDownMat.uniforms.uSrcSize.value as Vector2).set(pw, ph);
+              dst.viewport.set(0, 0, w, h);
+              draw(marbleDownMat, dst, 0);
+            }
+            heightReliefMat.uniforms.uRelief.value = dst.texture;
+          }
         } finally { for (const t of data.textures) t.dispose(); }
         for (const { name } of MAPS) targets[name].viewport.set(0, 0, w, h);
-        draw(heightMat, targets.height, k);
+        draw(relief ? heightReliefMat : heightMat, targets.height, k);
         draw(albedoPass, targets.albedo, k);
         draw(surfacePass, targets.surface, k);
         for (const m of [normalMat, aoMat]) {
@@ -507,7 +682,9 @@ export function createBaker(renderer: WebGLRenderer): Baker {
       for (const k of ['uPEdges', 'uPSides', 'uPInst', 'uPIdx', 'uVSegs', 'uVIdx', 'uFieldG', 'uFieldV', 'uFieldG1', 'uFieldV1']) marbleMat.uniforms[k].value = null;
       albedoMarbleMat.uniforms.uMarble.value = surfaceMarbleMat.uniforms.uMarble.value = null;
       marbleDownMat.uniforms.uSrc.value = null;
-      marble?.dispose(); marble2?.dispose();
+      marble?.dispose(); marble2?.dispose(); relief?.dispose(); relief2?.dispose();
+      for (const k of ['uChipF', 'uChipF1', 'uSw0', 'uSw1', 'uSw2', 'uSw3']) tzMat.uniforms[k].value = null;
+      heightReliefMat.uniforms.uRelief.value = null;
     }
 
     const textures = {} as Record<MapName, Texture>;
@@ -539,7 +716,7 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     bake,
     async warm() {
       const s = new Scene();
-      for (const m of [fieldMat, swirlMat, marbleMat, flatMat, marbleDownMat, albedoMarbleMat, surfaceMarbleMat]) {
+      for (const m of [fieldMat, swirlMat, marbleMat, flatMat, marbleDownMat, albedoMarbleMat, surfaceMarbleMat, tzMat, reliefMat, heightReliefMat, chipFieldMat]) {
         const me = new Mesh(quad.geometry, m);
         me.frustumCulled = false;
         s.add(me);
@@ -556,6 +733,10 @@ export function createBaker(renderer: WebGLRenderer): Baker {
       for (const f of fieldCache) { f.g.dispose(); f.v.dispose(); }
       fieldCache = [];
       swirlTex?.dispose(); swirlTex = null;
+      for (const c of chipCache) c.rt.dispose();
+      chipCache = [];
+      for (const w of swatchCache) w.dispose();
+      swatchCache = [];
       quad.geometry.dispose();
     },
   };

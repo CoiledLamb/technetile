@@ -11,6 +11,7 @@ import type { Channel } from './editor/channels';
 import { lookOf, sameLook, type Look } from './editor/look';
 import { faceSlots, markRefs, piecePaint, slotsOfBuild } from './editor/paint';
 import { extentOf, heightRange, type Surface } from './editor/surface';
+import { bakeMaterial } from './editor/terrazzo';
 import type { BakedMaps, Baker } from './bake/baker';
 import type { Floor } from './ui/floor3d';
 import { buildLayout } from './ui/layout';
@@ -121,7 +122,7 @@ function bakeNow({ surface: s, material, paint: pt }: Look): void {
   let maps: BakedMaps | null;
   try {
     const paint = pt ? piecePaint(pt, slotsOfBuild(pt, b)) : undefined;
-    maps = f.baker.bake({ built: b, surface: s, material, paint }); // null: no rectangular period, the floor shows nothing
+    maps = f.baker.bake({ built: b, surface: s, material: bakeMaterial(material, pt), paint }); // null: no rectangular period, the floor shows nothing
   } catch (e) {
     console.error(e);
     f.floor.setMaps(null, heightRange(s)); // never the last bake's maps under this recipe
@@ -355,7 +356,7 @@ async function start(): Promise<void> {
         const sq = o.square && info.square && info.squareExtent ? { ...info.square, extent: info.squareExtent } : null;
         // A square fit bakes more whole repeats and stretches them to res × res; the recipe itself is unchanged.
         const surface: Surface = sq ? { ...r.surface, extent: sq.extent } : r.surface;
-        maps = f.baker.bake({ built: b, surface, material: r.material, paint: r.paint ? piecePaint(r.paint, slotsOfBuild(r.paint, b)) : undefined, sizePx: sq ? [res, res] : exportSize(info.extentMm, res) });
+        maps = f.baker.bake({ built: b, surface, material: bakeMaterial(r.material, r.paint), paint: r.paint ? piecePaint(r.paint, slotsOfBuild(r.paint, b)) : undefined, sizePx: sq ? [res, res] : exportSize(info.extentMm, res) });
         if (!maps) throw new Error('nothing to export');
         return exportZip({
           maps, recipe: r, name: info.name, preset, folder: o.folder || undefined, stretch: sq?.stretch,
