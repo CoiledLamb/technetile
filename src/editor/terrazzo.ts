@@ -65,7 +65,7 @@ export const CHIPS: [number, number] = [2, 4];
 export const TERRAZZO_DEFAULT: Terrazzo = {
   type: 'terrazzo', seed: 1, sizeMm: 11, spread: 0.5, density: 1, shape: 0.25, gapMm: 0.8, dust: 0.4, scatter: 1, poured: false,
   binder: { colour: '#9d9a93', cloud: 0.25, grain: 0.5, holes: 0.3 },
-  polish: 0.45, relief: 0, variation: 0.2,
+  polish: 0.45, relief: 0, variation: 0.35,
   chips: [
     { colour: '#ece8df', share: 0.45, source: 'colour' },
     { colour: '#5d5b58', share: 0.3, source: 'colour' },

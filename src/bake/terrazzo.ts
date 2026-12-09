@@ -207,8 +207,8 @@ vec2 spot(vec2 q, vec2 slab, float cellMm, float p, float r0, uint s) {
   return best;
 }
 // A chip's slot, by share, at any scatter.
-int slotOf(uint h) {
-  float u = u01(h);
+int slotOf(uint h, float bias) {
+  float u = clamp(u01(h) + bias, 0.0, 0.999);
   int s = uChipCount - 1;
   for (int k = uChipCount - 2; k >= 0; k--) if (u < uChipCum[k]) s = k;
   return s;
@@ -288,18 +288,24 @@ void main() {
 #else
     vec3 col;
     float rough;
+    // Per tile (never wrapping), as a batch of precast tiles: the binder a little lighter or darker, warmer or
+    // cooler, and the chip mix leaning a few % toward one end of the slots. A fresh window of an even chip field alone
+    // reads as the same tile.
+    uint th = hash3(uint(ix), 71u, uSeed);
+    float tb = wr ? 0.0 : uVariation * (u01(th) - 0.5), tw = wr ? 0.0 : uVariation * (u01(hash3(th, 1u, 0u)) - 0.5);
+    float tm = wr ? 0.0 : 0.3 * uVariation * (u01(hash3(th, 2u, 0u)) - 0.5);
     if (d > 0.0) {
-      int k = slotOf(h);
+      int k = slotOf(h, tm);
       col = chipColour(k, h, q, rel, slab, wr && uPoured == 0);
       rough = uRoughChip + 0.12 * (u01(hash3(h, 23u, 0u)) - 0.5);
     } else {
       float cl = fbm(q, slab, vec2(80.0), uSeed + 21u, 3, 0.5) - 0.5;
       float gr = pnoise(q, slab, 0.5, uSeed + 23u) - 0.5;
-      col = uBinderCol * (1.0 + 0.6 * uBCloud * cl) * (1.0 + 0.4 * uBGrain * gr);
+      col = uBinderCol * (1.0 + 0.6 * uBCloud * cl) * (1.0 + 0.4 * uBGrain * gr) * (1.0 + 0.6 * tb) * vec3(1.0 + 0.2 * tw, 1.0, 1.0 - 0.2 * tw);
       rough = uRoughBinder;
       // Chip dust: sand-sized, whatever the chip size.
       vec2 du = spot(q, slab, DUST_CELL, 0.7 * uDust, DUST_R, uSeed + 31u);
-      if (du.x < 1.0) col = slotMean(slotOf(uint(du.y))) * (0.9 + 0.2 * fract(du.y * 0.618));
+      if (du.x < 1.0) col = slotMean(slotOf(uint(du.y), tm)) * (0.9 + 0.2 * fract(du.y * 0.618));
       vec2 ho = spot(q, slab, HOLE_CELL, HOLE_P * uHoles, HOLE_R, uSeed + 41u);
       if (ho.x < 1.0) { col *= 0.45 + 0.3 * ho.x; rough = min(1.0, rough + 0.25); }
     }
