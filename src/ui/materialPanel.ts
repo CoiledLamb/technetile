@@ -1,4 +1,4 @@
-// The sidebar's material section (plan 4a §5.7): none or veined marble, and marble's few controls.
+// The sidebar's material section (plan 4a §5.7): none, veined marble or terrazzo, and each one's controls.
 // Sliders and swatches preview while they move and commit once on release; the number fields preview
 // a valid value and commit on change, an error showing under the row and nothing stored.
 
@@ -6,6 +6,8 @@ import { MARBLE_DEFAULT, MARBLE_PRESETS, presetOf, setMaterial, type Finish, typ
 import { lookOf, type Look } from '../editor/look';
 import type { Recipe } from '../editor/recipe';
 import { icon } from './icons';
+import { setTerrazzo, TERRAZZO_DEFAULT } from '../editor/terrazzo';
+import { createTerrazzoRows } from './terrazzoPanel';
 
 export interface MaterialPanelDeps { recipe(): Recipe; commit(r: Recipe): void; preview(l: Look): void; focusCanvas(): void }
 
@@ -51,10 +53,10 @@ export function createMaterialPanel(host: HTMLElement, d: MaterialPanelDeps): { 
   };
   const preview = (out: { recipe: Recipe } | { error: string }): void => { if ('recipe' in out) d.preview(look(out.recipe)); };
 
-  const type = seg<'none' | 'marble'>([['none', 'none'], ['marble', 'marble']], v => {
+  const type = seg<'none' | 'marble' | 'terrazzo'>([['none', 'none'], ['marble', 'marble'], ['terrazzo', 'terrazzo']], v => {
     const r = d.recipe();
     if (v === 'none') apply(setMaterial(r, null));
-    else if (!r.material) apply({ recipe: { ...r, material: structuredClone(MARBLE_DEFAULT) } });
+    else if (r.material?.type !== v) apply({ recipe: { ...r, material: structuredClone(v === 'marble' ? MARBLE_DEFAULT : TERRAZZO_DEFAULT) } });
   });
   type.el.setAttribute('aria-label', 'material');
 
@@ -114,7 +116,8 @@ export function createMaterialPanel(host: HTMLElement, d: MaterialPanelDeps): { 
   // A swirl stone's ramp: one swatch per tone, darkest first (only with tones of its own).
   const toneRow = mk('div', 'swatches');
   const toneEdit = (i: number, v: string): Partial<Marble> => {
-    const t = [...(d.recipe().material?.tones ?? [])];
+    const m = d.recipe().material;
+    const t = [...(m?.type === 'marble' ? m.tones ?? [] : [])];
     t[i] = v;
     return { tones: t };
   };
@@ -136,15 +139,26 @@ export function createMaterialPanel(host: HTMLElement, d: MaterialPanelDeps): { 
   const reroll = mk('button', 'reroll');
   reroll.append(icon('dice'));
   reroll.setAttribute('aria-label', 'reroll'); reroll.title = 'reroll';
-  reroll.addEventListener('click', () => {
-    const cur = d.recipe().material?.seed;
+  const rerollOn = (): void => {
+    const m = d.recipe().material, cur = m?.seed;
     let seed = cur ?? 0;
     while (seed === cur) seed = crypto.getRandomValues(new Uint32Array(1))[0];
-    apply(setMaterial(d.recipe(), { seed }));
+    apply(m?.type === 'terrazzo' ? setTerrazzo(d.recipe(), { seed }) : setMaterial(d.recipe(), { seed }));
     d.focusCanvas();
-  });
+  };
+  reroll.addEventListener('click', rerollOn);
   const rerollSeg = mk('div', 'seg');
   rerollSeg.append(reroll);
+  // Terrazzo's own reroll (a node can sit in one row only).
+  const tzReroll = mk('button', 'reroll');
+  tzReroll.append(icon('dice'));
+  tzReroll.setAttribute('aria-label', 'reroll terrazzo'); tzReroll.title = 'reroll';
+  tzReroll.addEventListener('click', rerollOn);
+  const tzRerollSeg = mk('div', 'seg');
+  tzRerollSeg.append(tzReroll);
+  let moreOpen = false;
+  const tz = createTerrazzoRows({ mk, row, seg, recipe: d.recipe, apply, preview, focusCanvas: d.focusCanvas, reroll: tzRerollSeg });
+  tz.moreBtn.addEventListener('click', () => { moreOpen = !moreOpen; sync(d.recipe()); d.focusCanvas(); });
 
   const balanceRow = row('dark↔light', [sliders.balance]);
   const busyRow = row('calm↔busy', [sliders.busy]);
@@ -172,13 +186,16 @@ export function createMaterialPanel(host: HTMLElement, d: MaterialPanelDeps): { 
     tonesRow,
     row('', [rerollSeg]),
   ];
-  host.replaceChildren(row('type', [type.el]), ...marbleRows, err);
+  host.replaceChildren(row('type', [type.el]), ...marbleRows, ...tz.front, ...tz.more, err);
 
   function sync(r: Recipe): void {
-    const m = r.material;
-    for (const [v, b] of type.btns) b.setAttribute('aria-pressed', String(v === (m ? 'marble' : 'none')));
-    for (const el of marbleRows) el.hidden = !m;
-    if (!m) return;
+    const mat = r.material;
+    for (const [v, b] of type.btns) b.setAttribute('aria-pressed', String(v === (mat?.type ?? 'none')));
+    for (const el of marbleRows) el.hidden = mat?.type !== 'marble';
+    for (const el of [...tz.front, ...tz.more]) el.hidden = mat?.type !== 'terrazzo';
+    if (mat?.type === 'terrazzo') tz.sync(mat, r, moreOpen);
+    if (mat?.type !== 'marble') return;
+    const m = mat;
     presetSel.value = presetOf(m) ?? '';
     for (const k of Object.keys(sliders) as Slider[]) sliders[k].value = String(m[k]);
     fields.widthMm.value = fmt(m.widthMm);

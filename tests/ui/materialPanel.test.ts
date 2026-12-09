@@ -1,9 +1,11 @@
 // The sidebar's material section, with a minimal fake DOM (the suite runs in node).
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Look } from '../../src/editor/look';
-import { MARBLE_DEFAULT, MARBLE_PRESETS } from '../../src/editor/material';
+import { MARBLE_DEFAULT, MARBLE_PRESETS, type Marble, type Material } from '../../src/editor/material';
+const mb = (m: Material | null | undefined): Marble => m as Marble;
 import { GREY_CUBE, type Recipe } from '../../src/editor/recipe';
 import { createMaterialPanel } from '../../src/ui/materialPanel';
+import { TERRAZZO_DEFAULT } from '../../src/editor/terrazzo';
 import { createSidebar } from '../../src/ui/sidebar';
 
 vi.mock('../../src/ui/icons', () => ({ icon: () => new FakeEl('svg') }));
@@ -37,9 +39,10 @@ function setup(start: Recipe = GREY_CUBE) {
   });
   const byLabel = (l: string) => host.all().find(e => e.attrs['aria-label'] === l)!;
   const button = (text: string) => host.all().find(e => e.tag === 'button' && e.textContent === text)!;
-  const rows = host.children.filter(c => c.className.startsWith('row'));
+  const rows = host.children.filter(c => c.className.startsWith('row') && c.attrs['data-material'] !== 'terrazzo');
+  const tzRows = host.children.filter(c => c.attrs['data-material'] === 'terrazzo');
   const err = host.children.find(c => c.className === 'sd-err')!;
-  return { host, panel, byLabel, button, rows, err, commits, previews, set: (r: Recipe) => { present = r; panel.sync(r); } };
+  return { host, panel, byLabel, button, rows, tzRows, err, commits, previews, set: (r: Recipe) => { present = r; panel.sync(r); } };
 }
 const type = (el: FakeEl, v: string, ev: 'input' | 'change') => { el.value = v; el.fire(ev); };
 
@@ -57,7 +60,7 @@ test('a slider previews while it moves and commits once on release', () => {
   expect([veins.type, veins.min, veins.max, veins.step]).toEqual(['range', '0', '1', '0.01']);
   type(veins, '0.5', 'input');
   type(veins, '0.6', 'input');
-  expect(previews.map(l => l.material?.veins)).toEqual([0.5, 0.6]);
+  expect(previews.map(l => mb(l.material).veins)).toEqual([0.5, 0.6]);
   expect(commits).toHaveLength(0);
   veins.fire('change');
   expect(commits).toHaveLength(1);
@@ -69,9 +72,9 @@ test('a colour swatch previews and commits in lower case', () => {
   const vein = byLabel('vein colour');
   expect(vein.type).toBe('color');
   type(vein, '#AABBCC', 'input');
-  expect(previews[0].material?.colours.vein).toBe('#aabbcc');
+  expect(mb(previews[0].material).colours.vein).toBe('#aabbcc');
   vein.fire('change');
-  expect(commits[0].material?.colours).toEqual({ ...MARBLE_DEFAULT.colours, vein: '#aabbcc' });
+  expect(mb(commits[0].material).colours).toEqual({ ...MARBLE_DEFAULT.colours, vein: '#aabbcc' });
 });
 
 test('reroll commits a different seed and nothing else', () => {
@@ -97,7 +100,7 @@ test('an out-of-range width shows its error under the row and commits nothing', 
   type(byLabel('flow'), '180', 'change');
   expect(err.textContent).toBe('0–180°');
   type(byLabel('vein width'), '8', 'change');
-  expect(commits[0].material?.widthMm).toBe(8);
+  expect(mb(commits[0].material).widthMm).toBe(8);
   expect(err.hidden).toBe(true);
 });
 
@@ -108,7 +111,7 @@ test('finish is a seg; sync shows the stored values', () => {
   expect(byLabel('flow').value).toBe('75');
   expect(byLabel('vein width').value).toBe('2.5');
   button('polished').fire('click');
-  expect(commits[0].material?.finish).toBe('polished');
+  expect(mb(commits[0].material).finish).toBe('polished');
   set({ ...GREY_CUBE, material: { ...m, cloud: 0.9 } });
   expect(byLabel('cloud').value).toBe('0.9');
 });
@@ -131,7 +134,7 @@ test('a swirl stone shows its own dials, and its tones in place of the three col
   expect(rows.filter(r => r.hidden).map(label)).toEqual(['colours']);
   expect(byLabel('tone 1').value).toBe('#1a4f30');
   type(byLabel('tone 5'), '#ccddcc', 'change');
-  expect(commits[0].material?.tones).toEqual(['#1a4f30', '#2b6e45', '#44895c', '#74a87f', '#ccddcc']);
+  expect(mb(commits[0].material).tones).toEqual(['#1a4f30', '#2b6e45', '#44895c', '#74a87f', '#ccddcc']);
   set({ ...GREY_CUBE, material: { ...MARBLE_DEFAULT, swirl: 0.5 } });
   expect(rows.filter(r => r.hidden).map(label)).toEqual(['tones']);
 });
@@ -140,8 +143,8 @@ test('a preset without tones drops the last stone\'s tones', () => {
   const { byLabel, commits, set } = setup();
   set({ ...GREY_CUBE, material: { ...MARBLE_DEFAULT, ...MARBLE_PRESETS.verde } });
   type(byLabel('preset'), 'azul', 'change');
-  expect(commits[0].material?.tones).toBeUndefined();
-  expect(commits[0].material?.swirl).toBe(MARBLE_PRESETS.azul.swirl);
+  expect(mb(commits[0].material).tones).toBeUndefined();
+  expect(mb(commits[0].material).swirl).toBe(MARBLE_PRESETS.azul.swirl);
 });
 
 test('with no texture period the sidebar\'s material panel still commits', () => {
@@ -166,6 +169,25 @@ test('a preset sets every look field, keeps seed and flow, and shows until an ed
   expect(commits.at(-1)!.material).toEqual({ ...MARBLE_PRESETS.arabescato, type: 'marble', seed: 7, flowDeg: 100 });
   expect(byLabel('preset').value).toBe('arabescato');
   type(byLabel('fracture'), '0.5', 'change');
-  expect(commits.at(-1)!.material!.fracture).toBe(0.5);
+  expect(mb(commits.at(-1)!.material).fracture).toBe(0.5);
   expect(byLabel('preset').value).toBe('');
+});
+
+test('terrazzo: choosing it commits the default; its rows show, marble\'s hide; more opens the rest', () => {
+  const { button, byLabel, commits, rows, tzRows } = setup();
+  button('terrazzo').fire('click');
+  expect(commits[0].material).toEqual(TERRAZZO_DEFAULT);
+  expect(rows.slice(1).every(r => r.hidden)).toBe(true);
+  const label = (r: FakeEl) => r.children[0].textContent;
+  const shown = () => tzRows.filter(r => !r.hidden).map(label);
+  expect(shown()).toEqual(['preset', 'binder', 'chips', '', 'size', 'spread', 'density', 'shard↔pebble', 'polish', 'scatter', 'layout', '']);
+  byLabel('more terrazzo controls').fire('click');
+  expect(shown()).toContain('air holes');
+  type(byLabel('density'), '0.4', 'change');
+  expect(commits.at(-1)!.material).toMatchObject({ type: 'terrazzo', density: 0.4 });
+  byLabel('add chip').fire('click');
+  expect((commits.at(-1)!.material as { chips: unknown[] }).chips).toHaveLength(4);
+  button('marble').fire('click');
+  expect(commits.at(-1)!.material).toEqual(MARBLE_DEFAULT);
+  expect(tzRows.every(r => r.hidden)).toBe(true);
 });

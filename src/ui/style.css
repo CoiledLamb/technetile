@@ -99,6 +99,14 @@ button:focus-visible, .popover button:focus-visible { outline: 1px solid var(--t
 /* The material section: sliders and the three colour swatches fill their cell. */
 .side input[type=range] { width: 100%; margin: 0; accent-color: var(--accent); }
 .swatches { display: flex; gap: 6px; }
+.chips { display: flex; flex-direction: column; gap: 4px; }
+.chip { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding-bottom: 4px; border-bottom: 1px solid var(--rule); }
+.side .chip > input[type=color] { flex: 0 0 34px; }
+.chip > select { flex: 1 1 30%; min-width: 0; }
+.chip > select[hidden] { display: none; }
+.chip > input[type=range] { flex: 1 1 100%; }
+.chip-del, .more { height: 26px; padding: 0 8px; border: 1px solid var(--rule); background: var(--ground); cursor: pointer; }
+.more[aria-pressed=true] { background: var(--rule); }
 .side input[type=color] { flex: 1; min-width: 0; height: 30px; margin: 0; padding: 2px; border: 1px solid var(--rule); background: var(--ground); cursor: pointer; }
 .seg { display: flex; border: 1px solid var(--rule); }
 .seg button {
