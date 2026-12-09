@@ -256,6 +256,8 @@ float cellGap(vec2 q, vec2 slab, float cellMm, uint sd) {
  * a cloudy ground, then veins as a crisp core box-filtered over the sub-sample footprint plus a soft
  * halo, their distance broken up by fine noise. Out: (Σ w·rgb, Σ w·roughness) / n, linear.
  * With uDebug, R is the instance index at the texel centre (−1 within half a grout width of an edge).
+ * Paint: an instance whose paint texel says plain is its slot's flat colour instead; compiled with FLAT
+ * (every piece plain, no stone anywhere) the stone code is left out, so the pass is cheap to link and run.
  *
  * Speed: a texel with no piece edge within half its diagonal lies in one instance, so it finds that
  * instance once, shades the smooth ground once (on a fine texel) and gathers the few veins near it
@@ -270,6 +272,10 @@ uniform int uPEdgesW, uPSidesW, uPInstW, uPIdxW, uPItemsOff, uPCount;
 uniform ivec2 uPGrid;
 uniform float uFallback, uTie;
 uniform int uHasInlay;      // any inlay edge: its strip reaches further than the grout
+// Paint: from texel uPPaintOff of uPInst, one texel per instance: (linear rgb, 1) plain, or (tint, 0) stone:
+// the stone's colour times the tint, per channel.
+uniform int uPPaintOff;
+uniform float uPlainRough;
 
 // Two vein networks: 0 on the slab, 1 periodic on the extent (for pieces that wrap the texture).
 uniform vec2 uSlab, uSlab1;
@@ -538,6 +544,12 @@ void main() {
     }
     if (jj.x < 0.0) continue;
     int ix = int(jj.x + 0.5);
+    // A plain-painted piece is its slot's flat colour (FLAT: every piece is).
+    vec4 pt = texelFetch(uPInst, at(uPPaintOff + ix, uPInstW), 0);
+    if (pt.w > 0.5) { if (si >= 0) sum += wt * vec4(pt.rgb, uPlainRough); continue; }
+#ifdef FLAT
+    continue;
+#else
     vec4 inst = texelFetch(uPInst, at(2 * ix, uPInstW), 0);
     bool wr = texelFetch(uPInst, at(2 * ix + 1, uPInstW), 0).x > 0.5;
     vec2 slab = wr ? uSlab1 : uSlab;
@@ -570,9 +582,10 @@ void main() {
     int k0 = useNear ? 0 : vStart(b, wr), k1 = useNear ? nn : vStart(b + 1, wr);
     for (int k = k0; k < k1; k++) veinSeg(q, useNear ? near[k] : vItem(k, wr), wr, bold, fine, disp);
     vec4 m = finishVeins(g, bold, fine, fv.b);
-    m.rgb *= 1.0 + 0.06 * inst.w;
+    m.rgb *= (1.0 + 0.06 * inst.w) * pt.rgb;
     m.a = clamp(m.a + 0.03 * inst.w, 0.0, 1.0);
     sum += wt * m;
+#endif
   }
   pc_fragColor = sum / float(n);
 }

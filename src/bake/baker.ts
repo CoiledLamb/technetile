@@ -40,6 +40,7 @@ import { srgbToLinear } from '../editor/srgb';
 import { extentOf, PLACEHOLDER, previewSize, reachMm, type Surface } from '../editor/surface';
 import { linearColour, veinParams, type Marble } from '../editor/material';
 import { packPieces, tieMm, type PackedPieces } from './pieces';
+import { MARBLE_DEFAULT } from '../editor/material';
 import { ALBEDO_FRAG, AO_FRAG, BASE_FRAG, HEIGHT_FRAG, FIELD_FRAG, MARBLE_DOWN_FRAG, MARBLE_FRAG, NORMAL_FRAG, PROFILE, QUAD_VERT, READ_FRAG, SURFACE_FRAG, VEIN_FAST_MM, VEIN_FOOT_CAP_MM } from './shaders';
 import { packVeins, type PackedVeins } from './veinPack';
 import { growVeins, slabSize } from './veins';
@@ -50,8 +51,12 @@ export type MapName = 'height' | 'albedo' | 'surface' | 'normal' | 'ao'; // surf
  * sizePx defaults to previewSize. material: absent or null bakes the grey placeholder, bit-identical to
  * the bake before materials existed. debugInstances (tests only): albedo R holds, at each level-0
  * texel centre, the index of the piece instance there (−1 in a joint's grout).
+ * paint: per physical piece (classified.physicalPieces index), its slot's look, or null where nothing
+ * is painted (the material, else the grey placeholder). A plain slot is a flat colour; a stone slot
+ * is the material (MARBLE_DEFAULT when the recipe has none), tinted by its colour (stoneTint).
  */
-export interface BakeRequest { built: Built; surface: Surface; sizePx?: [number, number]; material?: Marble | null; debugInstances?: true }
+export type PiecePaint = { colour: string; material: 'plain' | 'stone' } | null;
+export interface BakeRequest { built: Built; surface: Surface; sizePx?: [number, number]; material?: Marble | null; paint?: PiecePaint[]; debugInstances?: true }
 export interface BakedMaps {
   size: [number, number]; levels: number; extentMm: [number, number];
   textures: Record<MapName, Texture>;           // RepeatWrapping, LinearMipmapLinearFilter and max anisotropy (height: nearest), our own levels
@@ -88,6 +93,16 @@ const MAPS: { name: MapName; format: PixelFormat; type: TextureDataType; nearest
 ];
 
 /** Polished and honed ground roughness; veins add VEIN_ROUGH (plan 4a, Global Constraints). */
+/**
+ * A stone slot's tint: its colour over the stone's base colour, per linear channel, so the slot at
+ * the base colour is the stone as it is and any other colour shifts the whole stone toward it
+ * (veins and ground alike). Clamped so a near-black base can't blow a channel up.
+ */
+export function stoneTint(slot: string, base: string): [number, number, number] {
+  const s = linearColour(slot), b = linearColour(base);
+  return [0, 1, 2].map(k => Math.min(4, s[k] / Math.max(b[k], 1e-3))) as [number, number, number];
+}
+
 const FINISH_ROUGH = { polished: 0.08, honed: 0.4 } as const;
 
 /** How far a vein of width w reaches (the shader's veinNear): its halo to 1.85 × (w + 0.8), the edge noise, half a capped footprint. */
@@ -170,7 +185,11 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     uCloud: { value: 0 }, uGrain: { value: 0 }, uContrast: { value: 0 }, uFracture: { value: 0 }, uOne: { value: 1 }, uRough: { value: 0 }, uSeed: { value: 0 }, uDebug: { value: 0 },
     uFieldG: { value: null }, uFieldV: { value: null }, uFieldG1: { value: null }, uFieldV1: { value: null }, uFieldMm: { value: 1 },
     uStops: { value: Array.from({ length: 8 }, () => new Vector3()) }, uStopPos: { value: new Array<number>(8).fill(1) }, uStopCount: { value: 2 }, uSwirlOn: { value: 0 },
+    uPPaintOff: { value: 0 }, uPlainRough: { value: PLACEHOLDER.piece.roughness },
   });
+  // Every piece plain-painted and no stone anywhere: the same pass without its stone code (same uniforms).
+  const flatMat = material(MARBLE_FRAG, marbleMat.uniforms);
+  flatMat.defines = { FLAT: '' };
   const albedoMarbleMat = material(ALBEDO_FRAG, { ...albedoMat.uniforms, uMarble: { value: null }, uDebug: { value: 0 } });
   albedoMarbleMat.defines = { MARBLE: '' };
   const surfaceMarbleMat = material(SURFACE_FRAG, { ...surfaceMat.uniforms, uMarble: { value: null } });
@@ -194,7 +213,7 @@ export function createBaker(renderer: WebGLRenderer): Baker {
   });
   let swirlTex: SwirlTextures | null = null;
   const marbleDownMat = material(MARBLE_DOWN_FRAG, { uSrc: { value: null }, uSrcSize: { value: new Vector2() } });
-  const mats = [baseMat, heightMat, albedoMat, surfaceMat, normalMat, aoMat, readMat, marbleMat, marbleDownMat, albedoMarbleMat, surfaceMarbleMat, fieldMat, swirlMat];
+  const mats = [baseMat, heightMat, albedoMat, surfaceMat, normalMat, aoMat, readMat, marbleMat, flatMat, marbleDownMat, albedoMarbleMat, surfaceMarbleMat, fieldMat, swirlMat];
 
   // A network's fields depend on the seed, the field controls, the slab and the texel size: the last two
   // (slab and extent) are kept across bakes, so a drag of a vein or colour control redraws none.
@@ -254,15 +273,41 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     return hit.pack;
   }
 
-  /** Uploads the pieces and veins for the marble pass; returns the textures to dispose. */
-  function uploadMarble(m: Marble, pk: PackedPieces, vk: PackedVeins, vk1: PackedVeins, debug: boolean): DataTexture[] {
+  /**
+   * Uploads the pieces for the marble pass, each instance's paint texel after the instances (paint
+   * per instance: linear rgb and 1 plain, or 0 stone); returns the textures to dispose.
+   */
+  function uploadPieces(pk: PackedPieces, paint: Float32Array, debug: boolean): DataTexture[] {
     const u = marbleMat.uniforms;
     const pe = dataTexture(pk.edges, Math.max(2, 2 * pk.count), 4);
     const ps = dataTexture(pk.sides, Math.max(2, 2 * pk.count), 4);
-    const pi = dataTexture(pk.instances, Math.max(2, 2 * pk.instanceCount), 4);
+    const inst = new Float32Array(pk.instances.length + paint.length);
+    inst.set(pk.instances); inst.set(paint, pk.instances.length);
+    const pi = dataTexture(inst, Math.max(2, 3 * pk.instanceCount), 4);
+    u.uPPaintOff.value = 2 * pk.instanceCount;
     const pIdx = new Int32Array(pk.grid.starts.length + pk.grid.items.length);
     pIdx.set(pk.grid.starts); pIdx.set(pk.grid.items, pk.grid.starts.length);
     const pid = dataTexture(pIdx, Math.max(1, pIdx.length), 1);
+    u.uPEdges.value = pe.tex; u.uPEdgesW.value = pe.w;
+    u.uPSides.value = ps.tex; u.uPSidesW.value = ps.w;
+    u.uPInst.value = pi.tex; u.uPInstW.value = pi.w;
+    u.uPIdx.value = pid.tex; u.uPIdxW.value = pid.w; u.uPItemsOff.value = pk.grid.starts.length;
+    u.uPCount.value = pk.count;
+    (u.uPGrid.value as Vector2).set(pk.grid.nx, pk.grid.ny);
+    u.uFallback.value = pk.fallback;
+    u.uTie.value = tieMm(pk.extentMm);
+    let inlay = 0;
+    for (let e = 0; e < pk.count && !inlay; e++) if (pk.edges[8 * e + 1] === 1) inlay = 1;
+    u.uHasInlay.value = inlay;
+    (u.uExtentMm.value as Vector2).set(pk.extentMm[0], pk.extentMm[1]);
+    u.uDebug.value = debug ? 1 : 0;
+    albedoMarbleMat.uniforms.uDebug.value = debug ? 1 : 0;
+    return [pe.tex, ps.tex, pi.tex, pid.tex];
+  }
+
+  /** Uploads the veins and stone controls for the marble pass; returns the textures to dispose. */
+  function uploadMarble(m: Marble, vk: PackedVeins, vk1: PackedVeins): DataTexture[] {
+    const u = marbleMat.uniforms;
     // Network 1 is network 0 when no piece wraps: its offsets then point at network 0's data.
     const same = vk1 === vk;
     const segs = new Float32Array(vk.segs.length + (same ? 0 : vk1.segs.length));
@@ -279,18 +324,6 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     (u.uVOff.value as Vector3).set(vk.grid.starts.length, same ? 0 : n0, same ? vk.grid.starts.length : n0 + vk1.grid.starts.length);
     (u.uVGrid1.value as Vector2).set(vk1.grid.nx, vk1.grid.ny);
     (u.uSlab1.value as Vector2).set(vk1.slabMm[0], vk1.slabMm[1]);
-    u.uPEdges.value = pe.tex; u.uPEdgesW.value = pe.w;
-    u.uPSides.value = ps.tex; u.uPSidesW.value = ps.w;
-    u.uPInst.value = pi.tex; u.uPInstW.value = pi.w;
-    u.uPIdx.value = pid.tex; u.uPIdxW.value = pid.w; u.uPItemsOff.value = pk.grid.starts.length;
-    u.uPCount.value = pk.count;
-    (u.uPGrid.value as Vector2).set(pk.grid.nx, pk.grid.ny);
-    u.uFallback.value = pk.fallback;
-    u.uTie.value = tieMm(pk.extentMm);
-    let inlay = 0;
-    for (let e = 0; e < pk.count && !inlay; e++) if (pk.edges[8 * e + 1] === 1) inlay = 1;
-    u.uHasInlay.value = inlay;
-    (u.uExtentMm.value as Vector2).set(pk.extentMm[0], pk.extentMm[1]);
     (u.uVGrid.value as Vector2).set(vk.grid.nx, vk.grid.ny);
     (u.uSlab.value as Vector2).set(vk.slabMm[0], vk.slabMm[1]);
     (u.uBaseCol.value as Vector3).set(...linearColour(m.colours.base));
@@ -306,9 +339,7 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     const gs = gradeStops(stopsOf(m), linearColour);
     (u.uStops.value as Vector3[]).forEach((v, i) => v.set(gs.cols[3 * i], gs.cols[3 * i + 1], gs.cols[3 * i + 2]));
     u.uStopPos.value = gs.pos; u.uStopCount.value = gs.n;
-    u.uDebug.value = debug ? 1 : 0;
-    albedoMarbleMat.uniforms.uDebug.value = debug ? 1 : 0;
-    return [pe.tex, ps.tex, pi.tex, pid.tex, vs.tex, vid.tex];
+    return [vs.tex, vid.tex];
   }
 
   /** Draws `mat` into mip `level` of `rt`, restoring the renderer's own target. */
@@ -366,28 +397,44 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     const base = new WebGLRenderTarget(size[0], size[1], { type: FloatType, format: RGBAFormat, depthBuffer: false, generateMipmaps: false, minFilter: NearestFilter, magFilter: NearestFilter });
 
     // The marble: pieces once per bake, veins cached; the pass draws level 0, coarser levels are box means of it.
-    const mt = req.material ?? null;
+    // Paint: a piece with a plain slot is flat; one with a stone slot, or unpainted under a material, is stone.
+    const paint = req.paint ?? [];
+    const painted = paint.some(p => p !== null);
+    const stoneAt = (pp: number): boolean => { const p = paint[pp] ?? null; return p === null ? req.material != null : p.material === 'stone'; };
+    const mt = req.material ?? (painted && arr.classified.physicalPieces.some((_, i) => stoneAt(i)) ? MARBLE_DEFAULT : null);
+    const pass = mt ? marbleMat : painted ? flatMat : null;
     let marble: WebGLRenderTarget | null = null, marble2: WebGLRenderTarget | null = null;
     let marbleTex: DataTexture[] = [];
-    const albedoPass = mt ? albedoMarbleMat : albedoMat, surfacePass = mt ? surfaceMarbleMat : surfaceMat;
-    if (mt) {
+    const albedoPass = pass ? albedoMarbleMat : albedoMat, surfacePass = pass ? surfaceMarbleMat : surfaceMat;
+    if (pass) {
       try {
         const slab = slabSize(extentMm);
-        const pk = packPieces(arr, extentMm, mt, slab);
-        let wraps = false;
-        for (let i = 0; i < pk.instanceCount; i++) wraps ||= pk.instances[8 * i + 4] > 0.5;
-        // Pieces that wrap the texture read a network periodic on the extent; grown only when there are some.
-        const vk = veinsFor(mt, slab);
-        const vk1 = wraps ? veinsFor(mt, extentMm) : vk;
-        marbleTex = uploadMarble(mt, pk, vk, vk1, req.debugInstances === true);
-        // Fields at about ¾ of the finest texel, at most 4096 a side.
-        const fieldMm = Math.max(0.75 * texelMm(0), slab[0] / 4096, slab[1] / 4096);
-        const fd = fieldFor(mt, slab, fieldMm);
-        const fd1 = wraps ? fieldFor(mt, extentMm, fieldMm, bedDirFor(mt.flowDeg)) : fd;
-        const mu = marbleMat.uniforms;
-        mu.uFieldG.value = fd.g.texture; mu.uFieldV.value = fd.v.texture;
-        mu.uFieldG1.value = fd1.g.texture; mu.uFieldV1.value = fd1.v.texture;
-        mu.uFieldMm.value = fieldMm;
+        const pk = packPieces(arr, extentMm, mt ?? MARBLE_DEFAULT, slab);
+        const grey = srgbToLinear(PLACEHOLDER.piece.srgb / 255);
+        const pt = new Float32Array(4 * pk.instanceCount);
+        for (let i = 0; i < pk.instanceCount; i++) {
+          const pp = pk.pieceOfInstance[i], p = paint[pp] ?? null;
+          if (p !== null && p.material === 'plain') pt.set([...linearColour(p.colour), 1], 4 * i);
+          else if (!stoneAt(pp)) pt.set([grey, grey, grey, 1], 4 * i); // unpainted without a material: the placeholder
+          else pt.set([...(p === null ? [1, 1, 1] : stoneTint(p.colour, (mt ?? MARBLE_DEFAULT).colours.base)), 0], 4 * i);
+        }
+        marbleTex = uploadPieces(pk, pt, req.debugInstances === true);
+        if (mt) {
+          let wraps = false;
+          for (let i = 0; i < pk.instanceCount; i++) wraps ||= pk.instances[8 * i + 4] > 0.5;
+          // Pieces that wrap the texture read a network periodic on the extent; grown only when there are some.
+          const vk = veinsFor(mt, slab);
+          const vk1 = wraps ? veinsFor(mt, extentMm) : vk;
+          marbleTex.push(...uploadMarble(mt, vk, vk1));
+          // Fields at about ¾ of the finest texel, at most 4096 a side.
+          const fieldMm = Math.max(0.75 * texelMm(0), slab[0] / 4096, slab[1] / 4096);
+          const fd = fieldFor(mt, slab, fieldMm);
+          const fd1 = wraps ? fieldFor(mt, extentMm, fieldMm, bedDirFor(mt.flowDeg)) : fd;
+          const mu = marbleMat.uniforms;
+          mu.uFieldG.value = fd.g.texture; mu.uFieldV.value = fd.v.texture;
+          mu.uFieldG1.value = fd1.g.texture; mu.uFieldV1.value = fd1.v.texture;
+          mu.uFieldMm.value = fieldMm;
+        }
         const marbleTarget = (): WebGLRenderTarget => new WebGLRenderTarget(size[0], size[1], { type: HalfFloatType, format: RGBAFormat, depthBuffer: false, generateMipmaps: false, minFilter: NearestFilter, magFilter: NearestFilter });
         marble = marbleTarget();
         if (levels > 1) marble2 = marbleTarget();
@@ -395,6 +442,7 @@ export function createBaker(renderer: WebGLRenderer): Baker {
         for (const t of marbleTex) t.dispose();
         for (const { name } of MAPS) targets[name].dispose();
         base.dispose();
+        marble?.dispose(); marble2?.dispose();
         throw e;
       }
     }
@@ -422,7 +470,7 @@ export function createBaker(renderer: WebGLRenderer): Baker {
             // between two targets. At coarse levels every sub-sample walks a whole vein bin, and a slider drag
             // queued seconds of GPU work.
             const dst = k % 2 === 1 ? marble2! : marble;
-            if (k === 0) { marble.viewport.set(0, 0, w, h); draw(marbleMat, marble, 0); }
+            if (k === 0) { marble.viewport.set(0, 0, w, h); draw(pass!, marble, 0); }
             else {
               const [pw, ph] = levelSize(size, k - 1);
               marbleDownMat.uniforms.uSrc.value = (k % 2 === 1 ? marble : marble2!).texture;
@@ -490,7 +538,7 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     bake,
     async warm() {
       const s = new Scene();
-      for (const m of [fieldMat, swirlMat, marbleMat, marbleDownMat, albedoMarbleMat, surfaceMarbleMat]) {
+      for (const m of [fieldMat, swirlMat, marbleMat, flatMat, marbleDownMat, albedoMarbleMat, surfaceMarbleMat]) {
         const me = new Mesh(quad.geometry, m);
         me.frustumCulled = false;
         s.add(me);
