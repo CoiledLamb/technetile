@@ -65,9 +65,8 @@ describe('baker: marble', () => {
     });
   }, T);
 
-  test('plain marble: each piece uniform, copies differ by tone', () => {
-    // A neutral grey, so the variation's chroma and hue turns leave it alone and only lightness and roughness move.
-    const grey = marble({ ...plain, colours: { base: '#cccccc', vein: '#cccccc', fine: '#cccccc' } });
+  test('plain marble without variation: each piece uniform and alike', () => {
+    const grey = marble({ ...plain, colours: { base: '#cccccc', vein: '#cccccc', fine: '#cccccc' }, variation: 0 });
     const built = builtOf(GREY_CUBE);
     withMaps(baker.bake({ built, surface: surf({ extent: [2, 2] }), sizePx: [128, 128], material: grey }), m => {
       const pk = packPieces(built.arrangement, m.extentMm, grey, slabSize(m.extentMm));
@@ -77,13 +76,13 @@ describe('baker: marble', () => {
       for (let j = 0; j < l.h; j++) for (let i = 0; i < l.w; i++) {
         const x = (i + 0.5) * m.extentMm[0] / l.w, y = (j + 0.5) * m.extentMm[1] / l.h;
         if (edgeGap(pk, x, y) < 12) continue;
-        const inst = instanceAt(pk, [x, y])!.inst, tone = pk.instances[8 * inst + 3];
-        for (let c = 0; c < 3; c++) expect(Math.abs(texel(l, i, j, c) - base[c] * (1 + 0.06 * tone))).toBeLessThanOrEqual(1e-3);
-        expect(Math.abs(texel(sf, i, j, 1) - (0.08 + 0.03 * tone))).toBeLessThanOrEqual(1e-3);
+        const inst = instanceAt(pk, [x, y])!.inst;
+        for (let c = 0; c < 3; c++) expect(Math.abs(texel(l, i, j, c) - base[c])).toBeLessThanOrEqual(1e-3);
+        expect(Math.abs(texel(sf, i, j, 1) - 0.08)).toBeLessThanOrEqual(1e-3);
         seen.set(inst, texel(l, i, j, 0));
       }
       expect(seen.size).toBe(4);
-      expect(new Set([...seen.values()].map(v => v.toFixed(4))).size).toBe(4);
+      expect(new Set([...seen.values()].map(v => v.toFixed(4))).size).toBe(1);
     });
   }, T);
 

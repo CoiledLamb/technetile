@@ -30,7 +30,7 @@ export interface PackedPieces {
   sides: Float32Array;
   count: number;
   /**
-   * 8 floats per instance: [slabX, slabY, rotationRad, tone in −1…1, wraps, tone2, tone3, 0] (tones: lightness, chroma, hue). A wrapping
+   * 8 floats per instance: [slabX, slabY, rotationRad, tone in −1…1, wraps, tone2, tone3, tone4] (tones, each −1…1: lightness, chroma/contrast, hue/cloud, structure/shade angle). A wrapping
    * instance (wraps 1) reads the extent-periodic network, at an offset within the extent; others read the slab.
    */
   instances: Float32Array;
@@ -247,7 +247,7 @@ export function packPieces(arr: Arrangement, extentMm: [number, number], m: Marb
     if (id === undefined) {
       id = inst.length / 8;
       index.set(name, id);
-      let slabX: number, slabY: number, rot: number, tone: number, tone2: number, tone3: number;
+      let slabX: number, slabY: number, rot: number, tone: number, tone2: number, tone3: number, tone4: number;
       if (wraps) {
         // One window for the whole piece, into a network periodic on the extent itself: a slab window
         // would not repeat with the texture, so the texture's own wrap would show a seam. Only tone is per copy.
@@ -256,15 +256,15 @@ export function packPieces(arr: Arrangement, extentMm: [number, number], m: Marb
         const alongY = P.wraps.length === 1 && Math.abs(P.wraps[0][0] * A[0] + P.wraps[0][1] * B[0]) < 1e-6;
         rot = alongY && squareExtent ? Math.PI / 2 : 0; // a quarter turn repeats with the extent only when it is square
         const tr = mulberry32(hash32(m.seed, P.key, kc[0], kc[1], 7));
-        tone = tr() * 2 - 1; tone2 = tr() * 2 - 1; tone3 = tr() * 2 - 1;
+        tone = tr() * 2 - 1; tone2 = tr() * 2 - 1; tone3 = tr() * 2 - 1; tone4 = tr() * 2 - 1;
       } else {
         const [wx, wy] = wrappedRef(P.ref[0] + kc[0] * A[0] + kc[1] * B[0], P.ref[1] + kc[0] * A[1] + kc[1] * B[1]);
         const rng = mulberry32(hash32(m.seed, P.key, wx, wy));
         slabX = rng() * slabMm[0]; slabY = rng() * slabMm[1];
         rot = rot0 + m.alignment * (rng() - 0.5) * Math.PI;
-        tone = rng() * 2 - 1; tone2 = rng() * 2 - 1; tone3 = rng() * 2 - 1;
+        tone = rng() * 2 - 1; tone2 = rng() * 2 - 1; tone3 = rng() * 2 - 1; tone4 = rng() * 2 - 1;
       }
-      inst.push(slabX, slabY, rot, tone, wraps ? 1 : 0, tone2, tone3, 0);
+      inst.push(slabX, slabY, rot, tone, wraps ? 1 : 0, tone2, tone3, tone4);
       pieceOfInstance.push(piece);
     }
     return { id, ref };
