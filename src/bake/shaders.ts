@@ -729,6 +729,9 @@ void main() {
     // A loose turbulence over the finished strokes, so folds crumple a little as stone does, not as combed paper.
     vec2 wq = q + 0.12 * S * (vec2(pnoise(q, slab, vec2(0.35 * S), uSeed + 91u), pnoise(q, slab, vec2(0.35 * S), uSeed + 92u)) - 0.5)
                 + 0.03 * S * (vec2(pnoise(q, slab, vec2(0.08 * S), uSeed + 98u), pnoise(q, slab, vec2(0.08 * S), uSeed + 99u)) - 0.5);
+    // Strain: a slab-wide slow field. Where it is high the strokes bite hard (crowded shear corridors); where low
+    // the layers stay calm and open, so the slab isn't equally busy everywhere.
+    float strain = smoothstep(0.25, 0.75, pnoise(q, slab, vec2(1.2 * S), uSeed + 102u));
     const int NOPS = 20;
     for (int k = 0; k < NOPS * uOne; k++) {
       int i = NOPS - 1 - k;
@@ -749,25 +752,51 @@ void main() {
         bool ax = r1 < 0.5 + 0.3 * uStreak;
         // Distance to the stroke, made periodic smoothly (a sine), so the far side has no mirror crease.
         float L = ax ? slab.y : slab.x;
-        float d = L / 3.14159265 * abs(sin(3.14159265 * (ax ? v.y : v.x) / L)), lam = (0.02 + 0.1 * r4) * S;
-        float A = sgn * (0.4 + 1.2 * r4) * S * uSwirl;
-        wq -= (ax ? vec2(1.0, 0.0) : vec2(0.0, 1.0)) * A * lam / (d + lam);
+        float d = L / 3.14159265 * abs(sin(3.14159265 * (ax ? v.y : v.x) / L)), lam = (0.04 + 0.12 * r4) * S;
+        float A = sgn * (0.4 + 1.2 * r4) * S * uSwirl * mix(0.3, 1.4, strain);
+        // Rounded at the stroke itself (no kink), else the stroke line shows as a crease and bands converge into feathers.
+        wq -= (ax ? vec2(1.0, 0.0) : vec2(0.0, 1.0)) * A * lam / (sqrt(d * d + lam * lam) + 0.5 * lam);
       } else {
         // A wave of sideways drag across the whole slab (accordion folds), either axis, a whole number of waves so it tiles.
         float n = floor(2.0 + 5.0 * r4);
         float A = (0.03 + 0.08 * r1) * S * uSwirl;
-        if (r3 < 0.5) wq.x -= A * sin(6.2831853 * (wq.y / slab.y * n + r2));
-        else wq.y -= A * sin(6.2831853 * (wq.x / slab.x * n + r2));
+        wq.x -= A * sin(6.2831853 * (wq.y / slab.y * n + r2));
       }
+    }
+    // Vortex eyes: sparse jittered cells on a periodic grid, about a third of them spinning. Undone last here, so
+    // in the stone they happened first and the strokes after stretched them into eye-shaped sheath folds. The
+    // spin dies out towards the bisector with the next cell, so there's no seam.
+    if (uSwirl > 0.3) {
+      vec2 nv = max(vec2(1.0), floor(slab / (0.6 * S) + 0.5)), cm = slab / nv;
+      vec2 ci = floor(wq / cm);
+      float d1 = 1e9, d2 = 1e9, w1 = 0.0; vec2 c1 = vec2(0.0);
+      for (int dy = -uOne; dy <= uOne; dy++) for (int dx = -uOne; dx <= uOne; dx++) {
+        vec2 c = ci + vec2(dx, dy), cw = mod(c, nv);
+        uint hh = hash3(uint(cw.x), uint(cw.y), uSeed + 111u);
+        vec2 ctr = (c + 0.2 + 0.6 * vec2(float(hh & 255u), float((hh >> 8) & 255u)) / 255.0) * cm;
+        float d = length(wq - ctr);
+        float on = float((hh >> 16) & 255u) / 255.0;
+        if (d < d1) { d2 = d1; d1 = d; c1 = ctr; w1 = on; } else if (d < d2) d2 = d;
+      }
+      float R = 0.45 * min(cm.x, cm.y);
+      float om = w1 < 0.35 ? (w1 < 0.175 ? 1.0 : -1.0) * 3.5 * smoothstep(0.3, 0.9, uSwirl) : 0.0;
+      float sR = 1.0 - smoothstep(0.0, R, d1);
+      float th = -om * sR * sR * smoothstep(0.0, 0.35, (d2 - d1) / (d1 + d2));
+      vec2 v = wq - c1;
+      float c = cos(th), sn = sin(th);
+      wq = c1 + vec2(c * v.x - sn * v.y, sn * v.x + c * v.y);
     }
     // The layers: a whole number across the slab, their thickness wandering, each with a tone of its own.
     float nl = max(4.0, floor(slab.y / (0.07 * S) + 0.5));
-    float t = wq.y / slab.y * nl + 0.6 * (pnoise(vec2(0.0, wq.y), slab, vec2(0.5 * S), uSeed + 93u) - 0.5) + 0.25 * (pnoise(wq, slab, vec2(2.0 * S, 0.6 * S), uSeed + 94u) - 0.5) + 0.2 * (pnoise(wq, slab, vec2(0.12 * S), uSeed + 95u) - 0.5)
+    // Not global stripes: half the layering is a slow 2-D field, so layers close into loops and lenses.
+    float t = wq.y / slab.y * floor(0.5 * nl) + 0.5 * nl * pnoise(wq, slab, vec2(1.0 * S, 0.6 * S), uSeed + 104u) + 0.6 * (pnoise(vec2(0.0, wq.y), slab, vec2(0.5 * S), uSeed + 93u) - 0.5) + 0.25 * (pnoise(wq, slab, vec2(2.0 * S, 0.6 * S), uSeed + 94u) - 0.5) + 0.2 * (pnoise(wq, slab, vec2(0.12 * S), uSeed + 95u) - 0.5)
             + (1.5 / (0.1 * S)) * (pnoise(wq, slab, vec2(2.0), uSeed + 100u) - 0.5) * (1.0 - smoothstep(0.02, 0.08, fwidth(wq.y) / (0.1 * S))); // ragged edges, ~1–2 mm
     // Each layer splits into two or three sublayers of its own tone, so bands come in families of thicknesses.
     float idx = floor(t), b = fract(t);
     float fw = fwidth(t);
-    float soft = max(mix(0.06, 0.012, uContrast), 1.5 * fw), fade = 1.0 - smoothstep(0.1, 0.3, fw);
+    // Edge softness varies: smoky where the stone is calm or a slow noise says so, crisp in the shear corridors.
+    float edgeVar = mix(3.0, 0.6, strain) * mix(0.5, 1.6, pnoise(wq, slab, vec2(0.3 * S), uSeed + 103u));
+    float soft = max(mix(0.06, 0.012, uContrast) * edgeVar, 1.5 * fw), fade = 1.0 - smoothstep(0.1, 0.3, fw);
     float hv = float(hash3(uint(idx + 4096.0), 7u, uSeed + 109u) >> 8) / 16777216.0;
     float hw = float(hash3(uint(idx + 4096.0), 8u, uSeed + 109u) >> 8) / 16777216.0;
     // Inside a layer: a band of width w at its middle, in the layer's tone; thin hairlines at its edges.
