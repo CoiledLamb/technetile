@@ -9,7 +9,7 @@ import { icon } from './icons';
 
 export interface MaterialPanelDeps { recipe(): Recipe; commit(r: Recipe): void; preview(l: Look): void; focusCanvas(): void }
 
-type Slider = 'veins' | 'branching' | 'alignment' | 'cloud' | 'grain' | 'contrast' | 'fracture' | 'wash' | 'streak' | 'swirl';
+type Slider = 'veins' | 'branching' | 'alignment' | 'cloud' | 'grain' | 'contrast' | 'fracture' | 'wash' | 'streak' | 'swirl' | 'balance' | 'busy';
 type Field = 'widthMm' | 'flowDeg';
 type Colour = keyof Marble['colours'];
 
@@ -65,12 +65,13 @@ export function createMaterialPanel(host: HTMLElement, d: MaterialPanelDeps): { 
   presetSel.append(option('', 'custom'), ...Object.keys(MARBLE_PRESETS).map(n => option(n, n)));
   presetSel.addEventListener('change', () => {
     const name = presetSel.value as PresetName | '';
-    if (name !== '') apply(setMaterial(d.recipe(), structuredClone(MARBLE_PRESETS[name])));
+    // tones spelled out, so a preset without its own ramp drops the last one's.
+    if (name !== '') apply(setMaterial(d.recipe(), { ...structuredClone(MARBLE_PRESETS[name]), tones: MARBLE_PRESETS[name].tones?.slice() }));
     d.focusCanvas();
   });
 
   const sliders = {} as Record<Slider, HTMLInputElement>;
-  for (const k of ['veins', 'branching', 'alignment', 'cloud', 'grain', 'contrast', 'fracture', 'wash', 'streak', 'swirl'] as Slider[]) {
+  for (const k of ['veins', 'branching', 'alignment', 'cloud', 'grain', 'contrast', 'fracture', 'wash', 'streak', 'swirl', 'balance', 'busy'] as Slider[]) {
     const i = mk('input', '');
     i.type = 'range'; i.min = '0'; i.max = '1'; i.step = '0.01';
     i.setAttribute('aria-label', k); i.title = k;
@@ -110,6 +111,28 @@ export function createMaterialPanel(host: HTMLElement, d: MaterialPanelDeps): { 
     swatchRow.append(i);
   }
 
+  // A swirl stone's ramp: one swatch per tone, darkest first (only with tones of its own).
+  const toneRow = mk('div', 'swatches');
+  const toneEdit = (i: number, v: string): Partial<Marble> => {
+    const t = [...(d.recipe().material?.tones ?? [])];
+    t[i] = v;
+    return { tones: t };
+  };
+  const toneInputs: HTMLInputElement[] = [];
+  const syncTones = (tones: string[]): void => {
+    while (toneInputs.length < tones.length) {
+      const idx = toneInputs.length;
+      const i = mk('input', '');
+      i.type = 'color';
+      i.setAttribute('aria-label', `tone ${idx + 1}`); i.title = `tone ${idx + 1}`;
+      i.addEventListener('input', () => preview(setMaterial(d.recipe(), toneEdit(idx, i.value))));
+      i.addEventListener('change', () => apply(setMaterial(d.recipe(), toneEdit(idx, i.value))));
+      toneInputs.push(i);
+    }
+    toneRow.replaceChildren(...toneInputs.slice(0, tones.length));
+    tones.forEach((t, i) => { toneInputs[i].value = t; });
+  };
+
   const reroll = mk('button', 'reroll');
   reroll.append(icon('dice'));
   reroll.setAttribute('aria-label', 'reroll'); reroll.title = 'reroll';
@@ -123,6 +146,10 @@ export function createMaterialPanel(host: HTMLElement, d: MaterialPanelDeps): { 
   const rerollSeg = mk('div', 'seg');
   rerollSeg.append(reroll);
 
+  const balanceRow = row('dark↔light', [sliders.balance]);
+  const busyRow = row('calm↔busy', [sliders.busy]);
+  const tonesRow = row('tones', [toneRow]);
+  const coloursRow = row('colours', [swatchRow]);
   const marbleRows = [
     row('preset', [presetSel]),
     row('veins', [sliders.veins]),
@@ -135,10 +162,13 @@ export function createMaterialPanel(host: HTMLElement, d: MaterialPanelDeps): { 
     row('wash', [sliders.wash]),
     row('streak', [sliders.streak]),
     row('swirl', [sliders.swirl]),
+    balanceRow,
+    busyRow,
     row('cloud', [sliders.cloud]),
     row('grain', [sliders.grain]),
     row('finish', [finish.el]),
-    row('colours', [swatchRow]),
+    coloursRow,
+    tonesRow,
     row('', [rerollSeg]),
   ];
   host.replaceChildren(row('type', [type.el]), ...marbleRows, err);
@@ -154,6 +184,11 @@ export function createMaterialPanel(host: HTMLElement, d: MaterialPanelDeps): { 
     fields.flowDeg.value = fmt(m.flowDeg);
     for (const [v, b] of finish.btns) b.setAttribute('aria-pressed', String(v === m.finish));
     for (const k of Object.keys(swatches) as Colour[]) swatches[k].value = m.colours[k];
+    syncTones(m.tones ?? []);
+    // Swirl-only rows show with a swirl; tones replace the three colours when the stone has its own ramp.
+    balanceRow.hidden = busyRow.hidden = !(m.swirl > 0);
+    tonesRow.hidden = !(m.swirl > 0 && m.tones !== undefined);
+    coloursRow.hidden = !tonesRow.hidden;
   }
 
   sync(d.recipe());

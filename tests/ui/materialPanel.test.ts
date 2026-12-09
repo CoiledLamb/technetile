@@ -119,7 +119,29 @@ test('without a material the marble rows are hidden', () => {
   expect(rows.slice(1).every(r => r.hidden)).toBe(true);
   expect(button('none').attrs['aria-pressed']).toBe('true');
   set({ ...GREY_CUBE, material: MARBLE_DEFAULT });
-  expect(rows.every(r => !r.hidden)).toBe(true);
+  const label = (r: FakeEl) => r.children[0].textContent;
+  const swirlOnly = ['dark↔light', 'calm↔busy', 'tones'];
+  expect(rows.filter(r => r.hidden).map(label)).toEqual(swirlOnly);
+});
+
+test('a swirl stone shows its own dials, and its tones in place of the three colours', () => {
+  const { rows, set, byLabel, commits } = setup();
+  const label = (r: FakeEl) => r.children[0].textContent;
+  set({ ...GREY_CUBE, material: { ...MARBLE_DEFAULT, ...MARBLE_PRESETS.verde } });
+  expect(rows.filter(r => r.hidden).map(label)).toEqual(['colours']);
+  expect(byLabel('tone 1').value).toBe('#1a4f30');
+  type(byLabel('tone 5'), '#ccddcc', 'change');
+  expect(commits[0].material?.tones).toEqual(['#1a4f30', '#2b6e45', '#44895c', '#74a87f', '#ccddcc']);
+  set({ ...GREY_CUBE, material: { ...MARBLE_DEFAULT, swirl: 0.5 } });
+  expect(rows.filter(r => r.hidden).map(label)).toEqual(['tones']);
+});
+
+test('a preset without tones drops the last stone\'s tones', () => {
+  const { byLabel, commits, set } = setup();
+  set({ ...GREY_CUBE, material: { ...MARBLE_DEFAULT, ...MARBLE_PRESETS.verde } });
+  type(byLabel('preset'), 'azul', 'change');
+  expect(commits[0].material?.tones).toBeUndefined();
+  expect(commits[0].material?.swirl).toBe(MARBLE_PRESETS.azul.swirl);
 });
 
 test('with no texture period the sidebar\'s material panel still commits', () => {

@@ -16,7 +16,7 @@ describe('parseMaterial', () => {
   test('default values are exact', () => {
     expect(MARBLE_DEFAULT).toEqual({
       type: 'marble', seed: 1, veins: 0.35, widthMm: 4, branching: 0.4, flowDeg: 30, alignment: 0.5, cloud: 0.4,
-      grain: 0.3, contrast: 0.5, fracture: 0, wash: 0, streak: 0.3, swirl: 0, finish: 'polished', colours: { base: '#dcd9d3', vein: '#82807d', fine: '#a9a8a5' },
+      grain: 0.3, contrast: 0.5, fracture: 0, wash: 0, streak: 0.3, swirl: 0, balance: 0.5, busy: 0.54, finish: 'polished', colours: { base: '#dcd9d3', vein: '#82807d', fine: '#a9a8a5' },
     });
   });
   test.each([
@@ -31,6 +31,8 @@ describe('parseMaterial', () => {
     ['wash', [0, 1], [-0.01, 1.01]],
     ['streak', [0, 1], [-0.01, 1.01]],
     ['swirl', [0, 1], [-0.01, 1.01]],
+    ['balance', [0, 1], [-0.01, 1.01]],
+    ['busy', [0, 1], [-0.01, 1.01]],
     ['widthMm', [0.2, 40], [0.19, 40.1]],
     ['flowDeg', [0, 179.99], [-0.01, 180]],
   ] as const)('%s: ends accepted, just outside refused', (k, good, bad) => {
@@ -40,7 +42,7 @@ describe('parseMaterial', () => {
     expect(refused(withField(k, '1'))).toBe(true);
   });
   test('the later fields (grain … swirl) may be absent, reading as the default', () => {
-    const { grain: _g, contrast: _c, fracture: _b, wash: _w, streak: _s, swirl: _sw, ...old } = MARBLE_DEFAULT;
+    const { grain: _g, contrast: _c, fracture: _b, wash: _w, streak: _s, swirl: _sw, balance: _ba, busy: _bu, ...old } = MARBLE_DEFAULT;
     expect(ok({ ...old, grain: undefined })).toEqual(MARBLE_DEFAULT);
     expect(ok(old)).toEqual(MARBLE_DEFAULT);
   });
@@ -49,6 +51,17 @@ describe('parseMaterial', () => {
       expect(refused({ ...MARBLE_DEFAULT, colours: { ...MARBLE_DEFAULT.colours, vein: c } })).toBe(true);
     }
     expect(ok({ ...MARBLE_DEFAULT, colours: { ...MARBLE_DEFAULT.colours, base: '#ABCDEF' } }).colours.base).toBe('#abcdef');
+  });
+  test('tones: 2–8 colours, lowered; absent stays absent; anything else is refused', () => {
+    expect(ok({ ...MARBLE_DEFAULT, tones: ['#000000', '#FFFFFF'] }).tones).toEqual(['#000000', '#ffffff']);
+    expect('tones' in ok(MARBLE_DEFAULT)).toBe(false);
+    for (const t of [[], ['#000000'], new Array(9).fill('#000000'), ['#000000', 'red'], '#000000']) {
+      expect(refused({ ...MARBLE_DEFAULT, tones: t })).toBe(true);
+    }
+  });
+  test('tones take part in sameness', () => {
+    expect(sameMaterial({ ...MARBLE_DEFAULT, tones: ['#000000', '#ffffff'] }, MARBLE_DEFAULT)).toBe(false);
+    expect(sameMaterial({ ...MARBLE_DEFAULT, tones: ['#000000', '#ffffff'] }, { ...MARBLE_DEFAULT, tones: ['#000000', '#ffffff'] })).toBe(true);
   });
   test('unknown type, bad finish, null, missing colours are refused', () => {
     expect(refused({ ...MARBLE_DEFAULT, type: 'wood' })).toBe(true);

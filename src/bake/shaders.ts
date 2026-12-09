@@ -1,6 +1,7 @@
 // GLSL for the map baker. Every pass draws one fullscreen quad into one level of a target; a
 // fragment's gl_FragCoord is its texel centre, row 0 at mm y 0. Units are mm throughout.
 
+import { SWIRL_GRADE } from './swirl';
 import { AO_RADIUS_MM, GROOVE_DEPTH_MM, GROOVE_W_MM, INLAY_W_MM } from '../editor/surface';
 
 /** The marble's vein box filter is at most this wide (mm); a coarser texel averages more sub-samples instead. */
@@ -287,6 +288,7 @@ uniform int uDebug;
 // The ground and wash fields of each network's slab (fieldFrag below), and the size of their texels in mm.
 uniform sampler2D uFieldG, uFieldV, uFieldG1, uFieldV1;
 uniform float uFieldMm;
+${SWIRL_GRADE}
 
 const float FOOT_CAP = ${f(VEIN_FOOT_CAP_MM)};  // a vein's box filter is at most this wide; coarse texels average many sub-samples
 const float H_FAST = ${f(VEIN_FAST_MM)};        // texels with a half-diagonal up to this gather their veins once
@@ -396,8 +398,15 @@ vec3 groundAt(vec2 q, bool w, out vec3 fv) {
   vec2 uv = q / (w ? uSlab1 : uSlab);
   float lod = log2(max(1.0, uFoot / uFieldMm));
   vec4 fg = w ? textureLod(uFieldG1, uv, lod) : textureLod(uFieldG, uv, lod);
-  fv = (w ? textureLod(uFieldV1, uv, lod) : textureLod(uFieldV, uv, lod)).rgb;
+  vec4 fv4 = w ? textureLod(uFieldV1, uv, lod) : textureLod(uFieldV, uv, lod);
   float cloud = fg.r - 0.5, tint = fg.g - 0.5, grain = fg.b - 0.5;
+  if (uSwirlOn == 1) {
+    // Swirl stone: V holds the mineral map; it has no wash, seams or cracks of its own.
+    fv = vec3(0.0);
+    vec3 sc = swirlGrade(fv4, tint, uCloud, uContrast);
+    return sc * (1.0 + (0.12 * uGrain + 0.6 * uGrain * uGrain * uGrain) * grain * vec3(0.8, 1.0, 1.35));
+  }
+  fv = fv4.rgb;
   float luma = dot(uBaseCol, vec3(0.2126, 0.7152, 0.0722));
   vec3 col = (uBaseCol + (uBaseCol - luma) * tint * 0.6 * uCloud) * (1.0 + (0.9 * uCloud + 1.1 * uCloud * uCloud * uCloud) * cloud);
   // Dark specks are warmer than light ones: blue moves most, red least.
@@ -579,7 +588,7 @@ export const FIELD_FRAG = `${NOISE_LIB}
 precision highp float;
 uniform vec2 uSlab, uFieldN;
 uniform int uWhich;
-uniform float uFracture, uWash, uStreak, uSwirl, uWidthMm, uContrast, uFieldMm;
+uniform float uFracture, uWash, uStreak, uWidthMm, uContrast, uFieldMm;
 
 // Cracks at q, 0–1: open hairlines that wander, mostly along the flow, and a few short dark gashes. Density
 // a runs from a sparse web (a ≈ 0.2) to a dense one (a ≈ 1). The web is warped cell borders, stretched along
@@ -720,141 +729,6 @@ void main() {
     float e = abs(f - thr) / (0.006 + 0.004 * soft / 0.12);
     float seam = (1.0 - smoothstep(0.6, 1.4, e)) * smoothstep(0.25, 0.55, pnoise(qw, slab, 0.6 * cp, uSeed + 26u));
     seamAll = mix(0.7 * seam, edge * smoothstep(0.05, 0.4, zone), k);
-  }
-  // Swirl: the stone folded like marbled paint, after mathematical marbling (Lu, Jaffer et al. 2012). Flat layers,
-  // then a seeded run of exact, area-preserving strokes (twists and oblique shears on whole-number normals, so they
-  // tile), big early ones first and tight late ones last. Run them backwards from this point to find where it
-  // started, and read the layer there. Structure from a review by Gemini 4 Neon, adapted.
-  if (uSwirl > 0.0) {
-    float S = 300.0 + 30.0 * uWidthMm;
-    float slabMin = min(slab.x, slab.y);
-    // Rock crumple over the exact strokes.
-    vec2 wq = q + 0.08 * S * (vec2(pnoise(q, slab, vec2(0.22 * S), uSeed + 91u), pnoise(q, slab, vec2(0.22 * S), uSeed + 92u)) - 0.5);
-    vec2 qMid = wq;
-    float strain = 0.0;
-    const int NOPS = 20;
-    for (int k = 0; k < NOPS * uOne; k++) {
-      if (k == NOPS / 2) qMid = wq; // halfway back: swirled by the late eddies but not yet stretched to threads
-      int i = NOPS - 1 - k;
-      float prog = float(i) / float(NOPS - 1), mac = 1.0 - prog; // mac 1 = earliest and largest stroke
-      uint h1 = hash3(uint(i), 31u, uSeed + 120u), h2 = hash3(uint(i), 32u, uSeed + 120u);
-      float r0 = float(h1 & 255u) / 255.0, r1 = float((h1 >> 8) & 255u) / 255.0, r2 = float((h1 >> 16) & 255u) / 255.0;
-      float r3 = float(h2 & 255u) / 255.0, r4 = float((h2 >> 8) & 255u) / 255.0;
-      float sgn = (h2 & 65536u) != 0u ? 1.0 : -1.0, sgn2 = (h2 & 131072u) != 0u ? 1.0 : -1.0;
-      if (r0 < 0.42) {
-        // A twist: rotation keeps the radius, so undoing it is exact. Capped near half a turn at the core so it
-        // hooks rather than winding into bullseye rings; none at the wrap, so it tiles.
-        vec2 P = vec2(r2, r3) * slab;
-        vec2 v = wq - P; v -= slab * floor(v / slab + 0.5);
-        float R = min(0.24 * slabMin, mix(0.08 * S, 0.28 * slabMin, mac * mac) * (0.55 + 0.75 * r4));
-        float r2n = dot(v, v) / (R * R);
-        float th = sgn * min(3.0, uSwirl * (1.8 + 3.8 * r1)) * exp(-r2n);
-        th *= 1.0 - smoothstep(0.32, 0.48, max(abs(v.x) / slab.x, abs(v.y) / slab.y));
-        float c = cos(th), sn = sin(th);
-        wq = P + vec2(c * v.x + sn * v.y, -sn * v.x + c * v.y);
-        strain += 2.0 * abs(th) * r2n;
-      } else {
-        // A shear along lines with a whole-number normal m (so it tiles), sliding along them: exact and area-preserving.
-        vec2 m = (r1 < 0.22 + 0.30 * uStreak) ? vec2(0.0, 1.0)
-               : (r1 < 0.52 + 0.15 * uStreak) ? vec2(1.0, sgn2)
-               : (r1 < 0.78)                  ? vec2(1.0, 0.0)
-                                              : vec2(sgn2, 2.0);
-        vec2 gPhi = m / slab;
-        float Lperp = 1.0 / length(gPhi);
-        vec2 dir = vec2(-gPhi.y, gPhi.x) * Lperp;
-        if (r0 < 0.80) {
-          // A drag line, rounded at the line itself so it leaves no crease.
-          float ph = dot(wq, gPhi) - r2;
-          float d = (Lperp / 3.14159265) * abs(sin(3.14159265 * ph));
-          float lam = mix(0.03 * S, 0.14 * slabMin, mac * mac) * (0.45 + 0.9 * r4);
-          float A = sgn * mix(0.45 * S, 0.55 * slabMin, mac) * (0.5 + 0.8 * r4) * uSwirl;
-          float ks = lam / (sqrt(d * d + lam * lam) + 0.5 * lam);
-          wq -= dir * A * ks;
-          strain += abs(A) * ks * ks / lam;
-        } else {
-          // A wave of drag: accordion folds.
-          float n = floor(1.0 + (1.0 + 3.0 * prog) * r4);
-          float ph = n * dot(wq, gPhi) + r2;
-          float A = mix(0.05 * S, 0.22 * slabMin, mac * mac) * (0.4 + 0.9 * r4) * uSwirl;
-          wq -= dir * A * sin(6.2831853 * ph);
-          strain += abs(A) * 6.2831853 * n / Lperp * abs(cos(6.2831853 * ph));
-        }
-      }
-    }
-    float nl = max(3.0, floor(slab.y / (0.05 * S) + 0.5));
-    float nMacro = pnoise(wq, slab, min(slab * 0.5, vec2(1.8 * S, 1.2 * S)), uSeed + 93u);
-    float nFlow  = pnoise(wq, slab, vec2(0.45 * S, 0.08 * S), uSeed + 94u);
-    float nFray  = pnoise(wq, slab, vec2(0.10 * S, 0.025 * S), uSeed + 95u);
-    float nCloud = pnoise(qMid, slab, vec2(0.32 * S), uSeed + 96u);
-    float nGrain = pnoise(qMid, slab, vec2(0.06 * S), uSeed + 97u);
-    float microCell = max(4.0, 0.016 * S);
-    float nMicro = mix(0.5, pnoise(q, slab, vec2(microCell), uSeed + 98u), 1.0 - smoothstep(0.08, 0.35, fwidth(q.x) / microCell));
-
-    float us = max(0.15, uSwirl);
-    float st = smoothstep(2.0 * us, 11.0 * us, strain); // 0 = calm cloudy stone, 1 = tight shear zone
-    float frayAmp = mix(0.42, 0.16, st);
-    float t = wq.y / slab.y * nl + 1.6 * (nMacro - 0.5) + frayAmp * (0.65 * (nFlow - 0.5) + 0.35 * (nFray - 0.5)) + 0.08 * (nMicro - 0.5);
-
-    // Uneven spacing: remap t by a slow 1-D noise of itself (period nl, so it tiles; slope < 1, so it stays in order),
-    // so some layers are thick and runs of others are hairline thin. In shear zones layers tear and offset.
-    t += 1.1 * (pnoise(vec2(t * slab.x / nl, 0.0), slab, vec2(1.6 * slab.x / nl), uSeed + 105u) - 0.5);
-    t += 0.7 * st * (nFray - 0.5);
-    // Layer index wrapped mod nl, so a stroke's ±slab jump at the wrap never seams.
-    int nli = int(nl), idi = int(floor(t)) % nli;
-    if (idi < 0) idi += nli;
-    float b = fract(t);
-    float fw = min(fwidth(b), fwidth(fract(t + 0.5)));
-    float fade = 1.0 - smoothstep(0.12, 0.35, fw);
-    float hv = float(hash3(uint(idi), 7u, uSeed + 109u) >> 8) / 16777216.0;
-    float hw = float(hash3(uint(idi), 8u, uSeed + 109u) >> 8) / 16777216.0;
-
-    // Many thin layers, a few thick, swelling and pinching out along their run.
-    float pinch = mix(0.35, 1.0, smoothstep(0.2, 0.7, mix(nFlow, nMacro, 0.35)));
-    float w = mix(0.2, 0.95, hw) * pinch;
-    float pinchMask = smoothstep(0.0, 0.12, w);
-
-    // Edges: firmer on the sheared leading side, a wide smoky bleed on the trailing side, softer in calm stone.
-    float baseSoft = mix(0.26, 0.05, st) * mix(1.30, 0.55, uContrast);
-    float softL = max(baseSoft * 0.45, max(0.015, 1.5 * fw));
-    float softR = max(baseSoft * 1.35, max(0.030, 1.5 * fw));
-    float lo0 = max(0.0, 0.45 - 0.5 * w - softL), lo1 = min(0.98, max(lo0 + 0.01, 0.45 - 0.5 * w + 0.5 * softL));
-    float hi1 = min(1.0, 0.45 + 0.5 * w + softR), hi0 = max(0.02, min(hi1 - 0.01, 0.45 + 0.5 * w - 0.5 * softR));
-    float band = smoothstep(lo0, lo1, b) * (1.0 - smoothstep(hi0, hi1, b)) * pinchMask;
-    // A shifted, softer copy of the same layer, as if seen through translucent calcite.
-    float sLo0 = max(0.0, 0.54 - 0.5 * w - 2.0 * softL), sLo1 = min(0.98, max(sLo0 + 0.04, 0.54 - 0.5 * w + 1.2 * softL));
-    float sHi1 = min(1.0, 0.54 + 0.5 * w + 2.2 * softR), sHi0 = max(0.02, min(sHi1 - 0.04, 0.54 + 0.5 * w - 1.2 * softR));
-    float subBand = smoothstep(sLo0, sLo1, b) * (1.0 - smoothstep(sHi0, sHi1, b)) * pinchMask;
-
-    // Mottled insides, not flat fills.
-    float mottle = 0.62 * nCloud + 0.38 * nGrain;
-    float core = band * mix(0.55, 1.0, smoothstep(0.16, 0.84, mix(mottle, nFray, 0.35)));
-    float body = max(core, 0.42 * subBand * smoothstep(0.22, 0.78, nCloud));
-
-    float light = 0.0, dark = 0.0;
-    if (hv < 0.3)       light = body;        // light plumes
-    else if (hv < 0.45) light = 0.6 * body; // hazy pale veils
-    else if (hv < 0.68) dark  = 0.7 * body; // smoky mid-dark layers
-    else if (hv < 0.88) dark  = body;        // dense dark layers
-
-    // A dark seam along sheared contacts, and wisps.
-    float bMask = smoothstep(0.0, 0.06, b) * (1.0 - smoothstep(0.94, 1.0, b));
-    float seamEdge = (1.0 - smoothstep(0.0, max(0.035, 1.5 * fw), abs(b - lo1))) * smoothstep(0.25, 0.85, st) * smoothstep(0.30, 0.78, nFray) * pinchMask * bMask;
-    dark = max(dark, 0.75 * seamEdge * step(hv, 0.88));
-    float wisp = smoothstep(0.58, 0.90, 0.55 * nFray + 0.45 * nFlow) * mix(0.35, 1.0, st);
-    if (hv < 0.36) light = max(light, 0.38 * wisp * body);
-    else           dark  = max(dark,  0.35 * wisp * smoothstep(0.20, 0.75, mottle));
-
-    // Slow mineral clouds between the layers (kept light, so a white ground stays white), and grain.
-    float bgDark  = smoothstep(0.55, 0.9, 1.0 - mottle) * mix(0.1, 0.3, 1.0 - nMacro);
-    float bgLight = smoothstep(0.58, 0.92, mottle) * smoothstep(0.40, 0.85, nMacro) * 0.38 * (1.0 - 0.4 * uStreak);
-    float speck   = mix(0.85, 1.15, nMicro);
-    light = clamp(max(light * mix(0.75, 1.25, mottle), bgLight) * speck, 0.0, 1.0);
-    dark  = clamp(max(dark  * mix(0.75, 1.25, 1.0 - mottle), bgDark) * speck, 0.0, 1.0);
-    // Far away the layers fade to their mean, keeping the slow clouding.
-    light = mix(0.15 + 0.12 * nMacro, light, fade);
-    dark  = mix(0.12 + 0.12 * (1.0 - nMacro), dark, fade);
-    p = max(p, sqrt(uSwirl) * light);
-    seamAll = max(seamAll, sqrt(uSwirl) * dark);
   }
   if (uFracture > 0.0) crack = cracksAt(q, slab, clamp(uFracture * (0.75 + 0.25 * pnoise(q, slab, 400.0, uSeed + 17u)), 0.0, 1.0));
   pc_fragColor = vec4(p, seamAll, crack, 1.0);

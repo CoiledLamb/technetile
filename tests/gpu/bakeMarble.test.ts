@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from 'vitest';
 import { createBaker, type MapName } from '../../src/bake/baker';
 import { edgeDist, instanceAt, packPieces } from '../../src/bake/pieces';
 import { slabSize } from '../../src/bake/veins';
-import { linearColour, MARBLE_DEFAULT, type Marble } from '../../src/editor/material';
+import { linearColour, MARBLE_DEFAULT, MARBLE_PRESETS, type Marble } from '../../src/editor/material';
 import { DEFAULT_SURFACE, type Surface } from '../../src/editor/surface';
 import type { Geometry } from '../../src/kernel';
 import { mulberry32 } from '../../src/kernel/fuzz';
@@ -146,9 +146,10 @@ describe('baker: marble', () => {
 
   const planks: Geometry = { ...GREY_CUBE.geometry, erasures: [{ stroke: 'sk.v.0.0', near: [0, 0.5] }] };
   const poured: Geometry = { ...planks, erasures: [...planks.erasures, { stroke: 'sk.h.0.0', near: [0.5, 0] }] };
-  test.each([['endless planks', planks], ['poured', poured]] as const)('maps wrap without a seam: %s', (_n, g) => {
-    const built = builtOf(g);
-    const m0 = marble({ veins: 1, branching: 0.8, widthMm: 6 });
+  const veined = marble({ veins: 1, branching: 0.8, widthMm: 6 });
+  const swirled = marble({ ...MARBLE_PRESETS.verde, flowDeg: 35 });
+  test.each([['endless planks', planks, veined], ['poured', poured, veined], ['poured swirl', poured, swirled], ['grey cube swirl', GREY_CUBE.geometry, swirled]] as const)('maps wrap without a seam: %s', (_n, g, m0) => {
+    const built = builtOf({ ...GREY_CUBE, geometry: g });
     withMaps(baker.bake({ built, surface: surf({ extent: [2, 2] }), sizePx: [128, 128], material: m0 }), m => {
       for (const map of ['albedo', 'surface'] as MapName[]) {
         for (let k = 0; k <= 2; k++) {
@@ -168,6 +169,23 @@ describe('baker: marble', () => {
         }
       }
     });
+  }, T);
+
+  test('swirl: graded inside its tones, the same twice, and dark↔light moves it', () => {
+    // Guards the swirl pass: if its program fails to build, the mineral map reads 0 and the stone goes flat.
+    const built = builtOf(GREY_CUBE);
+    const bake = (mt: Marble) => withMaps(baker.bake({ built, surface: surf({ extent: [2, 2] }), sizePx: [128, 128], material: mt }), m => m.read('albedo', 0));
+    const v = marble({ ...MARBLE_PRESETS.verde });
+    const a = bake(v), b = bake(v);
+    expect(maxDiff(a, b)).toBe(0);
+    const g = (l: Level): number[] => Array.from({ length: l.w * l.h }, (_, q) => l.data[4 * q + 1]);
+    const ga = g(a), lum = v.tones!.map(c => linearColour(c)[1]);
+    const mean = (x: number[]): number => x.reduce((s, y) => s + y, 0) / x.length;
+    expect(Math.min(...ga)).toBeGreaterThanOrEqual(Math.min(...lum) - 1e-3);
+    expect(Math.max(...ga)).toBeLessThanOrEqual(Math.max(...lum) + 1e-3);
+    expect(Math.max(...ga) - Math.min(...ga)).toBeGreaterThan(0.05); // folded layers, not a flat ground
+    expect(mean(g(bake({ ...v, balance: 1 })))).toBeGreaterThan(mean(g(bake({ ...v, balance: 0 }))));
+    expect(maxDiff(a, bake({ ...v, seed: v.seed + 1 }))).toBeGreaterThan(0.05);
   }, T);
 
   test('a large extent bakes or throws bake data too large', () => {

@@ -43,6 +43,7 @@ import { packPieces, tieMm, type PackedPieces } from './pieces';
 import { ALBEDO_FRAG, AO_FRAG, BASE_FRAG, HEIGHT_FRAG, FIELD_FRAG, MARBLE_DOWN_FRAG, MARBLE_FRAG, NORMAL_FRAG, PROFILE, QUAD_VERT, READ_FRAG, SURFACE_FRAG, VEIN_FAST_MM, VEIN_FOOT_CAP_MM } from './shaders';
 import { packVeins, type PackedVeins } from './veinPack';
 import { growVeins, slabSize } from './veins';
+import { bedDirFor, BED_DIRS, createSwirlTextures, gradeStops, stopsOf, SWIRL_FRAG, SWIRL_LOCKED, swirlAspect, swirlEnergy, swirlSeed, type SwirlTextures } from './swirl';
 
 export type MapName = 'height' | 'albedo' | 'surface' | 'normal' | 'ao'; // surface: G roughness, B metal (three.js's own channels)
 /**
@@ -168,6 +169,7 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     uBaseCol: { value: new Vector3() }, uVeinCol: { value: new Vector3() }, uFineCol: { value: new Vector3() },
     uCloud: { value: 0 }, uGrain: { value: 0 }, uContrast: { value: 0 }, uFracture: { value: 0 }, uOne: { value: 1 }, uRough: { value: 0 }, uSeed: { value: 0 }, uDebug: { value: 0 },
     uFieldG: { value: null }, uFieldV: { value: null }, uFieldG1: { value: null }, uFieldV1: { value: null }, uFieldMm: { value: 1 },
+    uStops: { value: Array.from({ length: 8 }, () => new Vector3()) }, uStopPos: { value: new Array<number>(8).fill(1) }, uStopCount: { value: 2 }, uSwirlOn: { value: 0 },
   });
   const albedoMarbleMat = material(ALBEDO_FRAG, { ...albedoMat.uniforms, uMarble: { value: null }, uDebug: { value: 0 } });
   albedoMarbleMat.defines = { MARBLE: '' };
@@ -181,18 +183,28 @@ export function createBaker(renderer: WebGLRenderer): Baker {
   const readMat = material(READ_FRAG, { uMap: { value: null }, uLevel: { value: 0 } });
   const fieldMat = material(FIELD_FRAG, {
     uSeed: { value: 0 }, uOne: { value: 1 }, uSlab: { value: new Vector2() }, uFieldN: { value: new Vector2() }, uWhich: { value: 0 },
-    uFracture: { value: 0 }, uWash: { value: 0 }, uStreak: { value: 0 }, uSwirl: { value: 0 }, uWidthMm: { value: 0 }, uContrast: { value: 0 }, uFieldMm: { value: 1 },
+    uFracture: { value: 0 }, uWash: { value: 0 }, uStreak: { value: 0 }, uWidthMm: { value: 0 }, uContrast: { value: 0 }, uFieldMm: { value: 1 },
   });
+  // Swirl stone: the mineral map, drawn into a network's V field in place of the wash/seam/crack field.
+  const swirlMat = material(SWIRL_FRAG, {
+    uNoise: { value: null }, uCurl: { value: null }, uCurlFine: { value: null },
+    uSeedOff: { value: new Vector2() }, uAspect: { value: new Vector2(1, 1) }, uFieldN: { value: new Vector2() }, uBedDir: { value: new Vector2(0, 1) },
+    uSwirl: { value: 0 }, uBillow: { value: 0 }, uBlot: { value: 0 }, uSeed: { value: 1 }, uBalance: { value: 0 }, uZoneContrast: { value: 0 },
+    uFray: { value: 0 }, uBoldness: { value: 1 }, uTear: { value: 1 }, uDepth: { value: 0 }, uOne: { value: 1 },
+  });
+  let swirlTex: SwirlTextures | null = null;
   const marbleDownMat = material(MARBLE_DOWN_FRAG, { uSrc: { value: null }, uSrcSize: { value: new Vector2() } });
-  const mats = [baseMat, heightMat, albedoMat, surfaceMat, normalMat, aoMat, readMat, marbleMat, marbleDownMat, albedoMarbleMat, surfaceMarbleMat, fieldMat];
+  const mats = [baseMat, heightMat, albedoMat, surfaceMat, normalMat, aoMat, readMat, marbleMat, marbleDownMat, albedoMarbleMat, surfaceMarbleMat, fieldMat, swirlMat];
 
   // A network's fields depend on the seed, the field controls, the slab and the texel size: the last two
   // (slab and extent) are kept across bakes, so a drag of a vein or colour control redraws none.
   interface Field { key: string; g: WebGLRenderTarget; v: WebGLRenderTarget }
   let fieldCache: Field[] = [];
-  function fieldFor(m: Marble, slab: [number, number], texelMm: number): Field {
+  /** bed: the swirl layers' lattice normal ([0, 1] along +x, for windows that turn with the flow). */
+  function fieldFor(m: Marble, slab: [number, number], texelMm: number, bed: [number, number] = BED_DIRS[0]): Field {
     const n: [number, number] = [Math.max(1, Math.ceil(slab[0] / texelMm)), Math.max(1, Math.ceil(slab[1] / texelMm))];
-    const key = JSON.stringify([m.seed, m.fracture, m.wash, m.streak, m.swirl, m.widthMm, m.contrast, slab, n]);
+    const swirl = m.swirl > 0;
+    const key = JSON.stringify([m.seed, m.fracture, m.wash, m.streak, m.widthMm, m.contrast, slab, n, swirl ? [m.swirl, m.balance, m.busy, bed] : 0]);
     const hit = fieldCache.find(c => c.key === key);
     if (hit) { fieldCache = [hit, ...fieldCache.filter(c => c !== hit)]; return hit; }
     const rt = (): WebGLRenderTarget => {
@@ -205,10 +217,24 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     u.uSeed.value = m.seed >>> 0;
     (u.uSlab.value as Vector2).set(slab[0], slab[1]);
     (u.uFieldN.value as Vector2).set(n[0], n[1]);
-    u.uFracture.value = m.fracture; u.uWash.value = m.wash; u.uStreak.value = m.streak; u.uSwirl.value = m.swirl; u.uWidthMm.value = m.widthMm; u.uContrast.value = m.contrast;
+    u.uFracture.value = m.fracture; u.uWash.value = m.wash; u.uStreak.value = m.streak; u.uWidthMm.value = m.widthMm; u.uContrast.value = m.contrast;
     u.uFieldMm.value = Math.max(slab[0] / n[0], slab[1] / n[1]);
     u.uWhich.value = 0; draw(fieldMat, f.g, 0);
-    u.uWhich.value = 1; draw(fieldMat, f.v, 0);
+    if (swirl) {
+      swirlTex ??= createSwirlTextures();
+      const w = swirlMat.uniforms, sd = swirlSeed(m.seed), asp = swirlAspect(slab);
+      w.uNoise.value = swirlTex.noise; w.uCurl.value = swirlTex.curl; w.uCurlFine.value = swirlTex.curlFine;
+      (w.uSeedOff.value as Vector2).set(...sd.off); w.uSeed.value = sd.s;
+      (w.uAspect.value as Vector2).set(...asp);
+      (w.uFieldN.value as Vector2).set(n[0], n[1]);
+      (w.uBedDir.value as Vector2).set(...bed);
+      w.uSwirl.value = swirlEnergy(m.swirl); w.uBalance.value = m.balance - 0.5; w.uZoneContrast.value = m.busy;
+      w.uBillow.value = SWIRL_LOCKED.billow; w.uBlot.value = SWIRL_LOCKED.blot; w.uFray.value = SWIRL_LOCKED.fray;
+      w.uBoldness.value = SWIRL_LOCKED.boldness; w.uTear.value = SWIRL_LOCKED.tear; w.uDepth.value = SWIRL_LOCKED.depth;
+      draw(swirlMat, f.v, 0);
+    } else {
+      u.uWhich.value = 1; draw(fieldMat, f.v, 0);
+    }
     for (const old of fieldCache.slice(1)) { old.g.dispose(); old.v.dispose(); }
     fieldCache = [f, ...fieldCache.slice(0, 1)];
     return f;
@@ -272,6 +298,10 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     u.uFracture.value = m.fracture;
     u.uRough.value = FINISH_ROUGH[m.finish];
     u.uSeed.value = m.seed >>> 0;
+    u.uSwirlOn.value = m.swirl > 0 ? 1 : 0;
+    const gs = gradeStops(stopsOf(m), linearColour);
+    (u.uStops.value as Vector3[]).forEach((v, i) => v.set(gs.cols[3 * i], gs.cols[3 * i + 1], gs.cols[3 * i + 2]));
+    u.uStopPos.value = gs.pos; u.uStopCount.value = gs.n;
     u.uDebug.value = debug ? 1 : 0;
     albedoMarbleMat.uniforms.uDebug.value = debug ? 1 : 0;
     return [pe.tex, ps.tex, pi.tex, pid.tex, vs.tex, vid.tex];
@@ -349,7 +379,7 @@ export function createBaker(renderer: WebGLRenderer): Baker {
         // Fields at about ¾ of the finest texel, at most 4096 a side.
         const fieldMm = Math.max(0.75 * texelMm(0), slab[0] / 4096, slab[1] / 4096);
         const fd = fieldFor(mt, slab, fieldMm);
-        const fd1 = wraps ? fieldFor(mt, extentMm, fieldMm) : fd;
+        const fd1 = wraps ? fieldFor(mt, extentMm, fieldMm, bedDirFor(mt.flowDeg)) : fd;
         const mu = marbleMat.uniforms;
         mu.uFieldG.value = fd.g.texture; mu.uFieldV.value = fd.v.texture;
         mu.uFieldG1.value = fd1.g.texture; mu.uFieldV1.value = fd1.v.texture;
@@ -456,7 +486,7 @@ export function createBaker(renderer: WebGLRenderer): Baker {
     bake,
     async warm() {
       const s = new Scene();
-      for (const m of [fieldMat, marbleMat, marbleDownMat, albedoMarbleMat, surfaceMarbleMat]) {
+      for (const m of [fieldMat, swirlMat, marbleMat, marbleDownMat, albedoMarbleMat, surfaceMarbleMat]) {
         const me = new Mesh(quad.geometry, m);
         me.frustumCulled = false;
         s.add(me);
@@ -472,6 +502,7 @@ export function createBaker(renderer: WebGLRenderer): Baker {
       for (const m of mats) m.dispose();
       for (const f of fieldCache) { f.g.dispose(); f.v.dispose(); }
       fieldCache = [];
+      swirlTex?.dispose(); swirlTex = null;
       quad.geometry.dispose();
     },
   };
