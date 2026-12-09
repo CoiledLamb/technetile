@@ -22,7 +22,7 @@ export interface CanvasHandlers {
   hover?(cursor: Vec2 | null, nearest: Snap | null): void;
   click?(at: Snap): void;  // primary click on a snap within reach; clicks on no snap are dropped
   cancel?(): void;         // right-click without drag
-  down?(cursor: Vec2, shift: boolean): boolean; // primary press: true starts a scrub (drag, up) and no click follows
+  down?(cursor: Vec2, shift: boolean, alt: boolean): boolean; // primary press: true starts a scrub (drag, up) and no click follows
   drag?(cursor: Vec2): void;                    // scrub: each pointer position, and points between them
   up?(): void;                                  // scrub ended (release or cancel)
 }
@@ -37,6 +37,7 @@ const X_HALF_PX = 4;
 export interface CanvasHandle {
   setArrangement(a: Arrangement): void;   // draws at once; fits on the first one only
   setDrawState(s: DrawState): void;       // selection / hover; repaints on the next frame
+  setFaceFill(fill: (string | null)[] | null): void; // per torus face, a CSS colour (painted slot) or null (the plain fill)
   invalidate(): void;                     // repaint on the next frame
   setSnapSource(f: SnapSource | null): void; // null: no markers (also clears them); pointermove asks it, once per frame
   setHandlers(h: CanvasHandlers): void;
@@ -124,6 +125,7 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
   let baseKey: unknown[] | null = null;
   let tile: HTMLCanvasElement | null = null; // one rectangular texture period, see draw()
   let tileKey: unknown[] | null = null;
+  let faceFill: (string | null)[] | null = null;
   function layerCtx(w: number, h: number): CanvasRenderingContext2D {
     layer ??= document.createElement('canvas');
     if (layer.width !== w || layer.height !== h) { layer.width = w; layer.height = h; }
@@ -170,7 +172,7 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
     // The still picture (everything a hover does not change) is cached: zoomed far out it is tens of
     // thousands of period copies, too slow to redraw on every pointer move.
     const same = (a: unknown[] | null, b: unknown[]): boolean => a !== null && a.length === b.length && a.every((x, n) => x === b[n]);
-    const key = [p, view.cx, view.cy, view.pxPerMm, view.w, view.h, dpr, canvas.width, canvas.height, state.selection, state.selectedClass, isViewOnly()];
+    const key = [p, view.cx, view.cy, view.pxPerMm, view.w, view.h, dpr, canvas.width, canvas.height, state.selection, state.selectedClass, isViewOnly(), faceFill];
     base ??= document.createElement('canvas');
     if (!same(baseKey, key)) {
       baseKey = key;
@@ -181,7 +183,7 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
       const rect = p.arr.rect;
       const tw = rect ? Math.round(rect.wMm * k) : 0, th = rect ? Math.round(rect.hMm * k) : 0;
       if (rect && copies.length >= TILE_MIN_COPIES && tw >= 1 && th >= 1 && tw <= TILE_MAX_SIDE && th <= TILE_MAX_SIDE && tw * th <= TILE_MAX_PX) {
-        const tkey = [p, k, dpr, state.selection, state.selectedClass, isViewOnly()];
+        const tkey = [p, k, dpr, state.selection, state.selectedClass, isViewOnly(), faceFill];
         tile ??= document.createElement('canvas');
         if (!same(tileKey, tkey)) {
           tileKey = tkey;
@@ -238,7 +240,11 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
       each(() => {
         c.fillStyle = colors.fill;
         const picked = (f: Paths['faces'][number]): boolean => f.cls === state.selectedClass || pickedFaces.has(f.id);
-        for (const f of p.faces) if (!picked(f)) c.fill(f.path, 'evenodd');
+        for (const f of p.faces) {
+          if (picked(f)) continue;
+          c.fillStyle = faceFill?.[f.id] ?? colors.fill;
+          c.fill(f.path, 'evenodd');
+        }
         if (state.selectedClass !== undefined || pickedFaces.size > 0) {
           c.fillStyle = colors.tint;
           for (const f of p.faces) if (picked(f)) c.fill(f.path, 'evenodd');
@@ -409,7 +415,7 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
     if (e.button === 0 && !isViewOnly() && handlers.down) {
       const r = canvas.getBoundingClientRect();
       const x = e.clientX - r.left, y = e.clientY - r.top;
-      if (handlers.down(toMm(view, x, y), e.shiftKey)) {
+      if (handlers.down(toMm(view, x, y), e.shiftKey, e.altKey)) {
         e.preventDefault();
         scrub = { id: e.pointerId, x, y };
         canvas.setPointerCapture(e.pointerId);
@@ -501,6 +507,7 @@ export function createCanvas(canvas: HTMLCanvasElement): CanvasHandle {
       if (hover && !hoverRaf) hoverRaf = requestAnimationFrame(updateSnaps); // what is under the pointer changed
     },
     setDrawState(s) { state = { ...s, snaps: s.snaps ?? state.snaps, edgeHover: s.edgeHover ?? state.edgeHover }; schedule(); },
+    setFaceFill(fill) { faceFill = fill; schedule(); },
     setSnapSource(f) { snapSource = f; clearSnaps(); },
     setHandlers(h) { handlers = h; },
     setPreview(curves) { preview = curves; schedule(); },

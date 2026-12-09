@@ -58,7 +58,7 @@ test('the bar groups its buttons by kind: draw, edit, guide, mode, history, view
   const { host } = setup();
   expect(host.children.map(c => c.className)).toEqual(['grpb ed', 'grpb ed', 'grpb ed', 'grpb ed', 'grpb ed', 'grpb', 'read', 'sb-panel']);
   const groups = host.children.slice(0, 6).map(g => g.children.map(b => b.label()));
-  expect(groups).toEqual([['segmentS', 'lineL', 'circleC', 'arcA'], ['eraseE', 'selectV'], ['guideG'], ['offM'], ['undo', 'redo'], ['fitF']]);
+  expect(groups).toEqual([['segmentS', 'lineL', 'circleC', 'arcA'], ['eraseE', 'selectV', 'paintP'], ['guideG'], ['offM'], ['undo', 'redo'], ['fitF']]);
   const read = host.children[6];
   expect(read.children.map(c => c.className)).toEqual(['sb-sym', 'sb-warn', 'sb-notes', 'sb-ms']);
   expect(read.children[3].textContent).toBe('3 ms');

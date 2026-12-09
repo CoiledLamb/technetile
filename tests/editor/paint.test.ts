@@ -55,13 +55,15 @@ describe('painting', () => {
     // A period copy of a piece is the same piece.
     expect(slotOf(r, [450 + 600, 450 - 1200])).toBe('s2');
   });
-  test('a repeated click or an unknown slot adds nothing', () => {
+  test('a repeated click, an unknown slot or a click on an edge adds nothing', () => {
     let r = twoSlots(grid());
     let b = resolved(r);
     r = paintAt(r, b.arr, b.slots, [150, 150], 's1', false);
     b = resolved(r);
     expect(paintAt(r, b.arr, b.slots, [450, 150], 's1', false)).toBe(r);
     expect(paintAt(r, b.arr, b.slots, [150, 150], 'nope', false)).toBe(r);
+    expect(paintAt(r, b.arr, b.slots, [300, 150], 's2', false)).toBe(r); // on an edge
+    expect(paintAt(r, b.arr, b.slots, [300, 300], 's2', false)).toBe(r); // on a vertex
   });
   test('marks bump nextSeq and survive a parse round trip', () => {
     let r = twoSlots(grid());
@@ -113,5 +115,17 @@ describe('parsePaint', () => {
       { ...ok, marks: [{ at: { near: [0.5, 0.5] }, slot: 's1' }] },
       { ...ok, marks: [{ at: { near: [0.5, 0.5], seq: 1 }, slot: 's1', one: false }] },
     ]) expect(parsePaint(bad)).toEqual({ error: 'bad paint' });
+  });
+});
+
+describe('marks on recipes with unstamped edits', () => {
+  test('a mark comes after unstamped erasures, so it resolves on the current pieces', () => {
+    // Two cells, the edge between them erased without a stamp: one 600 × 300 piece.
+    const base: Recipe = { ...GREY_CUBE, geometry: { ...GREY_CUBE.geometry, repeat: [2, 1], erasures: [{ stroke: 'sk.v.1.0', near: [1, 0.5] }] } };
+    let r = twoSlots(base);
+    const b = resolved(r);
+    expect(b.arr.classified.physicalPieces).toHaveLength(1);
+    r = paintAt(r, b.arr, b.slots, [300, 150], 's1', true); // on the erased edge's old line, inside the piece now
+    expect(slotOf(r, [300, 150])).toBe('s1');
   });
 });

@@ -19,7 +19,8 @@ import { isViewOnly } from './layout';
 import { createPopover, type PopoverModel } from './popover';
 import { isMac } from './platform';
 import type { Channel } from '../editor/channels';
-import { blockedBySpace, commandOf, needsFocus } from '../editor/keys';
+import { blockedBySpace, commandOf, digitOf, needsFocus } from '../editor/keys';
+import { addSlot, paintAt, pieceOfFace, slotAt, slotsOfBuild } from '../editor/paint';
 
 export interface InputDeps {
   view: CanvasHandle;
@@ -37,6 +38,8 @@ export interface InputDeps {
   onTool(tool: Tool, guide: boolean): void; // the tool and guide state changed (status bar)
   onSym(mode: SymMode): void;              // the symmetry mode changed (status bar)
   onSymNote(note: string | null): void;    // after each stroke commit: `mirror: 1 skipped`, or null to clear
+  activeSlot(): string | null;             // the paint tool's slot (the slot panel's pick)
+  setActiveSlot(id: string): void;         // a number key or the eyedropper picked one
 }
 export interface Input { tool(): Tool; setTool(t: Tool): void; toggleGuide(): void; cycleSym(): void; undo(): void; redo(): void; clearPick(): void; cancelGesture(): void /* drop a half-made stroke and end an erase scrub: the slot is about to change */; rebuilt(): void /* a new build is on screen: re-resolve the selection */; dispose(): void }
 
@@ -138,6 +141,60 @@ export function createInput(d: InputDeps): Input {
     present();
   };
 
+  // Paint: a press fills (the class, or with Shift the one piece); a drag that crosses into another
+  // piece turns that fill into just the pressed piece and paints each piece it passes, one by one,
+  // so a wobbly click stays a fill. One gesture, one undo step.
+  let stroke: { arr: Arrangement; at: Vec2; before: Recipe; slot: string; one: boolean; done: Set<number> } | null = null;
+  const slotForPaint = (): string | null => {
+    const r = d.recipe();
+    const cur = d.activeSlot();
+    if (cur && r.paint?.slots.some(s => s.id === cur)) return cur;
+    const first = r.paint?.slots[0]?.id;
+    if (first) { d.setActiveSlot(first); return first; }
+    const next = addSlot(r);
+    const id = next.paint?.slots[0]?.id ?? null;
+    if (id) { d.commit(next); d.setActiveSlot(id); }
+    return id;
+  };
+  const paintDown = (c: Vec2, shift: boolean, alt: boolean): boolean => {
+    const b = d.built();
+    if (!b) return false;
+    const arr = b.arrangement;
+    if (alt) { // eyedropper
+      const id = slotAt(arr, slotsOfBuild(d.recipe().paint, b), c);
+      if (id) d.setActiveSlot(id);
+      return false;
+    }
+    const face = locateFace(arr, c);
+    if (face < 0) return false;
+    d.begin();
+    const slot = slotForPaint();
+    if (!slot) { d.end(); return false; }
+    const r = d.recipe();
+    commitIf(paintAt(r, arr, slotsOfBuild(r.paint, b), c, slot, shift));
+    stroke = { arr, at: c, before: r, slot, one: shift, done: new Set([pieceOfFace(arr)[face]]) };
+    return true;
+  };
+  const paintDrag = (c: Vec2): void => {
+    if (!stroke) return;
+    const face = locateFace(stroke.arr, c);
+    if (face < 0) return;
+    const piece = pieceOfFace(stroke.arr)[face];
+    if (piece < 0 || stroke.done.has(piece)) return;
+    stroke.done.add(piece);
+    const b = d.built();
+    if (!b) return;
+    const slot = stroke.slot;
+    if (!stroke.one) { // the press's class fill becomes the pressed piece alone
+      stroke.one = true;
+      const r0 = stroke.before;
+      d.commit(paintAt(r0, stroke.arr, slotsOfBuild(r0.paint, b), stroke.at, slot, true));
+    }
+    const r = d.recipe();
+    // The build may lag the marks this drag made, so a piece already painted here is skipped above, not by paintAt.
+    commitIf(paintAt(r, stroke.arr, slotsOfBuild(r.paint, b), c, slot, true));
+  };
+
   /** With a symmetry mode on: the copies the click at `hover` would commit too (hairline, like the rubber band). */
   const copiesAt = (hover: Snap | null): Curve[] => {
     const b = d.built();
@@ -174,8 +231,9 @@ export function createInput(d: InputDeps): Input {
       refresh(nearest);
       showHover();
     },
-    down(c, shift) {
+    down(c, shift, alt) {
       if (state.tool === 'select') { selectDown(c, shift); return false; }
+      if (state.tool === 'paint') return paintDown(c, shift, alt);
       if (state.tool !== 'erase') return false;
       const t = target();
       if (!t) return false;
@@ -187,12 +245,16 @@ export function createInput(d: InputDeps): Input {
       return true;
     },
     drag(c) {
+      if (stroke) { paintDrag(c); return; }
       if (!scrub || scrub.whole) return;
       // Hits stay on the arrangement the drag began with; each torus edge goes once.
       const hit = tracker.take(scrub.t, c, reachMm(), false);
       if (hit?.kind === 'edge') apply(hit, scrub.t.arr, false);
     },
-    up() { if (scrub) { scrub = null; d.end(); showHover(); } },
+    up() {
+      if (stroke) { stroke = null; d.end(); return; }
+      if (scrub) { scrub = null; d.end(); showHover(); }
+    },
     click(at) {
       if (!isDrawingTool(state.tool) || isViewOnly()) return;
       const r = d.recipe();
@@ -240,6 +302,12 @@ export function createInput(d: InputDeps): Input {
       d.view.setSpace(true);
       return;
     }
+    // While painting, the number keys pick the slot (else they pick the map channel).
+    if (state.tool === 'paint' && focused && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !e.isComposing && !isViewOnly()) {
+      const n = digitOf(e);
+      const id = n > 0 ? d.recipe().paint?.slots[n - 1]?.id : undefined;
+      if (n > 0) { e.preventDefault(); if (id) d.setActiveSlot(id); return; }
+    }
     const cmd = commandOf(e, isMac);
     const in3d = d.view3d.contains(document.activeElement);
     if (!cmd || (needsFocus(cmd) && !focused && !((cmd.kind === 'channel' || cmd.kind === 'fit') && in3d))) return;
@@ -278,6 +346,7 @@ export function createInput(d: InputDeps): Input {
     clearPick: closePick,
     cancelGesture() {
       if (scrub) { scrub = null; d.end(); }
+      if (stroke) { stroke = null; d.end(); }
       state = cancel(state);
       tracker.reset();
       closePick();

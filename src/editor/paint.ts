@@ -4,7 +4,8 @@
 // or with `one` just the piece under it. Marks stack in seq order, later over earlier. Pure, no DOM.
 
 import type { Arrangement, FaceRef, Vec2 } from '../kernel/index';
-import { locateFace, toLattice } from '../kernel/index';
+import { locateFace, normalizeSeq, toLattice } from '../kernel/index';
+import { hitEdge } from './hit';
 import { nextSeq, type Recipe } from './recipe';
 
 export type SlotMaterial = 'plain' | 'stone';
@@ -135,8 +136,8 @@ export function faceSlots(arr: Arrangement, slots: (string | null)[]): (string |
 // The paint tool's edits
 
 /**
- * A click at `cursor` (mm) with slot `slot`: one new mark, stamped with nextSeq. The same recipe when
- * the click is on an edge (no face), the slot is unknown, or every piece it would paint already has
+ * A click at `cursor` (mm) with slot `slot`: one new mark, stamped with markSeq. The same recipe when
+ * the click is on or right by a real edge (no face), the slot is unknown, or every piece it would paint already has
  * that slot (a repeated click adds nothing to the undo stack). `current` is the slot per physical
  * piece now (pieceSlots of the present build).
  */
@@ -144,12 +145,27 @@ export function paintAt(r: Recipe, arr: Arrangement, current: (string | null)[],
   const p = paintOf(r);
   if (!p.slots.some(s => s.id === slot)) return r;
   const face = locateFace(arr, cursor);
-  if (face < 0) return r;
-  const m: Mark = { at: { near: nearOfPoint(r, arr, cursor), seq: nextSeq(r) }, slot, ...(one ? { one: true as const } : {}) };
+  if (face < 0 || onEdge(arr, r, cursor)) return r;
+  const m: Mark = { at: { near: nearOfPoint(r, arr, cursor), seq: markSeq(r) }, slot, ...(one ? { one: true as const } : {}) };
   const hits = piecesOfMark(arr, pieceOfFace(arr), m, [face]);
   if (hits.length === 0 || hits.every(h => current[h] === slot)) return r;
   return withPaint(r, { ...p, marks: [...p.marks, m] });
 }
+
+/**
+ * A new mark's seq: after every edit, counting unstamped erasures and roles where the kernel puts
+ * them (normalizeSeq: after every stamped edit), so the mark's old arrangement is the current one.
+ */
+export function markSeq(r: Recipe): number {
+  const n = normalizeSeq(r.geometry);
+  let m = nextSeq(r) - 1;
+  for (const e of n.erasures) m = Math.max(m, e.seq ?? 0);
+  for (const x of n.roles) m = Math.max(m, x.at.seq ?? 0);
+  return m + 1;
+}
+
+/** Within twice the kernel's face-ref edge reach (faceRefs.ts: 4 × tolMm) of a real edge: a ref there would name no face. */
+const onEdge = (arr: Arrangement, r: Recipe, p: Vec2): boolean => hitEdge(arr, r, p, 8 * arr.domain.tolMm, () => true) !== null;
 
 /** The slot under the cursor (eyedropper), or null. */
 export function slotAt(arr: Arrangement, current: (string | null)[], cursor: Vec2): string | null {
@@ -168,4 +184,33 @@ export function nearOfPoint(r: Recipe, arr: Arrangement, p: Vec2): Vec2 {
   const q: Vec2 = [p[0] - fu * A[0] - fv * B[0], p[1] - fu * A[1] - fv * B[1]];
   const n = toLattice(r.geometry.skeleton, q);
   return [n[0] + 0, n[1] + 0];
+}
+
+// ---------------------------------------------------------------------------------------------
+// Against a build
+
+/**
+ * The slot per physical piece of a build, for the paint in `r`. The build may lag the recipe by a
+ * paint edit: each mark takes the faces the build resolved for an identical ref, and a mark the
+ * build has not seen yet paints nothing until the next build.
+ */
+export function slotsOfBuild(paint: Paint | null | undefined, b: { arrangement: Arrangement; marks?: FaceRef[]; markFaces?: number[][] }): (string | null)[] {
+  if (!paint || paint.marks.length === 0) return new Array(b.arrangement.classified.physicalPieces.length).fill(null);
+  const seen = new Map<string, number[]>();
+  (b.marks ?? []).forEach((m, k) => seen.set(JSON.stringify([m.near, m.seq]), b.markFaces?.[k] ?? []));
+  const faces = paint.marks.map(m => seen.get(JSON.stringify([m.at.near, m.at.seq])) ?? []);
+  return pieceSlots(b.arrangement, paint, faces);
+}
+
+/** What the baker takes: per physical piece, its slot's colour and material, or null. */
+export function piecePaint(paint: Paint | null | undefined, slots: (string | null)[]): ({ colour: string; material: SlotMaterial } | null)[] {
+  const byId = new Map((paint?.slots ?? []).map(s => [s.id, s]));
+  return slots.map(id => {
+    const s = id === null ? undefined : byId.get(id);
+    return s ? { colour: s.colour, material: s.material } : null;
+  });
+}
+
+export function samePaint(a: Paint | null, b: Paint | null): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
 }

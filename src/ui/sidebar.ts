@@ -6,7 +6,7 @@
 
 import { periodNotice } from '../editor/bakePack';
 import type { Built, Failed } from '../editor/kernelClient';
-import type { Look } from '../editor/look';
+import { lookOf, type Look } from '../editor/look';
 import type { Recipe } from '../editor/recipe';
 import { BEVELS, DEFAULT_SURFACE, extentOf, setSurface, texelDensity, type Bevel } from '../editor/surface';
 import {
@@ -15,6 +15,7 @@ import {
 import type { LatticeType, Rat, Skeleton } from '../kernel/index';
 import { icon } from './icons';
 import { createMaterialPanel } from './materialPanel';
+import { createPaintPanel } from './paintPanel';
 
 export interface SidebarDeps {
   host: HTMLElement;
@@ -24,6 +25,8 @@ export interface SidebarDeps {
   preview(l: Look): void;          // a live surface or material value that is not committed
   rect(): { wMm: number; hMm: number } | null; // the built texture period, null when there is none
   focusCanvas(): void; // focus returns here after a button click
+  activeSlot(): string | null;     // the paint tool's slot
+  pickSlot(id: string): void;      // a slot picked in the paint section
 }
 export interface Sidebar {
   presetsHost: HTMLElement;        // the presets panel draws here (ui/presets.ts)
@@ -31,6 +34,7 @@ export interface Sidebar {
   setBuilt(b: Built): void;        // a build landed
   setFailed(f: Failed): void;      // a build failed
   clearErrors(): void;             // a different slot is showing: the old error lines go
+  syncPaint(): void;               // the paint tool's slot changed
 }
 
 const LATTICES: LatticeType[] = ['square', 'triangle', 'hexagon'];
@@ -190,7 +194,7 @@ export function createSidebar(d: SidebarDeps): Sidebar {
     const patch: Parameters<typeof setSurface>[1] = field === 'extent' ? { extent: [parse(tx), parse(ty)] }
       : { [field]: parse(field === 'groutMm' ? gw : field === 'groutDepthMm' ? gd : bs) };
     const out = setSurface(d.recipe(), patch);
-    const look = (r: Recipe): Look => ({ surface: r.surface, material: r.material ?? null });
+    const look = (r: Recipe): Look => lookOf(r);
     if (!commit) { if ('recipe' in out) d.preview(look(out.recipe)); return; }
     apply(out, surfErr);
     if ('error' in out) d.preview(look(d.recipe())); // refused: back from any preview to what is stored
@@ -218,6 +222,8 @@ export function createSidebar(d: SidebarDeps): Sidebar {
   const splitRow = row('split', [pre('x', ix, 'split x'), pre('y', iy, 'split y')]);
   const materialHost = mk('div', '');
   const material = createMaterialPanel(materialHost, { recipe: d.recipe, commit: d.commit, preview: d.preview, focusCanvas: d.focusCanvas });
+  const paintHost = mk('div', '');
+  const paint = createPaintPanel(paintHost, { recipe: d.recipe, commit: d.commit, preview: d.preview, focusCanvas: d.focusCanvas, activeSlot: d.activeSlot, pickSlot: d.pickSlot });
   d.host.replaceChildren(
     presetsHost,
     section('skeleton',
@@ -234,6 +240,7 @@ export function createSidebar(d: SidebarDeps): Sidebar {
       row('texture', [pre('x', tx, 'texture x'), pre('y', ty, 'texture y', 'reps')]), surfErr,
       row('', [autoSeg, density]),
     ),
+    section('paint', paintHost),
     section('material', materialHost),
   );
 
@@ -261,6 +268,7 @@ export function createSidebar(d: SidebarDeps): Sidebar {
   function sync(r: Recipe): void {
     fillSurface(r);
     material.sync(r);
+    paint.sync(r);
     pending = presentRepeat(pending, r);
     const sk = r.geometry.skeleton, square = sk.lattice === 'square';
     for (const [v, b] of lat.btns) b.setAttribute('aria-pressed', String(v === sk.lattice));
@@ -296,5 +304,5 @@ export function createSidebar(d: SidebarDeps): Sidebar {
   }
 
   sync(d.recipe());
-  return { presetsHost, sync, setBuilt, setFailed, clearErrors };
+  return { presetsHost, sync, setBuilt, setFailed, clearErrors, syncPaint: () => paint.sync(d.recipe()) };
 }
