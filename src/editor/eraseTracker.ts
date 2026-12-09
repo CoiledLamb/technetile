@@ -7,7 +7,7 @@
 import type { Arrangement, Vec2 } from '../kernel/index';
 import { curveMid, hitEdge, spanPieces, strokeKey, type EdgeHit, type GuideHit } from './hit';
 import { sameRecipe, type Recipe } from './recipe';
-import { referencedBy, wholeStroke } from './tools/erase';
+import { wholeStroke } from './tools/erase';
 
 export interface EraseTarget { arr: Arrangement; r: Recipe }
 export interface EraseTracker {
@@ -26,7 +26,8 @@ const SAME_MM = 1e-3;
 // periods), not by an id: ids differ between builds, and a stale build still shows the edge.
 interface Gone { key: string; p: Vec2 }
 
-export function createEraseTracker(): EraseTracker {
+/** `guidesHidden`: while it says so, guides are not hit (what is not drawn cannot be erased). */
+export function createEraseTracker(guidesHidden: () => boolean = () => false): EraseTracker {
   let cur: Arrangement | null = null;
   let erased: Gone[] = [];
   const isGone = (arr: Arrangement, planarEdge: number): boolean => {
@@ -43,8 +44,8 @@ export function createEraseTracker(): EraseTracker {
     });
   };
   const peek: EraseTracker['peek'] = (t, cursor, maxMm) => {
-    // A guide other strokes hang on cannot be erased (eraseWhole keeps it): it is not offered.
-    const hit = hitEdge(t.arr, t.r, cursor, maxMm, id => referencedBy(t.r.geometry.strokes, id));
+    // Any guide can go (one other strokes hang on leaves them fixed points: removeGuide), unless hidden.
+    const hit = hitEdge(t.arr, t.r, cursor, maxMm, guidesHidden() ? () => true : undefined);
     return hit?.kind === 'edge' && isGone(t.arr, hit.planarEdge) ? null : hit;
   };
   return {

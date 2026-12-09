@@ -218,7 +218,8 @@ describe('setRepeat', () => {
   });
 
   test('range and no-op', () => {
-    expect(setRepeat(GREY_CUBE, 5, 1, builtOf(GREY_CUBE))).toEqual({ error: 'repeat-range' });
+    expect(setRepeat(GREY_CUBE, 7, 1, builtOf(GREY_CUBE))).toEqual({ error: 'repeat-range' });
+    expect(ok(setRepeat(GREY_CUBE, 6, 5, builtOf(GREY_CUBE))).geometry.repeat).toEqual([6, 5]);
     expect(setRepeat(GREY_CUBE, 0, 1)).toEqual({ error: 'repeat-range' });
     expect(setRepeat(GREY_CUBE, 1.5, 1)).toEqual({ error: 'repeat-range' });
     expect(ok(setRepeat(GREY_CUBE, 1, 1))).toBe(GREY_CUBE);

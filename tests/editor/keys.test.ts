@@ -11,6 +11,7 @@ describe('bindings', () => {
   });
   test('g, f, m, Escape', () => {
     expect(commandOf(k('g'), false)).toEqual({ kind: 'guide' });
+    expect(commandOf(k('h'), false)).toEqual({ kind: 'hideGuides' });
     expect(commandOf(k('f'), false)).toEqual({ kind: 'fit' });
     expect(commandOf(k('m'), false)).toEqual({ kind: 'symmetry' });
     expect(commandOf(k('Escape'), false)).toEqual({ kind: 'cancel' });

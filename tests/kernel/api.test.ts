@@ -3,7 +3,7 @@ import { buildArrangement, findRectPeriod, GeometryError, intersectionSnapCandid
 import type { Geometry, Rat, Skeleton, Vec2 } from '../../src/kernel/index';
 import { resolveStrokes } from '../../src/kernel/instantiate';
 import { validateSkeleton } from '../../src/kernel/lattice';
-import { arc, centreTriangle, circleInTile, cleanDeep, finiteDeep, g, greyCube, line, planks, poured, runningBond, seg, sq, withStrokes, xs } from './helpers';
+import { arc, centreTriangle, circleInTile, cleanDeep, finiteDeep, g, greyCube, line, planks, poured, runningBond, seg, sq, tri, withStrokes, xs } from './helpers';
 
 
 test('JSON round-trip is lossless', () => { for (const geom of [centreTriangle(), planks(), poured(), circleInTile(75)]) { const a = buildArrangement(geom); expect(finiteDeep(a)).toBe(true); expect(JSON.parse(JSON.stringify(a))).toEqual(a); } });
@@ -304,6 +304,18 @@ describe('malformed recipes throw GeometryError, never TypeError', () => {
     throwsGeometryError(() => validateSkeleton({ ...sq(300, 300), intervals: { x: 5 as never } }, [1, 1]), /^intervals-invalid/);
     throwsGeometryError(() => validateSkeleton({ ...sq(300, 300), cellMm: undefined as never }, [1, 1]), /^size-invalid/);
     throwsGeometryError(() => validateSkeleton(undefined as never, [1, 1]), /^recipe-invalid/);
+  });
+  test('limits for the pattern survey: repeat 1..6, drop ¼ on square only', () => {
+    expect(() => validateSkeleton(sq(300, 300), [6, 6])).not.toThrow();
+    expect(() => validateSkeleton(sq(300, 300), [7, 1])).toThrow(/^repeat-range/);
+    expect(() => validateSkeleton({ ...sq(600, 300), drop: [1, 4] }, [1, 1])).not.toThrow();
+    expect(() => validateSkeleton({ ...tri(200), drop: [1, 4] }, [1, 1])).toThrow(/^drop-invalid/);
+    expect(() => validateSkeleton({ ...sq(600, 300), drop: [1, 5] }, [1, 1])).toThrow(/^drop-invalid/);
+    // A ¼-drop running bond closes on a 4-course rectangle; a 5 × 5 grey cube builds (Pythagorean period).
+    const quarter = buildArrangement({ ...greyCube(), skeleton: { ...sq(600, 300), drop: [1, 4] } });
+    expect(quarter.notices).toEqual([]);
+    expect(findRectPeriod({ ...sq(600, 300), drop: [1, 4] }, [1, 1])).toMatchObject({ wMm: 600, hMm: 1200, cells: 4 });
+    expect(buildArrangement({ ...greyCube(), repeat: [5, 5] }).torus.faces).toHaveLength(25);
   });
   test('a malformed recipe also throws from intersectionSnapCandidates', () => {
     expect(() => intersectionSnapCandidates({ ...greyCube(), strokes: [null] } as unknown as Geometry, [[0, 0], [1, 1]])).toThrow(GeometryError);

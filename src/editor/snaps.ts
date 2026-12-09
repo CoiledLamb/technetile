@@ -3,11 +3,11 @@
 // copies near it. Every ref returned resolves, as a stroke endpoint, to its point. Pure ES2022.
 
 import {
-  gridSnapCandidates, latticeBasis, periodVectors, resolveGridSnap, toLattice,
-  type SnapRef, type Stroke, type Vec2,
+  fromLattice, gridSnapCandidates, latticeBasis, periodVectors, resolveGridSnap, toLattice,
+  type Rat, type SnapDensity, type SnapRef, type Stroke, type Vec2,
 } from '../kernel/index';
 import type { Built } from './kernelClient';
-import type { Recipe } from './recipe';
+import { latticeCircleSteps, type Recipe } from './recipe';
 
 export interface Snap { ref: SnapRef; p: Vec2 } // p in mm, already in the copy the cursor is in
 
@@ -20,11 +20,11 @@ type GRef = Extract<SnapRef, { k: 'g' }>;
 let gridCache: { key: string; base: { ref: GRef; p: Vec2 }[] } | null = null;
 
 /** The grid snaps of cell (0,0) with their points, cached per skeleton and density. */
-function baseGrid(r: Recipe): { ref: GRef; p: Vec2 }[] {
+function baseGrid(r: Recipe, density: SnapDensity | 1): { ref: GRef; p: Vec2 }[] {
   const sk = r.geometry.skeleton;
-  const key = `${JSON.stringify(sk)}|${r.snapDensity}`;
+  const key = `${JSON.stringify(sk)}|${density}`;
   if (gridCache?.key === key) return gridCache.base;
-  const base = gridSnapCandidates(sk, r.snapDensity, [0, 0]).map(ref => ({ ref, p: resolveGridSnap(sk, ref) }));
+  const base = gridSnapCandidates(sk, density, [0, 0]).map(ref => ({ ref, p: resolveGridSnap(sk, ref) }));
   gridCache = { key, base };
   return base;
 }
@@ -43,7 +43,27 @@ function periodOffsets(r: Recipe): { dA: [number, number]; dB: [number, number] 
   return { dA: [out[0], out[1]], dB: [out[2], out[3]] };
 }
 
-export function snapsNear(r: Recipe, built: Built, cursor: Vec2, radiusMm: number, opts?: { gridOnly?: boolean }): Snap[] {
+/**
+ * The grid density shown when grid points must sit at least `minSpacingMm` apart: the recipe's
+ * density, else its largest divisor that is far enough apart (so the points shown are always a
+ * subset of the full set), down to 1 (corners and centres). Zoomed out, ⅙ shows as ⅓, ½, then none.
+ */
+export function shownDensity(r: Recipe, minSpacingMm: number): SnapDensity | 1 {
+  const sk = r.geometry.skeleton;
+  const { a, b } = latticeBasis(sk);
+  // Grid spacing at density d: a d-th of the shortest cell side (a hexagon's side is its lattice step / √3).
+  const side = Math.min(Math.hypot(a[0], a[1]), Math.hypot(b[0], b[1])) / (sk.lattice === 'hexagon' ? Math.sqrt(3) : 1);
+  const d = r.snapDensity;
+  for (let k = d; k > 1; k--) if (d % k === 0 && side / k >= minSpacingMm) return k as SnapDensity;
+  return 1;
+}
+
+/**
+ * Snaps within radiusMm of the cursor. `minSpacingMm` thins the grid snaps to a coarser density
+ * when the recipe's would crowd closer than that (shownDensity); the draw tool passes the on-screen
+ * minimum, so what is shown is what a click can land on.
+ */
+export function snapsNear(r: Recipe, built: Built, cursor: Vec2, radiusMm: number, opts?: { gridOnly?: boolean; minSpacingMm?: number }): Snap[] {
   const sk = r.geometry.skeleton;
   const out: Snap[] = [];
   if (!(radiusMm > 0)) return out;
@@ -59,7 +79,7 @@ export function snapsNear(r: Recipe, built: Built, cursor: Vec2, radiusMm: numbe
   const i0 = Math.floor(c[0] - hu) - 1, i1 = Math.floor(c[0] + hu) + 1;
   const j0 = Math.floor(c[1] - hv) - 1, j1 = Math.floor(c[1] + hv) + 1;
   if ((i1 - i0 + 1) * (j1 - j0 + 1) <= MAX_GRID_CELLS) {
-    const base = baseGrid(r);
+    const base = baseGrid(r, opts?.minSpacingMm ? shownDensity(r, opts.minSpacingMm) : r.snapDensity);
     for (let i = i0; i <= i1; i++) {
       for (let j = j0; j <= j1; j++) {
         const ox = i * a[0] + j * b[0], oy = i * a[1] + j * b[1];
@@ -77,7 +97,8 @@ export function snapsNear(r: Recipe, built: Built, cursor: Vec2, radiusMm: numbe
   const pdet = A[0] * B[1] - A[1] * B[0];
   const apdet = Math.abs(pdet);
   const pu = radiusMm * Math.hypot(B[0], B[1]) / apdet, pv = radiusMm * Math.hypot(A[0], A[1]) / apdet;
-  if ((2 * pu + 1) * (2 * pv + 1) > MAX_COPIES || built.snaps.length === 0) return out;
+  const extra = polarSnaps(r, built);
+  if ((2 * pu + 1) * (2 * pv + 1) > MAX_COPIES || (built.snaps.length === 0 && extra.length === 0)) return out;
   const { dA, dB } = periodOffsets(r);
   const tol = built.arrangement.domain.tolMm;
   const buckets = new Map<string, Vec2[]>(); // dedupe within tol: a window-edge point and its copy both arrive
@@ -93,7 +114,7 @@ export function snapsNear(r: Recipe, built: Built, cursor: Vec2, radiusMm: numbe
     if (l) l.push(q); else buckets.set(k, [q]);
     return false;
   };
-  for (const s of built.snaps) {
+  for (const s of [...built.snaps, ...extra]) {
     if (s.ref.k === 'g') continue;
     const dx = cursor[0] - s.p[0], dy = cursor[1] - s.p[1];
     const u = (dx * B[1] - dy * B[0]) / pdet, v = (A[0] * dy - A[1] * dx) / pdet;
@@ -109,7 +130,55 @@ export function snapsNear(r: Recipe, built: Built, cursor: Vec2, radiusMm: numbe
   return out;
 }
 
-const RANK = { g: 0, x: 1, p: 2 } as const; // at one point: a grid snap, then an intersection, then a stroke point
+/** Resolved point of a ref: grid refs exactly, any other at its `near` (which is its point). */
+const pointOf = (r: Recipe, ref: SnapRef): Vec2 => (ref.k === 'g' ? resolveGridSnap(r.geometry.skeleton, ref) : fromLattice(r.geometry.skeleton, ref.near));
+
+const gcd = (a: number, b: number): number => { while (b) [a, b] = [b, a % b]; return a; };
+const reduce = (n: number, d: number): Rat => { const g = gcd(n, d); return [n / g, d / g]; };
+
+let polarCache: { key: unknown; steps: number | undefined; out: Snap[] } | null = null;
+
+/**
+ * Polar snaps (period copy 0): with `circleSteps` N set, points at k/N of a turn round every full
+ * circle, counted from the lattice's 0° and again from 90°, so an odd N gives a figure standing on
+ * a point as well as one lying on its side. Each is a stroke-point ref (f = k/N), so the kernel
+ * resolves it exactly; the worker already offers the lattice's own steps, which are left out here.
+ */
+export function polarSnaps(r: Recipe, built: Built): Snap[] {
+  const N = r.circleSteps;
+  if (N === undefined) return [];
+  if (polarCache && polarCache.key === built.geometry && polarCache.steps === N) return polarCache.out;
+  const g = built.geometry, sk = g.skeleton;
+  const base = latticeCircleSteps(sk.lattice);
+  const fs: Rat[] = [];
+  const seen = new Set<string>();
+  for (const phase of N % 4 === 0 ? [0] : [0, 1]) {
+    for (let k = 0; k < N; k++) {
+      const f = reduce((4 * k + phase * N) % (4 * N), 4 * N); // k/N + phase/4, in [0, 1)
+      if ((f[0] * base) % f[1] === 0) continue; // a lattice step: the worker offers it
+      const key = `${f[0]}/${f[1]}`;
+      if (!seen.has(key)) { seen.add(key); fs.push(f); }
+    }
+  }
+  const out: Snap[] = [];
+  const rr: Recipe = { ...r, geometry: g };
+  for (const s of g.strokes) {
+    if (s.kind !== 'arc' || s.from || s.to) continue; // full circles only, as the kernel's stroke points
+    const c = pointOf(rr, s.c), q = pointOf(rr, s.r);
+    const rad = Math.hypot(q[0] - c[0], q[1] - c[1]);
+    if (!(rad > 0)) continue;
+    for (const f of fs) {
+      const t = (sk.rotationDeg * Math.PI) / 180 + (f[0] / f[1]) * 2 * Math.PI;
+      const p: Vec2 = [c[0] + rad * Math.cos(t), c[1] + rad * Math.sin(t)];
+      const n = toLattice(sk, p);
+      out.push({ ref: { k: 'p', s: s.id, f, near: [n[0] + 0, n[1] + 0] }, p });
+    }
+  }
+  polarCache = { key: built.geometry, steps: N, out };
+  return out;
+}
+
+const RANK = { g: 0, x: 1, p: 2, f: 3 } as const; // at one point: a grid snap, then an intersection, then a stroke point
 
 /** The snap nearest the cursor; within tolMm of its point, a grid snap wins, then an intersection snap. */
 export function nearestSnap(snaps: Snap[], cursor: Vec2, tolMm: number = COINCIDENT_MM): Snap | null {

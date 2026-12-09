@@ -6,7 +6,7 @@ import type { Built } from '../editor/kernelClient';
 import { createEraseTracker, type EraseTarget } from '../editor/eraseTracker';
 import { spanPieces, type EdgeHit, type GuideHit } from '../editor/hit';
 import { sameRecipe, type Recipe } from '../editor/recipe';
-import { eraseEdge, eraseWhole } from '../editor/tools/erase';
+import { eraseEdge, eraseWhole, tidyGuides } from '../editor/tools/erase';
 import { locateFace, type Arrangement, type EdgeRole } from '../kernel/index';
 import { mergeFaces, selectAt, setRole, rearm, toggleGuide as toggleStrokeGuide, type Selection } from '../editor/tools/select';
 import { toPx } from '../editor/view';
@@ -37,11 +37,13 @@ export interface InputDeps {
   onTool(tool: Tool, guide: boolean): void; // the tool and guide state changed (status bar)
   onSym(mode: SymMode): void;              // the symmetry mode changed (status bar)
   onSymNote(note: string | null): void;    // after each stroke commit: `mirror: 1 skipped`, or null to clear
+  onGuidesHidden?(hidden: boolean): void;  // H or the bar button toggled the guides' visibility (status bar)
 }
-export interface Input { tool(): Tool; setTool(t: Tool): void; toggleGuide(): void; cycleSym(): void; undo(): void; redo(): void; clearPick(): void; cancelGesture(): void /* drop a half-made stroke and end an erase scrub: the slot is about to change */; rebuilt(): void /* a new build is on screen: re-resolve the selection */; dispose(): void }
+export interface Input { tool(): Tool; setTool(t: Tool): void; toggleGuide(): void; toggleHideGuides(): void; tidyGuides(): void; cycleSym(): void; undo(): void; redo(): void; clearPick(): void; cancelGesture(): void /* drop a half-made stroke and end an erase scrub: the slot is about to change */; rebuilt(): void /* a new build is on screen: re-resolve the selection */; dispose(): void }
 
 const FALLBACK_TOL_MM = 1e-3;
 const REACH_PX = 8; // erase hit reach
+const GRID_MIN_PX = 10; // grid snaps closer than this on screen thin to a coarser density
 const SELECT_REACH_PX = 4; // select: an edge within this wins over the face
 
 export function createInput(d: InputDeps): Input {
@@ -49,7 +51,8 @@ export function createInput(d: InputDeps): Input {
   let cursor: Vec2 | null = null;
   let hoverSnap: Snap | null = null; // the snap under the cursor, for redrawing the preview on M
 
-  const tracker = createEraseTracker();
+  let guidesHidden = false; // view only: hidden guides are neither drawn nor hit (their snaps stay)
+  const tracker = createEraseTracker(() => guidesHidden);
   let scrub: { t: EraseTarget; whole: boolean } | null = null;
 
   /** What erasing aims at: the last good build (what is on screen), never waiting for the present's. */
@@ -62,7 +65,7 @@ export function createInput(d: InputDeps): Input {
   /** Erase what a hit names: the edge, or with `whole` its line; a guide goes whole. */
   const apply = (hit: EdgeHit | GuideHit, arr: Arrangement, whole: boolean): void => {
     const r = d.recipe();
-    const next = hit.kind === 'edge' && !whole ? eraseEdge(r, hit) : eraseWhole(r, arr, hit);
+    const next = hit.kind === 'edge' && !whole ? eraseEdge(r, hit, arr) : eraseWhole(r, arr, hit);
     if (!sameRecipe(next, r)) d.commit(next);
     d.view.setEdgeHover(null);
   };
@@ -81,7 +84,7 @@ export function createInput(d: InputDeps): Input {
   // Select: what was picked, where, and a face waiting for its merge neighbour.
   interface Pick { cursor: Vec2; at: [number, number]; reachMm: number; sel: Selection; armed: number | null }
   let pick: Pick | null = null;
-  const builtRecipe = (b: Built): Recipe => ({ version: 1, geometry: b.geometry, snapDensity: d.recipe().snapDensity, surface: d.recipe().surface });
+  const builtRecipe = (b: Built): Recipe => ({ ...d.recipe(), geometry: b.geometry });
   const modelOf = (p: Pick, arr: Arrangement): PopoverModel | null => {
     const { sel } = p;
     if (sel.faces.length > 0) return { kind: 'face', count: sel.faces.length, single: sel.single, merging: p.armed !== null };
@@ -106,7 +109,7 @@ export function createInput(d: InputDeps): Input {
   const reselect = (single: boolean): void => {
     const b = d.built();
     if (!pick || !b) return;
-    pick.sel = selectAt(b.arrangement, builtRecipe(b), pick.cursor, single, pick.reachMm);
+    pick.sel = selectAt(b.arrangement, builtRecipe(b), pick.cursor, single, pick.reachMm, guidesHidden);
     pick.armed = rearm(pick.armed, pick.sel);
     present();
   };
@@ -132,7 +135,7 @@ export function createInput(d: InputDeps): Input {
       return;
     }
     const reachMm = reachMmNow();
-    const sel = selectAt(b.arrangement, builtRecipe(b), c, shift, reachMm);
+    const sel = selectAt(b.arrangement, builtRecipe(b), c, shift, reachMm, guidesHidden);
     if (sel.faces.length === 0 && sel.edges.length === 0 && sel.stroke === undefined) { closePick(); return; }
     pick = { cursor: c, at: toPx(d.view.view(), c), reachMm, sel, armed: null };
     present();
@@ -156,8 +159,8 @@ export function createInput(d: InputDeps): Input {
     near(c, radiusMm) {
       const b = d.built();
       if (!b || !isDrawingTool(state.tool)) return []; // erase and select show no markers
-      const r: Recipe = { version: 1, geometry: b.geometry, snapDensity: d.recipe().snapDensity, surface: d.recipe().surface };
-      const all = snapsNear(r, b, c, radiusMm);
+      const r: Recipe = { ...d.recipe(), geometry: b.geometry };
+      const all = snapsNear(r, b, c, radiusMm, { minSpacingMm: GRID_MIN_PX / d.view.view().pxPerMm });
       // A line's second click: only the snaps it can repeat through.
       const first = state.tool === 'line' ? state.pending[0] : undefined;
       return first ? all.filter(s => lineThrough(r, first, s) !== null) : all;
@@ -210,6 +213,12 @@ export function createInput(d: InputDeps): Input {
     cancel() { state = cancel(state); refresh(); },
   });
   const announce = (): void => { d.onTool(state.tool, state.guide); d.onSym(state.sym); };
+  const hideGuides = (on: boolean): void => {
+    guidesHidden = on;
+    d.view.setShowGuides(!on);
+    d.view.setEdgeHover(null);
+    d.onGuidesHidden?.(on);
+  };
   const pickTool = (t: Tool): void => {
     state = setTool(state, t);
     closePick();
@@ -262,6 +271,7 @@ export function createInput(d: InputDeps): Input {
       }
       case 'cancel': state = cancel(state); closePick(); refresh(); return;
       case 'guide': state = toggleGuide(state); announce(); return;
+      case 'hideGuides': hideGuides(!guidesHidden); return;
       case 'symmetry': nextSym(); return;
       case 'tool': pickTool(cmd.tool); return;
     }
@@ -286,6 +296,12 @@ export function createInput(d: InputDeps): Input {
     rebuilt() { if (pick) reselect(pick.sel.single); },
     setTool(t) { if (!isViewOnly()) pickTool(t); },
     toggleGuide() { if (isViewOnly()) return; state = toggleGuide(state); announce(); },
+    toggleHideGuides() { hideGuides(!guidesHidden); },
+    tidyGuides() {
+      if (isViewOnly()) return;
+      const r = d.recipe(), next = tidyGuides(r);
+      if (next !== r) d.commit(next);
+    },
     cycleSym() { if (!isViewOnly()) nextSym(); },
     undo() { if (!isViewOnly()) step('undo'); },
     redo() { if (!isViewOnly()) step('redo'); },

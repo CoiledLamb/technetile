@@ -1,24 +1,28 @@
 /// <reference types="vite/client" />
-// The sidebar: the presets panel (its host), then the skeleton (lattice, rotation, cell, drop and intervals, repeat, snap density). The
+// The sidebar: the presets panel (its host), then the skeleton (lattice, rotation, cell, drop and intervals, repeat, snap density),
+// the surface, and the material (ui/materialPanel.ts). The
 // edits are editor/skeletonEdits.ts; this file only draws, listens and commits (one commit per
 // control change). An error shows under its control and changes nothing.
 
 import { periodNotice } from '../editor/bakePack';
 import type { Built, Failed } from '../editor/kernelClient';
-import type { Recipe } from '../editor/recipe';
-import { BEVELS, DEFAULT_SURFACE, extentOf, setSurface, texelDensity, type Bevel, type Surface } from '../editor/surface';
+import type { Look } from '../editor/look';
+import { latticeCircleSteps, MAX_CIRCLE_STEPS, MIN_CIRCLE_STEPS, type Recipe } from '../editor/recipe';
+import { BEVELS, DEFAULT_SURFACE, extentOf, setSurface, texelDensity, type Bevel } from '../editor/surface';
 import {
-  failedRepeat, presentRepeat, requestRepeat, retryRepeat, setSkeleton, setSnapDensity, type PendingRepeat,
+  failedRepeat, presentRepeat, requestRepeat, retryRepeat, setCircleSteps, setSkeleton, setSnapDensity, type PendingRepeat,
 } from '../editor/skeletonEdits';
-import type { LatticeType, Rat, Skeleton } from '../kernel/index';
+import { MAX_REPEAT, type LatticeType, type Rat, type Skeleton, type SnapDensity } from '../kernel/index';
+import { clearSkeleton } from '../editor/tools/erase';
 import { icon } from './icons';
+import { createMaterialPanel } from './materialPanel';
 
 export interface SidebarDeps {
   host: HTMLElement;
   recipe(): Recipe;
   built(): Built | null;
   commit(r: Recipe): void;
-  preview(s: Surface): void;       // a live surface value that is not committed
+  preview(l: Look): void;          // a live surface or material value that is not committed
   rect(): { wMm: number; hMm: number } | null; // the built texture period, null when there is none
   focusCanvas(): void; // focus returns here after a button click
 }
@@ -31,8 +35,8 @@ export interface Sidebar {
 }
 
 const LATTICES: LatticeType[] = ['square', 'triangle', 'hexagon'];
-const DROPS: [Rat, string][] = [[[0, 1], '0'], [[1, 2], '½'], [[1, 3], '⅓']];
-const SNAPS: [2 | 3 | 4, string][] = [[2, '½'], [3, '⅓'], [4, '¼']];
+const DROPS: [Rat, string][] = [[[0, 1], '0'], [[1, 2], '½'], [[1, 3], '⅓'], [[1, 4], '¼']];
+const SNAPS: [SnapDensity, string][] = [[2, '½'], [3, '⅓'], [4, '¼'], [5, '⅕'], [6, '⅙']];
 const SPLITS: [Rat | null, string][] = [[null, '–'], [[1, 4], '¼'], [[1, 3], '⅓'], [[1, 2], '½'], [[2, 3], '⅔'], [[3, 4], '¾']];
 
 const ratKey = (r: Rat | undefined | null): string => (r ? `${r[0]}/${r[1]}` : '');
@@ -142,7 +146,7 @@ export function createSidebar(d: SidebarDeps): Sidebar {
   // show what was asked; once it is dropped they show the present's counts again.
   let pending: PendingRepeat | null = null;
   let failed: Failed['geometry'] | null = null; // the last failed build, until a build lands
-  const rn = num(1, 4, '1'), rm = num(1, 4, '1');
+  const rn = num(1, MAX_REPEAT, '1'), rm = num(1, MAX_REPEAT, '1');
   const onRepeat = (): void => {
     const req = requestRepeat(d.recipe(), Number(rn.value), Number(rm.value), d.built(), failed);
     pending = req.pending;
@@ -153,6 +157,26 @@ export function createSidebar(d: SidebarDeps): Sidebar {
   rm.addEventListener('change', onRepeat);
 
   const snap = group(SNAPS, v => d.commit(setSnapDensity(d.recipe(), v)), 'frac');
+  // Polar snaps: points round every full circle. A value out of range shows the present's again.
+  // Clear every skeleton line in one edit; grid snaps stay (they come from the lattice).
+  const clearBtn = mk('button', '', 'clear lines');
+  const clearSeg = mk('div', 'seg');
+  clearSeg.append(clearBtn);
+  clearBtn.title = 'Erase every skeleton line (snaps stay)';
+  clearBtn.addEventListener('click', () => {
+    const b = d.built(), r = d.recipe();
+    // Only against a build of the present: erasures found on an older arrangement could miss lines.
+    if (b && JSON.stringify(b.geometry) === JSON.stringify(r.geometry)) {
+      const next = clearSkeleton(r, b.arrangement);
+      if (next !== r) d.commit(next);
+    }
+    d.focusCanvas();
+  });
+  const cs = num(MIN_CIRCLE_STEPS, MAX_CIRCLE_STEPS, '1');
+  cs.addEventListener('change', () => {
+    const next = setCircleSteps(d.recipe(), Number(cs.value));
+    if (next !== d.recipe()) d.commit(next); else sync(d.recipe());
+  });
 
   // Surface: `input` previews a valid value, `change` commits it (an error shows and nothing is stored).
   const gw = num(0, 20, '0.5'), gd = num(0, 10, '0.5'), bs = num(0, 20, '0.5');
@@ -187,9 +211,10 @@ export function createSidebar(d: SidebarDeps): Sidebar {
     const patch: Parameters<typeof setSurface>[1] = field === 'extent' ? { extent: [parse(tx), parse(ty)] }
       : { [field]: parse(field === 'groutMm' ? gw : field === 'groutDepthMm' ? gd : bs) };
     const out = setSurface(d.recipe(), patch);
-    if (!commit) { if ('recipe' in out) d.preview(out.recipe.surface); return; }
+    const look = (r: Recipe): Look => ({ surface: r.surface, material: r.material ?? null });
+    if (!commit) { if ('recipe' in out) d.preview(look(out.recipe)); return; }
     apply(out, surfErr);
-    if ('error' in out) d.preview(d.recipe().surface); // refused: back from any preview to what is stored
+    if ('error' in out) d.preview(look(d.recipe())); // refused: back from any preview to what is stored
   };
   for (const [el, f] of [[gw, 'groutMm'], [gd, 'groutDepthMm'], [bs, 'bevelMm'], [tx, 'extent'], [ty, 'extent']] as const) {
     el.addEventListener('input', () => surfaceEdit(f, false));
@@ -212,6 +237,8 @@ export function createSidebar(d: SidebarDeps): Sidebar {
   const cellRow = row('cell', [pre('w', cw, 'cell w', 'mm'), chPre]);
   const dropRow = row('drop', [drop.el]);
   const splitRow = row('split', [pre('x', ix, 'split x'), pre('y', iy, 'split y')]);
+  const materialHost = mk('div', '');
+  const material = createMaterialPanel(materialHost, { recipe: d.recipe, commit: d.commit, preview: d.preview, focusCanvas: d.focusCanvas });
   d.host.replaceChildren(
     presetsHost,
     section('skeleton',
@@ -221,6 +248,8 @@ export function createSidebar(d: SidebarDeps): Sidebar {
       dropRow, splitRow, dropErr,
       row('repeat', [pre('x', rn, 'repeat x'), pre('y', rm, 'repeat y', 'cells')]), repErr, repNote,
       row('snap', [snap.el]),
+      row('circle', [pre('', cs, 'points round a circle', 'pts')]),
+      row('', [clearSeg]),
     ),
     section('surface',
       row('grout', [pre('w', gw, 'grout width'), pre('d', gd, 'grout depth', 'mm')]),
@@ -228,6 +257,7 @@ export function createSidebar(d: SidebarDeps): Sidebar {
       row('texture', [pre('x', tx, 'texture x'), pre('y', ty, 'texture y', 'reps')]), surfErr,
       row('', [autoSeg, density]),
     ),
+    section('material', materialHost),
   );
 
   const fillSplit = (s: HTMLSelectElement, cur: Rat | undefined): void => {
@@ -253,6 +283,7 @@ export function createSidebar(d: SidebarDeps): Sidebar {
 
   function sync(r: Recipe): void {
     fillSurface(r);
+    material.sync(r);
     pending = presentRepeat(pending, r);
     const sk = r.geometry.skeleton, square = sk.lattice === 'square';
     for (const [v, b] of lat.btns) b.setAttribute('aria-pressed', String(v === sk.lattice));
@@ -268,6 +299,7 @@ export function createSidebar(d: SidebarDeps): Sidebar {
     fillSplit(iy, sk.intervals?.y);
     if (!pending) { rn.value = String(r.geometry.repeat[0]); rm.value = String(r.geometry.repeat[1]); }
     for (const [v, b] of snap.btns) b.setAttribute('aria-pressed', String(v === r.snapDensity));
+    cs.value = String(r.circleSteps ?? latticeCircleSteps(sk.lattice));
   }
 
   function setBuilt(b: Built): void {

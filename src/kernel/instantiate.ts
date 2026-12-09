@@ -178,6 +178,7 @@ type Outcome = { curves: Curve[]; closed: boolean } | { notice: string };
 
 function snapPoint(ref: SnapRef, ctx: Ctx, done: Map<string, Resolved>): Vec2 | null {
   if (ref.k === 'g') return resolveGridSnap(ctx.s, ref);
+  if (ref.k === 'f') return fromLattice(ctx.s, ref.near);
   if (ref.k === 'p') {
     const p = strokePoint(done.get(ref.s), ref.f[0] / ref.f[1], ctx.s.rotationDeg);
     return p && nearestCopy(p, fromLattice(ctx.s, ref.near), ctx);

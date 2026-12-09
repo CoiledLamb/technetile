@@ -25,13 +25,13 @@
 import { bbox, closestParam, translate, type Curve } from '../kernel/curves';
 import { erasureSpans, resolveStrokes, spanOf, strokeLinePeriod, strokePoint, translatesNear, type Resolved } from '../kernel/instantiate';
 import {
-  fromLattice, GeometryError, latticeBasis, periodVectors, toLattice, validateGeometry,
-  type EdgeRef, type EdgeRole, type Geometry, type Skeleton, type SnapRef, type Stroke, type Vec2,
+  fromLattice, GeometryError, latticeBasis, MAX_REPEAT, periodVectors, toLattice, validateGeometry,
+  type EdgeRef, type EdgeRole, type Geometry, type Skeleton, type SnapDensity, type SnapRef, type Stroke, type Vec2,
 } from '../kernel/index';
 import { onBuild, onPresent } from './deferred';
 import { curveMid } from './hit';
 import type { Built } from './kernelClient';
-import { sameRecipe, type Recipe } from './recipe';
+import { latticeCircleSteps, MAX_CIRCLE_STEPS, MIN_CIRCLE_STEPS, sameRecipe, type Recipe } from './recipe';
 import { normalizeStroke } from './snaps';
 
 type Off = [number, number];
@@ -102,8 +102,22 @@ export function setSkeleton(r: Recipe, patch: Partial<Skeleton>): Result {
   return same(s, s0) ? { recipe: r } : { recipe: { ...r, geometry } };
 }
 
-export function setSnapDensity(r: Recipe, d: 2 | 3 | 4): Recipe {
+export function setSnapDensity(r: Recipe, d: SnapDensity): Recipe {
   return r.snapDensity === d ? r : { ...r, snapDensity: d };
+}
+
+/**
+ * Polar snaps: n points round every full circle. The lattice's own count (8 on □, 12 on △/⬡), which
+ * the kernel always offers, clears the setting; out of range or not whole leaves the recipe as is.
+ */
+export function setCircleSteps(r: Recipe, n: number): Recipe {
+  if (!(Number.isInteger(n) && n >= MIN_CIRCLE_STEPS && n <= MAX_CIRCLE_STEPS)) return r;
+  if (n === latticeCircleSteps(r.geometry.skeleton.lattice)) {
+    if (r.circleSteps === undefined) return r;
+    const { circleSteps: _drop, ...rest } = r;
+    return rest;
+  }
+  return r.circleSteps === n ? r : { ...r, circleSteps: n };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -306,7 +320,7 @@ function grow(r0: Recipe, n: number, m: number, dead: Set<number>): Recipe {
   const strokes: Stroke[] = [];
   for (const s of g.strokes) {
     for (const c of copies.get(s.id)!) {
-      const moved = mapRefs(s, ref => (ref.k === 'g' ? { ...ref, i: ref.i + c.off[0], j: ref.j + c.off[1] } : ref.k === 'x' ? xRef(ref, c.off) : pRef(ref, c.off)));
+      const moved = mapRefs(s, ref => (ref.k === 'g' ? { ...ref, i: ref.i + c.off[0], j: ref.j + c.off[1] } : ref.k === 'x' ? xRef(ref, c.off) : ref.k === 'f' ? { k: 'f', near: clean(add(ref.near, c.off)) } : pRef(ref, c.off)));
       strokes.push({ ...moved, id: c.id });
     }
   }
@@ -455,7 +469,7 @@ function shrink(r0: Recipe, n: number, m: number): Recipe {
   const strokes: Stroke[] = [];
   g.strokes.forEach((s, k) => {
     if (!alive.get(s.id)) return;
-    const renamed = mapRefs(s, ref => (ref.k === 'g' ? ref : ref.k === 'x' ? { ...ref, a: target(ref.a, k)!, b: target(ref.b, k)! } : { ...ref, s: target(ref.s, k)! }));
+    const renamed = mapRefs(s, ref => (ref.k === 'g' || ref.k === 'f' ? ref : ref.k === 'x' ? { ...ref, a: target(ref.a, k)!, b: target(ref.b, k)! } : { ...ref, s: target(ref.s, k)! }));
     const out = normalizeStroke(small, renamed);
     const p0 = refPoint(firstRef(renamed)), p1 = refPoint(firstRef(out));
     shiftOf.set(s.id, [Math.round(p1[0] - p0[0]), Math.round(p1[1] - p0[1])]);
@@ -496,11 +510,11 @@ function shrink(r0: Recipe, n: number, m: number): Recipe {
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Repeat n × m, 1..4 each. Growing needs `built`, the current build of r; missing or stale gives
+ * Repeat n × m, 1..MAX_REPEAT (6) each. Growing needs `built`, the current build of r; missing or stale gives
  * { error: 'stale' } (the UI retries when the build lands). See the header for what is kept.
  */
 export function setRepeat(r: Recipe, n: number, m: number, built?: Built): Result {
-  if (![n, m].every(x => Number.isInteger(x) && x >= 1 && x <= 4)) return { error: 'repeat-range' };
+  if (![n, m].every(x => Number.isInteger(x) && x >= 1 && x <= MAX_REPEAT)) return { error: 'repeat-range' };
   const [N, M] = r.geometry.repeat;
   if (n === N && m === M) return { recipe: r };
   const grows = n > N || m > M;

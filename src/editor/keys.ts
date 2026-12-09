@@ -7,7 +7,7 @@ export interface KeyLike { key: string; code: string; ctrlKey: boolean; metaKey:
 export type Command =
   | { kind: 'tool'; tool: Tool } | { kind: 'guide' } | { kind: 'fit' } | { kind: 'cancel' }
   | { kind: 'erase'; whole: boolean } | { kind: 'undo' } | { kind: 'redo' } | { kind: 'symmetry' }
-  | { kind: 'channel'; ch: Channel };
+  | { kind: 'channel'; ch: Channel } | { kind: 'hideGuides' };
 
 const TOOLS: Record<string, Tool> = { s: 'segment', l: 'line', c: 'circle', a: 'arc', e: 'erase', v: 'select' };
 
@@ -46,6 +46,7 @@ export function commandOf(e: KeyLike, isMac: boolean): Command | null {
   const ch = channelOf(e);
   if (ch) return { kind: 'channel', ch };
   if (l === 'g') return { kind: 'guide' };
+  if (l === 'h') return { kind: 'hideGuides' };
   if (l === 'f') return { kind: 'fit' };
   if (l === 'm') return { kind: 'symmetry' };
   const tool = TOOLS[l];

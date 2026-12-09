@@ -4,14 +4,17 @@
 import { createHistory, type History } from '../editor/history';
 import { autoName, plainRecipe, slotName, type BuiltinSlot, type SlotId, type Tab } from '../editor/slots';
 import { sameRecipe, type Recipe } from '../editor/recipe';
+import { sameMaterial, type Marble } from '../editor/material';
 import type { SavedSlot, SlotStore } from './slotStore';
 
 export interface Session {
   openId(): SlotId;
   /** The open slot's history, created on first open. */
   history(): History;
-  /** False (and nothing happens) if `id` is already open. */
-  open(id: SlotId): boolean;
+  /** False (and nothing happens) if `id` is already open. `carry`: the material the user was on; a built-in
+   *  pattern not yet touched this session takes it (no history entry, no copy), so picking a pattern keeps
+   *  the look. An own slot keeps the material it was saved with. */
+  open(id: SlotId, carry?: Marble | null): boolean;
   /** An own slot from the open recipe, opened. */
   saveAsNew(): SlotId;
   /** The open slot; own slots only. */
@@ -76,10 +79,17 @@ export function createSession(store: SlotStore, builtins: BuiltinSlot[]): Sessio
   return {
     openId: () => current,
     history: () => historyOf(current),
-    open(id) {
+    open(id, carry) {
       if (id === current) return false;
       removed = null;
       discard();
+      if (carry !== undefined && builtin(id)) {
+        const h = historyOf(id), r = h.present();
+        if (!h.canUndo() && !h.canRedo() && !sameMaterial(r.material ?? null, carry)) {
+          const { material: _m, ...rest } = r;
+          histories.set(id, createHistory(carry ? { ...rest, material: carry } : rest));
+        }
+      }
       switchTo(id);
       return true;
     },
