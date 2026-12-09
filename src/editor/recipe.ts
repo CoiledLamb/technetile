@@ -1,9 +1,11 @@
 // The recipe: what the editor saves, shares and undoes. Pure data, no DOM.
 
 import { normalizeSeq, validateGeometry, type Geometry, type SnapDensity } from '../kernel/index';
+import { parseMaterial, type Marble } from './material';
 import { DEFAULT_SURFACE, parseSurface, type Surface } from './surface';
 
-export interface Recipe { version: 1; geometry: Geometry; snapDensity: SnapDensity; surface: Surface }
+/** `material` absent means the grey placeholder; the key is never present as undefined or null. */
+export interface Recipe { version: 1; geometry: Geometry; snapDensity: SnapDensity; surface: Surface; material?: Marble }
 
 export const GREY_CUBE: Recipe = {
   version: 1,
@@ -43,6 +45,8 @@ export function parseRecipe(json: unknown): { recipe: Recipe } | { error: string
     if (sd !== 2 && sd !== 3 && sd !== 4 && sd !== 5 && sd !== 6) return { error: 'bad snapDensity' };
     const sf = parseSurface(cur.surface);
     if ('error' in sf) return sf;
+    const mt = parseMaterial(cur.material);
+    if ('error' in mt) return mt;
     let geometry = JSON.parse(JSON.stringify(cur.geometry)) as Geometry;
     try {
       validateGeometry(geometry);
@@ -52,7 +56,9 @@ export function parseRecipe(json: unknown): { recipe: Recipe } | { error: string
       const code = typeof (e as { code?: unknown })?.code === 'string' ? (e as { code: string }).code : '';
       return { error: code ? `bad geometry: ${code}` : 'bad geometry' };
     }
-    return { recipe: { version: 1, geometry, snapDensity: sd, surface: sf.surface } };
+    const recipe: Recipe = { version: 1, geometry, snapDensity: sd, surface: sf.surface };
+    if (mt.material) recipe.material = mt.material;
+    return { recipe };
   } catch {
     return { error: 'bad shape' };
   }

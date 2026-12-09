@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { GREY_CUBE, type Recipe } from '../../src/editor/recipe';
+import { MARBLE_DEFAULT } from '../../src/editor/material';
 import { builtinSlots, plainRecipe, type BuiltinSlot } from '../../src/editor/slots';
 import { createSlotStore, SLOT_PREFIX } from '../../src/ui/slotStore';
 import { createSession } from '../../src/ui/session';
@@ -42,6 +43,27 @@ describe('session', () => {
     expect(session.history().canUndo()).toBe(false);
     session.open('plain-triangle');
     expect(session.history().canUndo()).toBe(true);
+  });
+
+  test('opening a built-in carries the material over; own slots keep theirs; no history entry', () => {
+    const { session } = setup();
+    const green = { ...MARBLE_DEFAULT, swirl: 0.5 };
+    session.open('starter.json', green);
+    expect(session.history().present().material).toEqual(green);
+    expect(session.history().canUndo()).toBe(false);
+    session.open('plain-triangle', null);
+    expect('material' in session.history().present()).toBe(false);
+    const own = session.saveAsNew();
+    session.history().commit({ ...session.history().present(), material: MARBLE_DEFAULT });
+    session.open('plain-square', green);
+    session.open(own, green);
+    expect(session.history().present().material).toEqual(MARBLE_DEFAULT);
+    // A built-in with history of its own this session is left alone.
+    session.open('plain-square');
+    session.history().commit(withDensity(session.history().present(), 3));
+    session.open('plain-triangle', null);
+    session.open('plain-square', MARBLE_DEFAULT);
+    expect(session.history().present().material).toEqual(green);
   });
 
   test('saveAsNew copies the recipe and names it after its source', () => {
