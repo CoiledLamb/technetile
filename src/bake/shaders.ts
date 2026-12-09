@@ -283,7 +283,7 @@ uniform ivec3 uVOff;
 uniform ivec2 uVGrid, uVGrid1;
 
 uniform vec3 uBaseCol, uVeinCol, uFineCol;
-uniform float uCloud, uGrain, uContrast, uFracture, uRough;
+uniform float uCloud, uGrain, uContrast, uFracture, uRough, uVariation;
 uniform int uDebug;
 // The ground and wash fields of each network's slab (fieldFrag below), and the size of their texels in mm.
 uniform sampler2D uFieldG, uFieldV, uFieldG1, uFieldV1;
@@ -570,8 +570,17 @@ void main() {
     int k0 = useNear ? 0 : vStart(b, wr), k1 = useNear ? nn : vStart(b + 1, wr);
     for (int k = k0; k < k1; k++) veinSeg(q, useNear ? near[k] : vItem(k, wr), wr, bold, fine, disp);
     vec4 m = finishVeins(g, bold, fine, fv.b);
-    m.rgb *= 1.0 + 0.06 * inst.w;
-    m.a = clamp(m.a + 0.03 * inst.w, 0.0, 1.0);
+    // Per-piece variation (uVariation 0–1): each piece a little lighter or darker, richer or greyer, warmer or
+    // cooler, and a touch rougher or smoother, as no two real stones or glazes come out alike.
+    vec2 t23 = texelFetch(uPInst, at(2 * ix + 1, uPInstW), 0).yz;
+    m.rgb *= 1.0 + 0.15 * uVariation * inst.w;
+    if (uVariation > 0.0) {
+      vec3 lab = linToOklab(m.rgb);
+      float c = cos(0.12 * uVariation * t23.y), s = sin(0.12 * uVariation * t23.y);
+      lab.yz = mat2(c, s, -s, c) * lab.yz * (1.0 + 0.3 * uVariation * t23.x);
+      m.rgb = oklabToLin(lab);
+    }
+    m.a = clamp(m.a + 0.075 * uVariation * inst.w, 0.0, 1.0);
     sum += wt * m;
   }
   pc_fragColor = sum / float(n);

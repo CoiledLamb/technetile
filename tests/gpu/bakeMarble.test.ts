@@ -66,11 +66,13 @@ describe('baker: marble', () => {
   }, T);
 
   test('plain marble: each piece uniform, copies differ by tone', () => {
+    // A neutral grey, so the variation's chroma and hue turns leave it alone and only lightness and roughness move.
+    const grey = marble({ ...plain, colours: { base: '#cccccc', vein: '#cccccc', fine: '#cccccc' } });
     const built = builtOf(GREY_CUBE);
-    withMaps(baker.bake({ built, surface: surf({ extent: [2, 2] }), sizePx: [128, 128], material: plain }), m => {
-      const pk = packPieces(built.arrangement, m.extentMm, plain, slabSize(m.extentMm));
+    withMaps(baker.bake({ built, surface: surf({ extent: [2, 2] }), sizePx: [128, 128], material: grey }), m => {
+      const pk = packPieces(built.arrangement, m.extentMm, grey, slabSize(m.extentMm));
       const l = m.read('albedo', 0), sf = m.read('surface', 0);
-      const base = linearColour(plain.colours.base);
+      const base = linearColour(grey.colours.base);
       const seen = new Map<number, number>();
       for (let j = 0; j < l.h; j++) for (let i = 0; i < l.w; i++) {
         const x = (i + 0.5) * m.extentMm[0] / l.w, y = (j + 0.5) * m.extentMm[1] / l.h;
@@ -147,7 +149,8 @@ describe('baker: marble', () => {
   const planks: Geometry = { ...GREY_CUBE.geometry, erasures: [{ stroke: 'sk.v.0.0', near: [0, 0.5] }] };
   const poured: Geometry = { ...planks, erasures: [...planks.erasures, { stroke: 'sk.h.0.0', near: [0.5, 0] }] };
   const veined = marble({ veins: 1, branching: 0.8, widthMm: 6 });
-  const swirled = marble({ ...MARBLE_PRESETS.verde, flowDeg: 35 });
+  // No per-piece variation: a joint's jump then depends only on the stone, not on which two pieces meet there.
+  const swirled = marble({ ...MARBLE_PRESETS.verde, flowDeg: 35, variation: 0 });
   test.each([['endless planks', planks, veined], ['poured', poured, veined], ['poured swirl', poured, swirled], ['grey cube swirl', GREY_CUBE.geometry, swirled]] as const)('maps wrap without a seam: %s', (_n, g, m0) => {
     const built = builtOf({ ...GREY_CUBE, geometry: g });
     withMaps(baker.bake({ built, surface: surf({ extent: [2, 2] }), sizePx: [128, 128], material: m0 }), m => {
@@ -169,6 +172,22 @@ describe('baker: marble', () => {
         }
       }
     });
+  }, T);
+
+  test('variation: 0 makes every piece alike; more spreads lightness and hue between pieces', () => {
+    const built = builtOf(GREY_CUBE);
+    const green = marble({ ...plain, colours: { base: '#44895c', vein: '#44895c', fine: '#44895c' } });
+    const bake = (mt: Marble) => withMaps(baker.bake({ built, surface: surf({ extent: [4, 4] }), sizePx: [128, 128], material: mt }), m => m.read('albedo', 0));
+    // A plain stone at 0 bakes the same whatever the seed (only the pieces' variation could tell them apart).
+    expect(maxDiff(bake({ ...green, variation: 0, seed: 1 }), bake({ ...green, variation: 0, seed: 2 }))).toBe(0);
+    const a = bake({ ...green, variation: 0 }), b = bake({ ...green, variation: 1 });
+    let dg = 0, dh = 0;
+    for (let q = 0; q < a.w * a.h; q++) {
+      dg = Math.max(dg, Math.abs(b.data[4 * q + 1] - a.data[4 * q + 1]));
+      dh = Math.max(dh, Math.abs((b.data[4 * q] - b.data[4 * q + 2]) - (a.data[4 * q] - a.data[4 * q + 2])));
+    }
+    expect(dg).toBeGreaterThan(0.02);
+    expect(dh).toBeGreaterThan(0.005);
   }, T);
 
   test('swirl: graded inside its tones, the same twice, and dark↔light moves it', () => {
