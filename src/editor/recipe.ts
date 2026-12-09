@@ -1,12 +1,12 @@
 // The recipe: what the editor saves, shares and undoes. Pure data, no DOM.
 
 import { normalizeSeq, validateGeometry, type Geometry } from '../kernel/index';
-import { parseMaterial, type Marble } from './material';
+import { parseMaterial, type Material } from './material';
 import { parsePaint, type Paint } from './paint';
 import { DEFAULT_SURFACE, parseSurface, type Surface } from './surface';
 
 /** `material` absent means the grey placeholder; the key is never present as undefined or null. */
-export interface Recipe { version: 1; geometry: Geometry; snapDensity: 2 | 3 | 4; surface: Surface; material?: Marble; paint?: Paint }
+export interface Recipe { version: 1; geometry: Geometry; snapDensity: 2 | 3 | 4; surface: Surface; material?: Material; paint?: Paint }
 
 export const GREY_CUBE: Recipe = {
   version: 1,
