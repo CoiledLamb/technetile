@@ -87,19 +87,17 @@ export function createTerrazzoRows(c: TerrazzoCtx): { front: HTMLElement[]; more
     c.focusCanvas();
   });
 
-  // Chips: one line per slot, as paint slots: swatch, what it is (a colour, a paint slot's colour, your tile or a
-  // marble), its share in %, ×. Then "+ chip".
+  // Chips: one line per slot: swatch, what it is (a colour, your tile or a marble), its share in %, ×. Then "+ chip".
   const chipBox = mk('div', 'chips');
   interface ChipRow { el: HTMLElement; colour: HTMLInputElement; kind: HTMLSelectElement; share: HTMLInputElement }
   const chipRows: ChipRow[] = [];
   const chipEdit = (i: number, p: Partial<ChipSlot> | null): Out => setChip(c.recipe(), i, p);
   const kindPatch = (v: string): Partial<ChipSlot> => {
-    if (v === 'tile') return { source: 'tile', paint: undefined };
-    if (v.startsWith('marble:')) return { source: 'marble', marble: v.slice(7) as PresetName, paint: undefined };
-    if (v.startsWith('paint:')) return { source: 'colour', paint: v.slice(6) };
-    return { source: 'colour', paint: undefined };
+    if (v === 'tile') return { source: 'tile' };
+    if (v.startsWith('marble:')) return { source: 'marble', marble: v.slice(7) as PresetName };
+    return { source: 'colour' };
   };
-  const kindOf = (ch: ChipSlot): string => (ch.source === 'tile' ? 'tile' : ch.source === 'marble' ? `marble:${ch.marble}` : ch.paint ? `paint:${ch.paint}` : 'colour');
+  const kindOf = (ch: ChipSlot): string => (ch.source === 'tile' ? 'tile' : ch.source === 'marble' ? `marble:${ch.marble}` : 'colour');
   const segBtn = (text: string, label: string, title: string, on: () => void): { seg: HTMLElement; b: HTMLButtonElement } => {
     const seg = mk('div', 'seg'), b = mk('button', '', text);
     b.setAttribute('aria-label', label); b.title = title;
@@ -116,7 +114,7 @@ export function createTerrazzoRows(c: TerrazzoCtx): { front: HTMLElement[]; more
     colour.addEventListener('change', () => c.apply(chipEdit(i, { colour: colour.value })));
     const kind = mk('select', '');
     kind.setAttribute('aria-label', `chip ${i + 1} source`);
-    kind.title = 'what the chip is: a colour, a paint slot\u2019s colour, your tile broken up, or a marble';
+    kind.title = 'what the chip is: a colour, your tile broken up, or a marble';
     kind.addEventListener('change', () => { c.apply(chipEdit(i, kindPatch(kind.value))); c.focusCanvas(); });
     const share = mk('input', '');
     share.type = 'number'; share.min = '1'; share.max = '100'; share.step = '1';
@@ -173,15 +171,13 @@ export function createTerrazzoRows(c: TerrazzoCtx): { front: HTMLElement[]; more
     for (const [v, b] of layout.btns) b.setAttribute('aria-pressed', String(v === t.poured));
     while (chipRows.length < t.chips.length) chipRows.push(makeChipRow(chipRows.length));
     chipBox.replaceChildren(...chipRows.slice(0, t.chips.length).map(x => x.el));
-    const slots = r.paint?.slots ?? [];
     const total = t.chips.reduce((a, ch) => a + ch.share, 0);
     t.chips.forEach((ch, i) => {
       const x = chipRows[i];
-      x.colour.value = (ch.paint && slots.find(s => s.id === ch.paint)?.colour) || ch.colour;
+      x.colour.value = ch.colour;
       const group = (label: string, opts: HTMLOptionElement[]): HTMLOptGroupElement => { const g = mk('optgroup', ''); g.setAttribute('label', label); g.append(...opts); return g; };
       x.kind.replaceChildren(
         option('colour', 'colour'),
-        ...(slots.length ? [group('paint slot', slots.map((s, k) => option(`paint:${s.id}`, `slot ${k + 1}`)))] : []),
         option('tile', 'your tile'),
         group('marble', Object.keys(MARBLE_PRESETS).map(n => option(`marble:${n}`, n))),
       );

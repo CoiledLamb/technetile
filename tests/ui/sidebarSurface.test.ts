@@ -31,7 +31,7 @@ function setup(rect: { wMm: number; hMm: number } | null = { wMm: 300, hMm: 300 
   let present: Recipe = start ?? { ...GREY_CUBE, surface: surface ?? { ...DEFAULT_SURFACE } };
   const commits: Recipe[] = [], previews: Surface[] = [];
   const sb = createSidebar({
-    host: host as unknown as HTMLElement, activeSlot: () => null, pickSlot: () => undefined,
+    host: host as unknown as HTMLElement,
     recipe: () => present, built,
     commit: r => { commits.push(r); present = r; sb.sync(r); },
     preview: l => previews.push(l.surface), rect: () => rect, focusCanvas: () => undefined,

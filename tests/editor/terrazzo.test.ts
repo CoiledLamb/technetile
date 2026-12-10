@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { parseMaterial, sameMaterial, MARBLE_DEFAULT } from '../../src/editor/material';
 import { GREY_CUBE, parseRecipe, type Recipe } from '../../src/editor/recipe';
 import {
-  bakeMaterial, chipColours, parseTerrazzo, setChip, setTerrazzo, TERRAZZO_DEFAULT, TERRAZZO_PRESETS, terrazzoPresetOf, type Terrazzo,
+  parseTerrazzo, setChip, setTerrazzo, TERRAZZO_DEFAULT, TERRAZZO_PRESETS, terrazzoPresetOf, type Terrazzo,
 } from '../../src/editor/terrazzo';
 
 const t0 = (): Terrazzo => structuredClone(TERRAZZO_DEFAULT);
@@ -23,7 +23,6 @@ describe('parseTerrazzo', () => {
     ['marble chip without a preset', { chips: [{ colour: '#ffffff', share: 1, source: 'marble' }, TERRAZZO_DEFAULT.chips[0]] }],
     ['unknown marble preset', { chips: [{ colour: '#ffffff', share: 1, source: 'marble', marble: 'nope' }, TERRAZZO_DEFAULT.chips[0]] }],
     ['zero share', { chips: [{ colour: '#ffffff', share: 0, source: 'colour' }, TERRAZZO_DEFAULT.chips[0]] }],
-    ['bad paint slot', { chips: [{ colour: '#ffffff', share: 1, source: 'colour', paint: 'x1' }, TERRAZZO_DEFAULT.chips[0]] }],
     ['bad binder colour', { binder: { ...TERRAZZO_DEFAULT.binder, colour: 'grey' } }],
   ])('refuses %s', (_n, patch) => expect(parseTerrazzo({ ...TERRAZZO_DEFAULT, ...patch })).toBeNull());
   test('relief is signed', () => expect(parseTerrazzo({ ...TERRAZZO_DEFAULT, relief: -0.5 })?.relief).toBe(-0.5));
@@ -64,16 +63,5 @@ describe('editing', () => {
     expect(setChip(r, 0, null)).toEqual({ error: 'at least 2 chips' });
     expect(tzOf(setChip(r, 0, { source: 'marble' })).chips[0]).toMatchObject({ source: 'marble', marble: 'carrara' });
     expect(tzOf(setChip(r, 0, { source: 'tile' })).chips[0].marble).toBeUndefined();
-    expect(tzOf(setChip(r, 1, { paint: 's2' })).chips[1].paint).toBe('s2');
-    expect(tzOf(setChip(r, 1, { paint: undefined })).chips[1].paint).toBeUndefined();
-  });
-  test('a paint-linked chip takes its slot\'s colour, or keeps its own when the slot is gone', () => {
-    const t = { ...t0(), chips: [{ ...t0().chips[0], paint: 's2' }, t0().chips[1]] };
-    expect(chipColours(t, [{ id: 's1', colour: '#111111' }, { id: 's2', colour: '#222222' }])).toEqual(['#222222', t0().chips[1].colour]);
-    expect(chipColours(t, [])).toEqual([t0().chips[0].colour, t0().chips[1].colour]);
-    const baked = bakeMaterial(t, { slots: [{ id: 's2', colour: '#222222' }] });
-    expect(baked?.type === 'terrazzo' && baked.chips[0].colour).toBe('#222222');
-    expect(bakeMaterial(MARBLE_DEFAULT, null)).toBe(MARBLE_DEFAULT);
-    expect(bakeMaterial(undefined, null)).toBeNull();
   });
 });

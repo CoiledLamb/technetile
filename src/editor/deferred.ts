@@ -4,7 +4,6 @@
 
 import type { Built } from './kernelClient';
 import { sameRecipe, type Recipe } from './recipe';
-import { markRefs } from './paint';
 import { DEFAULT_SURFACE } from './surface';
 import type { Geometry } from '../kernel/index';
 
@@ -33,7 +32,7 @@ export function onBuild(t: Tied | null, r: Recipe, g: Geometry, ok: boolean): 'f
 
 /** The latest build is the present recipe's: no build of it is coming, and any failure notice is stale. */
 export function builtIsPresent(latest: Built | null, r: Recipe): boolean {
-  return latest !== null && sameGeometry(latest.geometry, r.geometry) && JSON.stringify(latest.marks ?? []) === JSON.stringify(markRefs(r));
+  return latest !== null && sameGeometry(latest.geometry, r.geometry);
 }
 
 /** A starter s was loaded: fit the view 'now' when s is already built (no build will come), else at its build. */

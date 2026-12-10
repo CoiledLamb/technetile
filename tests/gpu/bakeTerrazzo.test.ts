@@ -125,15 +125,6 @@ describe('baker: terrazzo', () => {
     expect(green).toBeGreaterThan(0.03);
   }, T);
 
-  test('a plain-painted piece is flat under terrazzo', () => {
-    const built = builtOf(GREY_CUBE);
-    const pieces = built.arrangement.classified.physicalPieces.length;
-    const paint = Array.from({ length: pieces }, () => ({ colour: '#3366aa', material: 'plain' as const }));
-    const l = withMaps(baker.bake({ built, surface: surf({ groutMm: 0, bevelMm: 0 }), sizePx: [64, 64], material: tz(), paint }), m => m.read('albedo', 0));
-    const c = linearColour('#3366aa');
-    for (let q = 0; q < l.w * l.h; q++) for (let k = 0; k < 3; k++) expect(l.data[4 * q + k]).toBeCloseTo(c[k], 3);
-  }, T);
-
   test('every chip slot shows at any scatter, by its share', () => {
     for (const scatter of [0, 0.5, 1]) {
       const l = albedo(mask({ scatter, chips: [{ colour: '#ff0000', share: 1, source: 'colour' }, { colour: '#00ff00', share: 1, source: 'colour' }] }), squareGrid(600), { groutMm: 0, bevelMm: 0 }, [256, 256]);
@@ -148,13 +139,10 @@ describe('baker: terrazzo', () => {
     expect(coverage(l)).toBeGreaterThan(0.9);
   }, T);
 
-  test('tile chips carry the floor\'s paint inside them: the floor itself stays terrazzo', () => {
-    const built = builtOf(GREY_CUBE);
-    const pieces = built.arrangement.classified.physicalPieces.length;
-    const paint = Array.from({ length: pieces }, () => ({ colour: '#3366aa', material: 'plain' as const }));
-    const t = mask({ chips: [{ colour: '#ffffff', share: 1, source: 'tile' }, { colour: '#ffffff', share: 1, source: 'colour' }] });
-    const l = withMaps(baker.bake({ built, surface: surf({ groutMm: 0, bevelMm: 0 }), sizePx: [128, 128], material: t, paint }), m => m.read('albedo', 0));
-    // The black binder shows between the chips, and the tile chips are the paint's blue.
+  test('tile chips are the plain tile broken up, tinted by the chip colour', () => {
+    const t = mask({ chips: [{ colour: '#3366aa', share: 1, source: 'tile' }, { colour: '#ffffff', share: 1, source: 'colour' }] });
+    const l = albedo(t, GREY_CUBE.geometry, { groutMm: 0, bevelMm: 0 }, [128, 128]);
+    // The black binder shows between the chips, and the tile chips take the chip's blue.
     let dark = 0, blue = 0;
     for (let q = 0; q < l.w * l.h; q++) { if (l.data[4 * q + 2] < 0.05) dark++; if (l.data[4 * q + 2] > 2 * l.data[4 * q] + 0.05) blue++; }
     expect(dark / (l.w * l.h)).toBeGreaterThan(0.08);

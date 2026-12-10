@@ -2,14 +2,13 @@
 // pending one, and a build over timeoutMs is killed (the worker respawned). No DOM, Worker or timer
 // types here: main.ts adapts the real ones to WorkerLike and Clock.
 
-import type { Arrangement, FaceRef, Geometry, SnapPoint, Symmetry } from '../kernel/index';
+import type { Arrangement, Geometry, SnapPoint, Symmetry } from '../kernel/index';
 
 export interface WorkerLike { postMessage(m: unknown): void; terminate(): void; onmessage: ((e: { data: unknown }) => void) | null; onerror?: ((e: { message?: string }) => void) | null }
-/** `marks`: the paint marks' face refs this build resolved; `markFaces[k]` the torus faces mark k owns (paint.ts). */
-export interface Built { geometry: Geometry; arrangement: Arrangement; snaps: SnapPoint[]; cellSymmetries: Symmetry[]; ms: number; marks?: FaceRef[]; markFaces?: number[][]; markNotices?: string[] }
+export interface Built { geometry: Geometry; arrangement: Arrangement; snaps: SnapPoint[]; cellSymmetries: Symmetry[]; ms: number }
 export interface Failed { geometry: Geometry; code: string; message: string }
 export interface KernelClient {
-  request(g: Geometry, marks?: FaceRef[]): void; // latest wins; deep-equal (geometry and marks) to the last built or in-flight → ignored
+  request(g: Geometry): void; // latest wins; deep-equal to the last built or in-flight geometry → ignored
   onBuilt(cb: (b: Built) => void): void;
   onFailed(cb: (f: Failed) => void): void; // codes include 'timeout'
   dispose(): void;
@@ -17,8 +16,6 @@ export interface KernelClient {
 export interface Clock { setTimeout(fn: () => void, ms: number): unknown; clearTimeout(handle: unknown): void }
 
 export const BUILD_TIMEOUT_MS = 2000;
-
-interface Req { geometry: Geometry; marks: FaceRef[] }
 
 function deepEqual(a: unknown, b: unknown): boolean {
   if (a === b) return true;
@@ -34,9 +31,9 @@ export function createKernelClient(spawn: () => WorkerLike, clock: Clock, opts?:
   const builtCbs: ((b: Built) => void)[] = [];
   const failedCbs: ((f: Failed) => void)[] = [];
   let worker: WorkerLike | null = null;
-  let inFlight: { id: number; req: Req; t0: number; timer: unknown } | null = null;
-  let pending: Req | null = null;
-  let lastBuilt: Req | null = null;
+  let inFlight: { id: number; geometry: Geometry; t0: number; timer: unknown } | null = null;
+  let pending: Geometry | null = null;
+  let lastBuilt: Geometry | null = null;
   let nextId = 1;
   let disposed = false;
 
@@ -47,12 +44,12 @@ export function createKernelClient(spawn: () => WorkerLike, clock: Clock, opts?:
     return w;
   }
 
-  function send(q: Req): void {
+  function send(g: Geometry): void {
     worker ??= attach();
     const id = nextId++;
     const timer = clock.setTimeout(onTimeout, timeoutMs);
-    inFlight = { id, req: q, t0: Date.now(), timer };
-    worker.postMessage(q.marks.length > 0 ? { id, geometry: q.geometry, marks: q.marks } : { id, geometry: q.geometry });
+    inFlight = { id, geometry: g, t0: Date.now(), timer };
+    worker.postMessage({ id, geometry: g });
   }
 
   function next(): void {
@@ -68,12 +65,9 @@ export function createKernelClient(spawn: () => WorkerLike, clock: Clock, opts?:
     clock.clearTimeout(done.timer);
     inFlight = null;
     if (msg.ok === true) {
-      lastBuilt = done.req;
+      lastBuilt = done.geometry;
       const b: Built = {
-        geometry: done.req.geometry,
-        marks: done.req.marks,
-        markFaces: Array.isArray(msg.markFaces) ? msg.markFaces as number[][] : [],
-        markNotices: Array.isArray(msg.markNotices) ? msg.markNotices as string[] : [],
+        geometry: done.geometry,
         arrangement: msg.arrangement as Arrangement,
         snaps: msg.snaps as SnapPoint[],
         cellSymmetries: msg.cellSymmetries as Symmetry[],
@@ -84,7 +78,7 @@ export function createKernelClient(spawn: () => WorkerLike, clock: Clock, opts?:
     } else {
       const err = msg.error !== null && typeof msg.error === 'object' ? msg.error as Record<string, unknown> : {};
       next();
-      fail(done.req.geometry, typeof err.code === 'string' ? err.code : 'internal', typeof err.message === 'string' ? err.message : '');
+      fail(done.geometry, typeof err.code === 'string' ? err.code : 'internal', typeof err.message === 'string' ? err.message : '');
     }
   }
 
@@ -99,7 +93,7 @@ export function createKernelClient(spawn: () => WorkerLike, clock: Clock, opts?:
     if (worker) { worker.onmessage = null; worker.onerror = null; worker.terminate(); }
     worker = attach();
     next();
-    fail(done.req.geometry, code, message);
+    fail(done.geometry, code, message);
   }
 
   function fail(geometry: Geometry, code: string, message: string): void {
@@ -107,13 +101,12 @@ export function createKernelClient(spawn: () => WorkerLike, clock: Clock, opts?:
   }
 
   return {
-    request(g, marks = []) {
+    request(g) {
       if (disposed) return;
-      const q: Req = { geometry: g, marks };
-      const latest = pending ?? inFlight?.req ?? lastBuilt;
-      if (latest && deepEqual(q, latest)) return;
-      if (inFlight) pending = inFlight && deepEqual(q, inFlight.req) ? null : q;
-      else send(q);
+      const latest = pending ?? inFlight?.geometry ?? lastBuilt;
+      if (latest && deepEqual(g, latest)) return;
+      if (inFlight) pending = inFlight && deepEqual(g, inFlight.geometry) ? null : g;
+      else send(g);
     },
     onBuilt(cb) { builtCbs.push(cb); },
     onFailed(cb) { failedCbs.push(cb); },

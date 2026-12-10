@@ -8,7 +8,7 @@ import { nextSeq, type Recipe } from '../recipe';
 import { normalizeStroke, type Snap } from '../snaps';
 import type { SymMode } from '../status';
 
-export type Tool = 'segment' | 'line' | 'circle' | 'arc' | 'erase' | 'select' | 'paint';
+export type Tool = 'segment' | 'line' | 'circle' | 'arc' | 'erase' | 'select';
 export interface DrawState {
   tool: Tool;
   guide: boolean;

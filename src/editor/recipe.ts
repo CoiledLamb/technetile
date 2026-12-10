@@ -2,7 +2,6 @@
 
 import { normalizeSeq, validateGeometry, type Geometry, type LatticeType, type SnapDensity } from '../kernel/index';
 import { parseMaterial, type Material } from './material';
-import { parsePaint, type Paint } from './paint';
 import { DEFAULT_SURFACE, parseSurface, type Surface } from './surface';
 
 /**
@@ -10,7 +9,7 @@ import { DEFAULT_SURFACE, parseSurface, type Surface } from './surface';
  * `circleSteps`: polar snaps, N points round every full circle (see editor/snaps.ts polarSnaps).
  * Absent: the lattice's own steps only (8 on □, 12 on △ and ⬡), which the kernel always offers.
  */
-export interface Recipe { version: 1; geometry: Geometry; snapDensity: SnapDensity; surface: Surface; material?: Material; circleSteps?: number; paint?: Paint }
+export interface Recipe { version: 1; geometry: Geometry; snapDensity: SnapDensity; surface: Surface; material?: Material; circleSteps?: number }
 
 export const MIN_CIRCLE_STEPS = 3;
 export const MAX_CIRCLE_STEPS = 36;
@@ -71,23 +70,19 @@ export function parseRecipe(json: unknown): { recipe: Recipe } | { error: string
     const recipe: Recipe = { version: 1, geometry, snapDensity: sd, surface: sf.surface };
     if (mt.material) recipe.material = mt.material;
     if (cs !== undefined) recipe.circleSteps = cs as number;
-    const pt = parsePaint(cur.paint);
-    if ('error' in pt) return pt;
-    if (pt.paint && (pt.paint.slots.length > 0 || pt.paint.marks.length > 0)) recipe.paint = pt.paint;
     return { recipe };
   } catch {
     return { error: 'bad shape' };
   }
 }
 
-/** One higher than any seq in the geometry or the paint marks; 1 when there is none (seq 0 is the unstamped default). */
+/** One higher than any seq in the geometry; 1 when there is none (seq 0 is the unstamped default). */
 export function nextSeq(r: Recipe): number {
   const g = r.geometry;
   let m = 0;
   for (const s of g.strokes) m = Math.max(m, s.seq ?? 0);
   for (const e of g.erasures) m = Math.max(m, e.seq ?? 0);
   for (const x of g.roles) m = Math.max(m, x.at.seq ?? 0);
-  for (const k of r.paint?.marks ?? []) m = Math.max(m, k.at.seq);
   return m + 1;
 }
 

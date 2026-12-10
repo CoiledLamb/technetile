@@ -9,9 +9,8 @@ import { bakeNote, bakeRect } from './editor/bakePack';
 import { createBakeQueue, type BakeQueue } from './editor/bakeQueue';
 import type { Channel } from './editor/channels';
 import { lookOf, sameLook, type Look } from './editor/look';
-import { faceSlots, markRefs, piecePaint, slotsOfBuild } from './editor/paint';
 import { extentOf, heightRange, type Surface } from './editor/surface';
-import { bakeMaterial, materialDepthMm } from './editor/terrazzo';
+import { materialDepthMm } from './editor/terrazzo';
 import type { BakedMaps, Baker } from './bake/baker';
 import type { Floor } from './ui/floor3d';
 import { buildLayout } from './ui/layout';
@@ -115,7 +114,7 @@ function lookShown(l: Look): void {
   if (bakedLook === null || !sameLook(l, bakedLook)) requestBake(l);
 }
 
-function bakeNow({ surface: s, material, paint: pt }: Look): void {
+function bakeNow({ surface: s, material }: Look): void {
   const f = floor3d, b = latestBuilt;
   if (!f || !b) return;
   const gl = f.floor.renderer.getContext();
@@ -123,8 +122,7 @@ function bakeNow({ surface: s, material, paint: pt }: Look): void {
   const t0 = performance.now();
   let maps: BakedMaps | null;
   try {
-    const paint = pt ? piecePaint(pt, slotsOfBuild(pt, b)) : undefined;
-    maps = f.baker.bake({ built: b, surface: s, material: bakeMaterial(material, pt), paint }); // null: no rectangular period, the floor shows nothing
+    maps = f.baker.bake({ built: b, surface: s, material }); // null: no rectangular period, the floor shows nothing
   } catch (e) {
     console.error(e);
     f.floor.setMaps(null, heightRange(s, materialDepthMm(material))); // never the last bake's maps under this recipe
@@ -164,19 +162,9 @@ let input: Input | null = null;
 let sidebar: Sidebar | null = null;
 let session: Session | null = null;
 let fitNext: Tied | null = null; // a starter was loaded: fit the view to its build (editor/deferred.ts)
-/** The paint tool's slot: the paint section's pick, a number key's or the eyedropper's. */
-let activeSlot: string | null = null;
-/** The 2D view's flat tones: each face in its piece's slot colour, for the present paint on the latest build. */
-function refreshFill(): void {
-  const b = latestBuilt, paint = session?.history().present().paint;
-  if (!b || !paint) { view2d.setFaceFill(null); return; }
-  const colour = new Map(paint.slots.map(s => [s.id, s.colour]));
-  view2d.setFaceFill(faceSlots(b.arrangement, slotsOfBuild(paint, b)).map(id => (id === null ? null : colour.get(id) ?? null)));
-}
 function redraw(b: Built): void {
   latestBuilt = b;
   view2d.setArrangement(b.arrangement);
-  refreshFill();
   if (session) {
     const next = onBuild(fitNext, session.history().present(), b.geometry, true);
     if (next !== 'wait') fitNext = null;
@@ -254,9 +242,8 @@ async function start(): Promise<void> {
     fitNext = onPresent(fitNext, r);
     if (symNote && !onPresent(symNote, r)) { symNote = null; showNotes(); }
     if (builtIsPresent(latestBuilt, r)) statusbar.setFailure(null); // back to the last good build: no build comes
-    kernel.request(r.geometry, markRefs(r));
+    kernel.request(r.geometry);
     lookShown(lookOf(r)); // on the last build; a build on its way bakes again
-    refreshFill();
     persistence.changed();
     sidebar?.sync(r);
     refreshHistory();
@@ -277,9 +264,8 @@ async function start(): Promise<void> {
     symNote = null;
     showNotes();
     statusbar.setFailure(null);
-    kernel.request(r.geometry, markRefs(r));
+    kernel.request(r.geometry);
     if (builtIsPresent(latestBuilt, r)) lookShown(lookOf(r)); // no build comes, so the look bakes here
-    refreshFill();
     sidebar?.sync(r);
     syncPresets(); // the tab follows a slot switch (never an in-place edit)
     const fit = fitAfterStarter(r, latestBuilt);
@@ -320,8 +306,6 @@ async function start(): Promise<void> {
     preview: l => lookShown(l),
     rect: () => (latestBuilt ? bakeRect(latestBuilt) : null), // null whenever the baker can't bake
     focusCanvas,
-    activeSlot: () => activeSlot,
-    pickSlot: id => { activeSlot = id; input?.setTool('paint'); sidebar?.syncPaint(); },
   });
 
   // Export: bakes the present floor at the chosen size in the preview's own context, then zips it.
@@ -358,7 +342,7 @@ async function start(): Promise<void> {
         const sq = o.square && info.square && info.squareExtent ? { ...info.square, extent: info.squareExtent } : null;
         // A square fit bakes more whole repeats and stretches them to res × res; the recipe itself is unchanged.
         const surface: Surface = sq ? { ...r.surface, extent: sq.extent } : r.surface;
-        maps = f.baker.bake({ built: b, surface, material: bakeMaterial(r.material, r.paint), paint: r.paint ? piecePaint(r.paint, slotsOfBuild(r.paint, b)) : undefined, sizePx: sq ? [res, res] : exportSize(info.extentMm, res) });
+        maps = f.baker.bake({ built: b, surface, material: r.material, sizePx: sq ? [res, res] : exportSize(info.extentMm, res) });
         if (!maps) throw new Error('nothing to export');
         return exportZip({
           maps, recipe: r, name: info.name, preset, folder: o.folder || undefined, stretch: sq?.stretch,
@@ -418,7 +402,7 @@ async function start(): Promise<void> {
     }, SAVE_DEBOUNCE_MS);
   });
 
-  kernel.request(hist().present().geometry, markRefs(hist().present()));
+  kernel.request(hist().present().geometry);
   if (!loaded.linkFailed) persistence.opened(); // a link that failed to decode stays in the URL until the user edits
   refreshHistory();
 
@@ -443,8 +427,6 @@ async function start(): Promise<void> {
       symMode = m;
       statusbar.setSymMode(m);
     },
-    activeSlot: () => activeSlot,
-    setActiveSlot: id => { activeSlot = id; sidebar?.syncPaint(); },
     onSymNote: n => { // right after a stroke commit: the note belongs to the recipe it committed
       const shown = symNote?.text ?? null;
       symNote = n === null ? null : { base: hist().present(), text: n };

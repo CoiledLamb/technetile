@@ -3,7 +3,7 @@
 // a valid value and commit on change, an error showing under the row and nothing stored.
 
 import { MARBLE_DEFAULT, MARBLE_PRESETS, presetOf, setMaterial, type Finish, type Marble, type PresetName } from '../editor/material';
-import { lookOf, type Look } from '../editor/look';
+import type { Look } from '../editor/look';
 import type { Recipe } from '../editor/recipe';
 import { icon } from './icons';
 import { setTerrazzo, TERRAZZO_DEFAULT } from '../editor/terrazzo';
@@ -44,7 +44,7 @@ export function createMaterialPanel(host: HTMLElement, d: MaterialPanelDeps): { 
   err.hidden = true;
   const show = (text: string): void => { err.textContent = text; err.hidden = text === ''; };
 
-  const look = (r: Recipe): Look => lookOf(r);
+  const look = (r: Recipe): Look => ({ surface: r.surface, material: r.material ?? null });
   /** Commit an edit, or show its error and go back from any preview to what is stored. */
   const apply = (out: { recipe: Recipe } | { error: string }): void => {
     show('');

@@ -163,9 +163,6 @@ void main() {
  * (Σ w·height offset in mm, 0, 0, 0) / n: chips stand proud, holes sink.
  */
 export const TERRAZZO_FRAG = `${EDGE_DIST_LIB}${FIELD_NOISE_LIB}${OKLAB_LIB}${STONE_TINT_LIB}${PIECE_LIB}
-uniform int uPPaintOff;              // paint: one texel per instance, as the marble pass's
-uniform float uPlainRough;
-vec4 pPaint(int ix) { return texelFetch(uPData, at(uPPaintOff + ix, uPDataW), 0); }
 uniform vec2 uSlab, uSlab1;          // the chip slab, and the extent (poured, wrapping pieces)
 uniform sampler2D uChipF, uChipF1;   // their chip fields
 uniform vec2 uChipN, uChipN1;        // texels a side
@@ -278,12 +275,6 @@ void main() {
     }
     if (jj.x < 0.0) continue;
     int ix = int(jj.x + 0.5);
-    vec4 pt = pPaint(ix);
-#ifdef RELIEF
-    if (pt.w > 0.5) continue;
-#else
-    if (pt.w > 0.5) { sum += wt * vec4(pt.rgb, uPlainRough); continue; }
-#endif
     vec4 inst = pInst(2 * ix);
     vec4 i2 = pInst(2 * ix + 1);
     bool wr = uPoured == 1 || i2.x > 0.5;
@@ -334,7 +325,7 @@ void main() {
       float a = PI * i2.w;
       shade = 0.05 * uVariation * clamp(dot(pe - jj.yz, vec2(cos(a), sin(a))) / 300.0, -1.0, 1.0);
     }
-    col = stoneTintLab(col * (1.0 + 0.08 * uVariation * inst.w + shade), pt.rgb);
+    col *= 1.0 + 0.08 * uVariation * inst.w + shade;
     sum += wt * vec4(col, clamp(rough + 0.075 * uVariation * inst.w, 0.0, 1.0));
 #endif
   }

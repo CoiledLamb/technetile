@@ -17,8 +17,6 @@ export interface ChipSlot {
   source: ChipSource;
   /** source 'marble': which preset. */
   marble?: PresetName;
-  /** A paint slot id ('s1'…): the chip takes that slot's colour while it exists (the modular colour rule). */
-  paint?: string;
 }
 export interface Binder {
   colour: string;
@@ -147,15 +145,13 @@ const inRange = (x: unknown, r: [number, number]): x is number => isNum(x) && x 
 
 function parseChip(x: unknown): ChipSlot | null {
   if (!isObject(x)) return null;
-  const { colour, share, source, marble, paint } = x;
+  const { colour, share, source, marble } = x;
   if (!isColour(colour) || !isNum(share) || !(share > 0) || share > 1000) return null;
   if (source !== 'colour' && source !== 'marble' && source !== 'tile') return null;
   if (marble !== undefined && !(typeof marble === 'string' && marble in MARBLE_PRESETS)) return null;
   if (source === 'marble' && marble === undefined) return null;
-  if (paint !== undefined && !(typeof paint === 'string' && /^s[1-9]$/.test(paint))) return null;
   const c: ChipSlot = { colour: colour.toLowerCase(), share, source };
   if (source === 'marble') c.marble = marble as PresetName;
-  if (paint !== undefined) c.paint = paint;
   return c;
 }
 
@@ -180,7 +176,7 @@ export function parseTerrazzo(x: unknown): Terrazzo | null {
 }
 
 const sameChip = (a: ChipSlot, b: ChipSlot): boolean =>
-  a.colour === b.colour && a.share === b.share && a.source === b.source && a.marble === b.marble && a.paint === b.paint;
+  a.colour === b.colour && a.share === b.share && a.source === b.source && a.marble === b.marble;
 
 export function sameTerrazzo(a: Terrazzo, b: Terrazzo): boolean {
   return a.seed === b.seed && a.sizeMm === b.sizeMm && a.spread === b.spread && a.density === b.density && a.shape === b.shape
@@ -221,25 +217,10 @@ export function setChip(r: Recipe, i: number, chipPatch: Partial<ChipSlot> | nul
     const c: ChipSlot = { ...chips[i], ...chipPatch };
     if (c.source === 'marble') c.marble ??= 'carrara';
     else delete c.marble;
-    if (chipPatch.paint === undefined && 'paint' in chipPatch) delete c.paint;
     chips[i] = c;
   }
   const t = parseTerrazzo({ ...cur, chips });
   return t ? { recipe: { ...r, material: t } } : { error: 'bad chip' };
-}
-
-/** The material the baker gets: a terrazzo's paint-linked chips take their slot's colour now. */
-export function bakeMaterial<M extends { type: string }>(m: M | null | undefined, paint: { slots: { id: string; colour: string }[] } | null | undefined): M | null {
-  if (!m || m.type !== 'terrazzo') return m ?? null;
-  const t = m as unknown as Terrazzo;
-  if (!t.chips.some(c => c.paint)) return m;
-  const cols = chipColours(t, paint?.slots);
-  return { ...t, chips: t.chips.map((c, i) => ({ ...c, colour: cols[i] })) } as unknown as M;
-}
-
-/** Each chip's colour after its paint-slot link (a missing slot keeps the chip's own colour). */
-export function chipColours(t: Terrazzo, paintSlots: { id: string; colour: string }[] | undefined): string[] {
-  return t.chips.map(c => (c.paint && paintSlots?.find(s => s.id === c.paint)?.colour) || c.colour);
 }
 
 /** How far below the piece top a material's surface reaches (mm): terrazzo's relief, plus its air holes' 0.5 mm. */
