@@ -39,9 +39,12 @@ export function packVeins(net: VeinNetwork, reach: number | ((widthMm: number, t
     for (let k = 4; k < p.length; k += 4) {
       const ax0 = p[k - 4], ay0 = p[k - 3], bx0 = p[k], by0 = p[k + 1];
       const sx = Math.floor(ax0 / W) * W, sy = Math.floor(ay0 / H) * H;
+      const ax1 = ax0 - sx, ay1 = ay0 - sy, bx1 = bx0 - sx, by1 = by0 - sy;
       const r = reachOf(Math.max(p[k - 2], p[k + 2]), v.tier);
-      for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
-        const ax = ax0 - sx + ox * W, ay = ay0 - sy + oy * H, bx = bx0 - sx + ox * W, by = by0 - sy + oy * H;
+      const ox0 = Math.ceil(-(Math.max(ax1, bx1) + r) / W), ox1 = Math.floor((W - (Math.min(ax1, bx1) - r)) / W);
+      const oy0 = Math.ceil(-(Math.max(ay1, by1) + r) / H), oy1 = Math.floor((H - (Math.min(ay1, by1) - r)) / H);
+      for (let oy = oy0; oy <= oy1; oy++) for (let ox = ox0; ox <= ox1; ox++) {
+        const ax = ax1 + ox * W, ay = ay1 + oy * H, bx = bx1 + ox * W, by = by1 + oy * H;
         const x0 = Math.max(0, Math.floor((Math.min(ax, bx) - r) / bw)), x1 = Math.min(nx - 1, Math.floor((Math.max(ax, bx) + r) / bw));
         const y0 = Math.max(0, Math.floor((Math.min(ay, by) - r) / bh)), y1 = Math.min(ny - 1, Math.floor((Math.max(ay, by) + r) / bh));
         if (x0 > x1 || y0 > y1) continue;

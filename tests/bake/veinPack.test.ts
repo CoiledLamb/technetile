@@ -61,4 +61,22 @@ describe('packVeins', () => {
     }
     expect([...tiers].sort()).toEqual([0, 1, 2]);
   });
+  test('small wrapping slab with reach > slab size packs periodic copies beyond ±1', () => {
+    const small: [number, number] = [150, 150];
+    const net = { slabMm: small, veins: [{ tier: 0 as const, pts: Float64Array.from([70, 70, 30, 1, 80, 75, 30, 1]) }] };
+    const reach = 260; // > 1.7× slab width, so ±2 periodic copies still reach [0, 150)
+    const pk = packVeins(net, reach, 50);
+    const { nx, ny, starts, items } = pk.grid;
+    expect(pk.count).toBeGreaterThan(9); // proves copies outside [-1, 1]² were emitted
+    const rng = mulberry32(99);
+    for (let n = 0; n < 300; n++) {
+      const x = rng() * small[0], y = rng() * small[1];
+      const b = Math.min(ny - 1, Math.floor(y / (small[1] / ny))) * nx + Math.min(nx - 1, Math.floor(x / (small[0] / nx)));
+      const listed = new Set(items.subarray(starts[b], starts[b + 1]));
+      for (let i = 0; i < pk.count; i++) {
+        const half = Math.max(pk.segs[8 * i + 4], pk.segs[8 * i + 5]) / 2;
+        if (segDist(x, y, pk.segs, i) <= reach + half) expect(listed.has(i)).toBe(true);
+      }
+    }
+  });
 });

@@ -202,22 +202,26 @@ export function packPieces(arr: Arrangement, extentMm: [number, number], m: Marb
     for (const f of pp.faces) pieceOf[f] = id;
     shift[pieces[id].root] = [0, 0];
   });
-  // Walk groove and inlay edges from each root: shift(T2) − shift(T1) = o1 − o2 (as classes.ts).
-  const links: { a: number; b: number; d: IVec }[] = [];
+  // Walk groove and inlay edges from each root via BFS: shift(T2) − shift(T1) = o1 − o2 (as classes.ts).
+  const adj: { to: number; d: IVec }[][] = Array.from({ length: torus.faces.length }, () => []);
   torus.edges.forEach((e, k) => {
     if ((classified.edgeRoles[k] ?? 'joint') === 'joint') return;
     for (const pc of e.pieces) {
       const f1 = planar.faceOfHalf[2 * pc.edge], f2 = planar.faceOfHalf[2 * pc.edge + 1];
       if (f1 < 0 || f2 < 0) continue;
       const o1 = offOf[f1], o2 = offOf[f2];
-      links.push({ a: faceOf[f1], b: faceOf[f2], d: [o1[0] - o2[0], o1[1] - o2[1]] });
+      const a = faceOf[f1], b = faceOf[f2];
+      adj[a].push({ to: b, d: [o1[0] - o2[0], o1[1] - o2[1]] });
+      adj[b].push({ to: a, d: [o2[0] - o1[0], o2[1] - o1[1]] });
     }
   });
-  for (let changed = true; changed;) {
-    changed = false;
-    for (const { a, b, d } of links) {
-      if (shift[a] && !shift[b]) { shift[b] = [shift[a][0] + d[0], shift[a][1] + d[1]]; changed = true; }
-      else if (shift[b] && !shift[a]) { shift[a] = [shift[b][0] - d[0], shift[b][1] - d[1]]; changed = true; }
+  const queue = pieces.map(p => p.root);
+  for (let head = 0; head < queue.length; head++) {
+    const a = queue[head], sa = shift[a];
+    for (const { to, d } of adj[a]) {
+      if (shift[to]) continue;
+      shift[to] = [sa[0] + d[0], sa[1] + d[1]];
+      queue.push(to);
     }
   }
 
@@ -301,13 +305,14 @@ export function packPieces(arr: Arrangement, extentMm: [number, number], m: Marb
   const ny = Math.min(MAX_BINS, Math.max(1, Math.ceil(Ey / size0)));
   const bw = Ex / nx, bh = Ey / ny, half = 0.5 * Math.hypot(bw, bh);
   const overflow = curveOverflow(all.map(e => e.c), per);
+  const tie = tieMm(extentMm);
   // A first guess at the farthest any point lies from an edge; doubled until every bin's reach fits.
   const maxArea = torus.faces.reduce((m2, f) => Math.max(m2, f.areaMm2), 0);
   for (let pad = 0.5 * Math.min(cellMm, Math.sqrt(maxArea)) + 2 * half + overflow + bw + bh; ; pad *= 2) {
 
     const ecopy: number[] = [], side: number[] = [];
     const box: number[] = []; // per edge copy: x0, y0, x1, y1 (mm)
-    for (const [i, j] of periodCopies(per, [-pad, -pad], [Ex + pad, Ey + pad], Infinity)) {
+    for (const [i, j] of periodCopies(per, [-pad - overflow, -pad - overflow], [Ex + pad + overflow, Ey + pad + overflow], Infinity)) {
       const v: Vec2 = [i * A[0] + j * B[0], i * A[1] + j * B[1]];
       for (const { c, role, pe } of all) {
         const t = translate(c, v);
@@ -365,7 +370,7 @@ export function packPieces(arr: Arrangement, extentMm: [number, number], m: Marb
         }
         if (best <= ring * Math.min(bw, bh) || ring > Math.max(gnx, gny)) break;
       }
-      const R = best + 2 * half;
+      const R = best + 2 * half + tie + 1e-6;
       maxR = Math.max(maxR, R);
       const x0 = Math.max(0, Math.floor((cx - R) / bw) - gx0), x1 = Math.min(gnx - 1, Math.floor((cx + R) / bw) - gx0);
       const y0 = Math.max(0, Math.floor((cy - R) / bh) - gy0), y1 = Math.min(gny - 1, Math.floor((cy + R) / bh) - gy0);
@@ -384,7 +389,7 @@ export function packPieces(arr: Arrangement, extentMm: [number, number], m: Marb
       starts[b + 1] = items.length;
     }
 
-    if (maxR > pad) continue; // an edge copy beyond the pad could be some bin's candidate
+    if (maxR + overflow > pad) continue; // an edge copy beyond the pad could be some bin's candidate
     return {
       extentMm: [Ex, Ey], edges: Float32Array.from(ecopy), sides: Float32Array.from(side), count,
       instances: Float32Array.from(inst), instanceCount: inst.length / 8, pieceOfInstance, fallback: -1,

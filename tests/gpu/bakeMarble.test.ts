@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from 'vitest';
+import { WebGLRenderer } from 'three';
 import { createBaker, type MapName } from '../../src/bake/baker';
 import { edgeDist, instanceAt, packPieces } from '../../src/bake/pieces';
 import { slabSize } from '../../src/bake/veins';
@@ -218,6 +219,100 @@ describe('baker: marble', () => {
       });
     } catch (e) {
       expect(String(e)).toMatch(/bake data too large/);
+    }
+  }, T);
+
+  test('odd mip dimensions preserve marble alignment and mean across coarse levels', () => {
+    const built = builtOf(GREY_CUBE);
+    const m0 = marble({ ...MARBLE_PRESETS.carrara, variation: 0.3 });
+    // 191 stays odd down the chain (191 → 95 → 47 → 23 → 11 → 5); exact fractional downsampling must not drift.
+    withMaps(baker.bake({ built, surface: surf({ extent: [2, 2] }), sizePx: [256, 191], material: m0 }), m => {
+      const l0 = m.read('albedo', 0);
+      const meanR = (l: Level): number => {
+        let s = 0;
+        for (let q = 0; q < l.w * l.h; q++) s += l.data[4 * q];
+        return s / (l.w * l.h);
+      };
+      const baseMean = meanR(l0);
+      for (let k = 1; k <= 4; k++) {
+        const lk = m.read('albedo', k);
+        expect(Math.abs(meanR(lk) - baseMean), `level ${k}`).toBeLessThanOrEqual(0.015);
+        for (let i = 0; i < lk.data.length; i++) expect(Number.isFinite(lk.data[i])).toBe(true);
+      }
+      expect(() => m.read('albedo', 0.5)).toThrow(RangeError);
+    });
+  }, T);
+
+  test('wide veins at widthMm 40 bake cleanly and modulate surface roughness', () => {
+    const built = builtOf(GREY_CUBE);
+    const wide = marble({ veins: 1, branching: 1, widthMm: 40, contrast: 0.8, variation: 0, finish: 'polished' });
+    withMaps(baker.bake({ built, surface: surf({ extent: [2, 2], groutMm: 0, bevelMm: 0 }), sizePx: [128, 128], material: wide }), m => {
+      const sf = m.read('surface', 0);
+      let lo = Infinity, hi = -Infinity;
+      for (let q = 0; q < sf.w * sf.h; q++) {
+        const r = sf.data[4 * q + 1];
+        expect(Number.isFinite(r)).toBe(true);
+        lo = Math.min(lo, r);
+        hi = Math.max(hi, r);
+      }
+      expect(lo).toBeGreaterThanOrEqual(0.08 - 1e-3);
+      expect(hi).toBeGreaterThan(0.08 + 0.02); // veins raise roughness above polished base
+    });
+  }, T);
+
+  test('swirl combined with veins bakes deterministically with honed finish', () => {
+    const built = builtOf(GREY_CUBE);
+    const combo = marble({ ...MARBLE_PRESETS.verde, veins: 0.5, branching: 0.5, widthMm: 6, finish: 'honed', variation: 0.4 });
+    const run = () => withMaps(baker.bake({ built, surface: surf({ extent: [2, 2] }), sizePx: [128, 128], material: combo }), m => ({
+      albedo: m.read('albedo', 0),
+      surface: m.read('surface', 0),
+    }));
+    const a = run(), b = run();
+    expect(maxDiff(a.albedo, b.albedo)).toBe(0);
+    expect(maxDiff(a.surface, b.surface)).toBe(0);
+    for (let i = 0; i < a.albedo.data.length; i++) expect(Number.isFinite(a.albedo.data[i])).toBe(true);
+  }, T);
+
+  test('warm() resolves cleanly without leaving a render target bound', async () => {
+    const r = renderer();
+    const prev = r.getRenderTarget();
+    await baker.warm();
+    expect(r.getRenderTarget()).toBe(prev);
+  }, T);
+
+  test('cached marble fields survive WebGL context loss and restore identically', async () => {
+    const canvas = document.createElement('canvas');
+    const r = new WebGLRenderer({ canvas, antialias: false, depth: false, stencil: false });
+    const b = createBaker(r);
+    const waitEv = (type: string): Promise<void> => new Promise(res => canvas.addEventListener(type, e => { e.preventDefault(); res(); }, { once: true }));
+    try {
+      const built = builtOf(GREY_CUBE);
+      const reqs = [
+        { name: 'veined', material: marble({ ...MARBLE_PRESETS.carrara }) },
+        { name: 'swirl', material: marble({ ...MARBLE_PRESETS.verde }) },
+      ];
+      const readAll = () => reqs.map(({ material }) =>
+        withMaps(b.bake({ built, surface: surf({ extent: [2, 2] }), sizePx: [64, 64], material }), m => m.read('albedo', 0)));
+      const before = readAll();
+
+      const ext = r.getContext().getExtension('WEBGL_lose_context');
+      expect(ext).not.toBeNull();
+      const lost = waitEv('webglcontextlost');
+      ext!.loseContext();
+      await lost;
+      await new Promise(res => setTimeout(res, 0));
+      const back = waitEv('webglcontextrestored');
+      ext!.restoreContext();
+      await back;
+
+      const after = readAll();
+      reqs.forEach(({ name }, i) => {
+        expect(maxDiff(after[i], before[i]), name).toBe(0);
+      });
+    } finally {
+      b.dispose();
+      r.dispose();
+      r.forceContextLoss();
     }
   }, T);
 });
