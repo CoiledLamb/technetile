@@ -7,6 +7,7 @@
     "lib": ["ES2022", "DOM"],
     "noEmit": true,
     "skipLibCheck": true,
+    "resolveJsonModule": true,
     "types": []
   },
   "include": ["src", "tests", "dev", "vitest.config.ts", "vitest.browser.config.ts"]

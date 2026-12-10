@@ -1,0 +1,139 @@
+{
+  "version": 2,
+  "id": "coloured-field",
+  "name": "coloured field",
+  "about": "a mid, coloured ground with lighter and darker pieces, two or three families that often sit far apart",
+  "evidence": [
+    "reference pilot 2026-12-08 (spec §14): printed plates and older tiles use mid coloured grounds"
+  ],
+  "ground": {
+    "band": "mid",
+    "chroma": {
+      "strict": [
+        0.06,
+        0.12
+      ],
+      "loose": [
+        0.04,
+        0.15
+      ]
+    }
+  },
+  "bands": {
+    "light": {
+      "strict": [
+        0.84,
+        0.9
+      ],
+      "loose": [
+        0.8,
+        0.92
+      ]
+    },
+    "mid-light": {
+      "strict": [
+        0.72,
+        0.78
+      ],
+      "loose": [
+        0.68,
+        0.8
+      ]
+    },
+    "mid": {
+      "strict": [
+        0.58,
+        0.66
+      ],
+      "loose": [
+        0.54,
+        0.7
+      ]
+    },
+    "mid-dark": {
+      "strict": [
+        0.46,
+        0.54
+      ],
+      "loose": [
+        0.42,
+        0.58
+      ]
+    },
+    "dark": {
+      "strict": [
+        0.32,
+        0.4
+      ],
+      "loose": [
+        0.28,
+        0.44
+      ]
+    }
+  },
+  "mids": {
+    "strict": [
+      1,
+      3
+    ],
+    "loose": [
+      1,
+      3
+    ]
+  },
+  "hues": {
+    "families": {
+      "strict": [
+        2,
+        3
+      ],
+      "loose": [
+        1,
+        4
+      ]
+    },
+    "spacing": "free",
+    "familyWidth": {
+      "strict": 12,
+      "loose": 25
+    },
+    "wells": 0.6,
+    "farSecond": 0.6
+  },
+  "chroma": {
+    "body": {
+      "strict": [
+        0.08,
+        0.14
+      ],
+      "loose": [
+        0.04,
+        0.17
+      ]
+    }
+  },
+  "accent": {
+    "count": {
+      "strict": [
+        0,
+        1
+      ],
+      "loose": [
+        0,
+        2
+      ]
+    },
+    "band": "light",
+    "chroma": [
+      0.12,
+      0.18
+    ]
+  },
+  "neighbours": {
+    "minDL": {
+      "strict": 0.12,
+      "loose": 0.08
+    }
+  },
+  "separator": "dark"
+}
