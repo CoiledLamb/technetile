@@ -80,8 +80,10 @@ button:focus-visible, .popover button:focus-visible { outline: 1px solid var(--t
 .row.two > .pre:nth-child(2) > input { padding-right: 6px; }
 /* The bevel picker: the current glyph opens the menu of all of them, under the row's fields. */
 .bevrow { position: relative; }
-.bevpick { width: 100%; gap: 4px; }
-.bevpick > i { font-style: normal; font-size: 11px; color: var(--label); }
+/* The glyph sits dead centre; the ▾ hangs at the right edge so it doesn't pull the glyph off centre. */
+.bevpick { position: relative; width: 100%; }
+.bevpick > .cur, .bevpick .icon { display: flex; }
+.bevpick > i { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); font-style: normal; font-size: 11px; color: var(--label); }
 .k-seg.bevels { position: absolute; left: 70px; right: 0; top: 100%; margin-top: 2px; z-index: 3; background: var(--ground); }
 .k-seg.bevels > .k-btn { padding: 0; }
 .side input[type=number], .side select {
@@ -98,7 +100,14 @@ button:focus-visible, .popover button:focus-visible { outline: 1px solid var(--t
 .presets .tabs .icon, .presets .acts .icon { display: inline-flex; vertical-align: middle; }
 .presets .tabs .icon svg, .presets .acts .icon svg { display: block; }
 .presets .tabs .yours[aria-pressed="true"] .icon path { fill: currentColor; }
-.k-seg.frac > .k-btn, .side select.frac { font-size: 18px; line-height: 1; }
+.side select.frac { font-size: 18px; line-height: 1; }
+/* A fraction drawn alike for every denominator: small numerator up, slash, denominator down. */
+.fr { display: inline-flex; align-items: center; height: 20px; font-size: 12px; line-height: 1; }
+.fr sup { align-self: flex-start; vertical-align: 0; }
+.fr sub { align-self: flex-end; vertical-align: 0; }
+.fr i { font-style: normal; font-size: 16px; margin: 0 -1px; color: var(--label); }
+.deg { position: relative; }
+.deg::after { content: "°"; position: absolute; left: 100%; }
 /* Tabs, search and grid run full-bleed: the sidebar's edges frame them; the action row keeps the inset. */
 .grp.presets { padding: 0 0 12px; container-type: inline-size; }
 .presets .tabs { display: flex; border-bottom: 1px solid var(--rule); }
