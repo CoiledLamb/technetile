@@ -70,7 +70,7 @@ export function createPaintPanel(host: HTMLElement, d: PaintPanelDeps): PaintPan
         const r = d.recipe();
         if (m === material) { d.focusCanvas(); return; }
         // Turning stone starts at the stone's own base colour (no tint); the swatch tints it from there.
-        d.commit(setSlot(r, id, m === 'stone' ? { material: m, colour: (r.material ?? MARBLE_DEFAULT).colours.base } : { material: m }));
+        d.commit(setSlot(r, id, m === 'stone' ? { material: m, colour: r.material?.type === 'terrazzo' ? r.material.binder.colour : (r.material ?? MARBLE_DEFAULT).colours.base } : { material: m }));
         d.focusCanvas();
       });
       seg.append(b);

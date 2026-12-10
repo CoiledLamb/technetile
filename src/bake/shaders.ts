@@ -2,6 +2,7 @@
 // fragment's gl_FragCoord is its texel centre, row 0 at mm y 0. Units are mm throughout.
 
 import { OKLAB_LIB, SWIRL_GRADE } from './swirl';
+import { STONE_TINT_LIB } from './oklab';
 import { AO_RADIUS_MM, GROOVE_DEPTH_MM, GROOVE_W_MM, INLAY_W_MM } from '../editor/surface';
 
 /** The marble's vein box filter is at most this wide (mm); a coarser texel averages more sub-samples instead. */
@@ -22,7 +23,7 @@ export const PROFILE = { square: 0, chamfer: 1, round: 2, pillow: 3, cove: 4, og
  * Shared edge-bin declarations and distance / strip-box helpers used by both the base pass and
  * marble passes. Bevel profile integrals stay in BASE_FRAG so marble shaders don't compile them.
  */
-const EDGE_DIST_LIB = /* glsl */ `
+export const EDGE_DIST_LIB = /* glsl */ `
 precision highp float;
 precision highp int;
 precision highp sampler2D;
@@ -199,7 +200,7 @@ void main() {
  * Periodic value noise on a slab, using integer modulo wrapping so negative offsets (e.g. near a
  * periodic seam) never produce float mod == n or negative float-to-uint UB.
  */
-const PNOISE_LIB = /* glsl */ `
+export const PNOISE_LIB = /* glsl */ `
 uniform uint uSeed;
 
 uint hash3(uint x, uint y, uint z) {
@@ -228,7 +229,7 @@ float pnoise(vec2 q, vec2 slab, float cellMm, uint s) { return pnoise(q, slab, v
  * uOne is always 1: loop bounds read from a uniform stay loops, where D3D's compiler would unroll
  * constant bounds and take seconds over it.
  */
-const FIELD_NOISE_LIB = `${PNOISE_LIB}
+export const FIELD_NOISE_LIB = `${PNOISE_LIB}
 uniform int uOne;
 
 // Octaves of pnoise, each half the cell of the last, in 0–1.
@@ -258,11 +259,12 @@ float cellGap(vec2 q, vec2 slab, float cellMm, uint sd) {
 `;
 
 /**
- * Shared physical-piece lookup and grout/inlay weighting harness for stone surface passes.
+ * Shared physical-piece lookup and grout/inlay weighting harness for stone surface passes (marble and terrazzo;
+ * needs OKLAB_LIB before it).
  * Piece edges, sides, and instance records are packed into one RGBA32F texture (uPData) at offsets
  * uPSidesOff and uPInstOff to stay well under D3D11's 16-sampler ceiling.
  */
-const PIECE_LIB = /* glsl */ `
+export const PIECE_LIB = /* glsl */ `
 uniform vec2 uExtentMm;
 uniform sampler2D uPData;   // packed RGBA32F: edges [0..), sides [uPSidesOff..), instances [uPInstOff..)
 uniform isampler2D uPIdx;   // the piece grid's starts, then its items from uPItemsOff
@@ -488,7 +490,8 @@ const int NEAR = 16;
  * - `{ swirl: true, veins: true }`: swirl with overlaid veins (11 samplers, compiled on demand).
  *
  * Paint (roadmap 4b): from texel uPPaintOff of uPData, one texel per instance: (linear rgb, 1) for a
- * plain slot, its flat colour; (tint, 0) for stone, the stone times the tint per channel (1 unpainted).
+ * plain slot, its flat colour; (tint, 0) for stone, the stone moved toward the slot's colour in OKLab
+ * (stoneTintLab, src/bake/oklab.ts; (1, 0, 0) unpainted).
  * Compiled with FLAT (every piece plain, no stone anywhere), the stone code is left out.
  */
 export function buildMarbleFrag(opts: { swirl: boolean; veins: boolean }): string {
@@ -529,7 +532,7 @@ vec3 groundAt(vec2 q, bool w, out vec3 fv) {
   return mix(col, uVeinCol, fv.g * gContrast * 0.85);
 }`;
 
-  return `${EDGE_DIST_LIB}${veins ? PNOISE_LIB : ''}${OKLAB_LIB}${swirl ? SWIRL_GRADE : ''}${PIECE_LIB}
+  return `${EDGE_DIST_LIB}${veins ? PNOISE_LIB : ''}${OKLAB_LIB}${STONE_TINT_LIB}${swirl ? SWIRL_GRADE : ''}${PIECE_LIB}
 // Two slab networks: 0 on the slab, 1 periodic on the extent (for pieces that wrap the texture).
 uniform vec2 uSlab, uSlab1;
 ${veins ? 'uniform vec3 uVeinCol, uFineCol;' : ''}
@@ -558,7 +561,7 @@ void main() {
   vec3 fT = vec3(0.0);
   bool fWr = false;
   float fMul = 1.0, fRoughOff = 0.0;
-  vec4 fPt = vec4(1.0, 1.0, 1.0, 0.0);
+  vec4 fPt = vec4(1.0, 0.0, 0.0, 0.0);
   ${veins ? 'bool useNear = false;\n  int near[NEAR];\n  int nn = 0;\n  vec2 qc = vec2(0.0), qm = vec2(0.0);' : ''}
   vec4 sum = vec4(0.0);
   // Step −1 inspects the texel centre: hoists per-piece data, trig, variation, and (for veined fine
@@ -659,7 +662,7 @@ void main() {
         float a = 3.14159265 * t.z;
         shade = 0.05 * uVariation * clamp(dot(pe - jj.yz, vec2(cos(a), sin(a))) / 300.0, -1.0, 1.0);
       }
-      m.rgb = applyPieceTone(m.rgb * pt.rgb, 1.0 + 0.08 * uVariation * inst.w + shade, t, uVariation);
+      m.rgb = applyPieceTone(stoneTintLab(m.rgb, pt.rgb), 1.0 + 0.08 * uVariation * inst.w + shade, t, uVariation);
       m.a = clamp(m.a + 0.075 * uVariation * inst.w, 0.0, 1.0);
     }
     sum += wt * m;
@@ -668,8 +671,8 @@ void main() {
   vec4 outCol = sum / float(n);
   // applyPieceTone is homogeneous of degree 1 in positive linear scale (piece weight), so applying
   // it once after the sub-sample average is exact wrt grout weights while avoiding 16× OKLab work.
-  // A stone slot's tint is a per-channel scale, so it too can go on after the average.
-  if (fast && fPt.w < 0.5 && dot(outCol.rgb, vec3(1.0)) > 0.0) outCol.rgb = applyPieceTone(outCol.rgb * fPt.rgb, fMul, fT, uVariation);
+  // A stone slot's OKLab tint is homogeneous of degree 1 in the same way, so it too can go on after the average.
+  if (fast && fPt.w < 0.5 && dot(outCol.rgb, vec3(1.0)) > 0.0) outCol.rgb = applyPieceTone(stoneTintLab(outCol.rgb, fPt.rgb), fMul, fT, uVariation);
   pc_fragColor = outCol;
 }
 `;
@@ -847,7 +850,16 @@ vec4 base() { return texelFetch(uBase, ivec2(gl_FragCoord.xy), 0); }
 `;
 
 export const HEIGHT_FRAG = `${FETCH}
-void main() { pc_fragColor = vec4(base().r, 0.0, 0.0, 1.0); }`;
+#ifdef RELIEF
+uniform sampler2D uRelief; // terrazzo: each texel's height offset on the pieces (mm, already weighted by them)
+#endif
+void main() {
+#ifdef RELIEF
+  pc_fragColor = vec4(base().r + texelFetch(uRelief, ivec2(gl_FragCoord.xy), 0).r, 0.0, 0.0, 1.0);
+#else
+  pc_fragColor = vec4(base().r, 0.0, 0.0, 1.0);
+#endif
+}`;
 
 /** Albedo (linear RGB) and surface (G roughness, B metal) from the base pass's material weights. */
 export const ALBEDO_FRAG = `${FETCH}

@@ -1,7 +1,7 @@
 // The recipe: what the editor saves, shares and undoes. Pure data, no DOM.
 
 import { normalizeSeq, validateGeometry, type Geometry, type LatticeType, type SnapDensity } from '../kernel/index';
-import { parseMaterial, type Marble } from './material';
+import { parseMaterial, type Material } from './material';
 import { parsePaint, type Paint } from './paint';
 import { DEFAULT_SURFACE, parseSurface, type Surface } from './surface';
 
@@ -10,7 +10,7 @@ import { DEFAULT_SURFACE, parseSurface, type Surface } from './surface';
  * `circleSteps`: polar snaps, N points round every full circle (see editor/snaps.ts polarSnaps).
  * Absent: the lattice's own steps only (8 on □, 12 on △ and ⬡), which the kernel always offers.
  */
-export interface Recipe { version: 1; geometry: Geometry; snapDensity: SnapDensity; surface: Surface; material?: Marble; circleSteps?: number; paint?: Paint }
+export interface Recipe { version: 1; geometry: Geometry; snapDensity: SnapDensity; surface: Surface; material?: Material; circleSteps?: number; paint?: Paint }
 
 export const MIN_CIRCLE_STEPS = 3;
 export const MAX_CIRCLE_STEPS = 36;

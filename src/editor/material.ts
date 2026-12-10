@@ -2,6 +2,10 @@
 
 import type { Recipe } from './recipe';
 import { srgbToLinear } from './srgb';
+import { parseTerrazzo, sameTerrazzo, type Terrazzo } from './terrazzo';
+
+/** A recipe's material: veined marble or terrazzo. */
+export type Material = Marble | Terrazzo;
 
 export type Finish = 'polished' | 'honed';
 export interface Marble {
@@ -95,9 +99,10 @@ const unit = (x: unknown): x is number => isNum(x) && x >= 0 && x <= 1;
 const isColour = (x: unknown): x is string => typeof x === 'string' && /^#[0-9a-fA-F]{6}$/.test(x);
 
 /** `undefined` is no material; anything malformed is refused. Never throws. */
-export function parseMaterial(x: unknown): { material: Marble | null } | { error: string } {
+export function parseMaterial(x: unknown): { material: Material | null } | { error: string } {
   const bad = { error: 'bad material' };
   if (x === undefined) return { material: null };
+  if (isObject(x) && x.type === 'terrazzo') { const t = parseTerrazzo(x); return t ? { material: t } : bad; }
   if (!isObject(x) || x.type !== 'marble') return bad;
   const { seed, veins, widthMm, branching, flowDeg, alignment, cloud, finish, colours } = x;
   // grain, contrast, fracture, wash, streak, swirl, balance, busy, variation and tones came after the first marble recipes: absent reads as the default.
@@ -128,8 +133,10 @@ export function parseMaterial(x: unknown): { material: Marble | null } | { error
   };
 }
 
-export function sameMaterial(a: Marble | null, b: Marble | null): boolean {
+export function sameMaterial(a: Material | null, b: Material | null): boolean {
   if (a === null || b === null) return a === b;
+  if (a.type !== b.type) return false;
+  if (a.type === 'terrazzo' || b.type === 'terrazzo') return sameTerrazzo(a as Terrazzo, b as Terrazzo);
   return a.seed === b.seed && a.veins === b.veins && a.widthMm === b.widthMm && a.branching === b.branching
     && a.flowDeg === b.flowDeg && a.alignment === b.alignment && a.cloud === b.cloud
     && a.grain === b.grain && a.contrast === b.contrast && a.fracture === b.fracture && a.wash === b.wash && a.streak === b.streak && a.swirl === b.swirl && a.balance === b.balance && a.busy === b.busy && a.variation === b.variation && a.finish === b.finish
@@ -155,7 +162,7 @@ export function linearColour(hex: string): [number, number, number] {
 /** The patch a material control commits; `null` removes the material (type none). Errors are terse, for under the row. */
 export function setMaterial(r: Recipe, patch: Partial<Omit<Marble, 'type' | 'colours'>> & { colours?: Partial<Marble['colours']> } | null): { recipe: Recipe } | { error: string } {
   if (patch === null) { const { material: _m, ...rest } = r; return { recipe: rest }; }
-  const cur = r.material ?? MARBLE_DEFAULT;
+  const cur = r.material?.type === 'marble' ? r.material : MARBLE_DEFAULT;
   const next: Marble = { ...cur, ...patch, type: 'marble', colours: { ...cur.colours, ...patch.colours } };
   if (patch.widthMm !== undefined && !(isNum(patch.widthMm) && patch.widthMm >= WIDTH_MM[0] && patch.widthMm <= WIDTH_MM[1])) return { error: `${WIDTH_MM[0]}–${WIDTH_MM[1]} mm` };
   if (patch.flowDeg !== undefined && !(isNum(patch.flowDeg) && patch.flowDeg >= 0 && patch.flowDeg < 180)) return { error: '0–180°' };
