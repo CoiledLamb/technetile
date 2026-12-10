@@ -6,6 +6,7 @@
 // aria-labels and native titles.
 
 import { icon } from './icons';
+import { el } from './kit';
 import { slotName, tabOrder, TABS, type BuiltinSlot, type SlotId, type Tab, type View } from '../editor/slots';
 import type { Session } from './session';
 import type { SlotStore } from './slotStore';
@@ -28,13 +29,7 @@ export interface Presets {
 }
 
 export function createPresets(d: PresetsDeps): Presets {
-  const mk = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text = ''): HTMLElementTagNameMap[K] => {
-    const e = document.createElement(tag);
-    e.className = cls;
-    e.textContent = text;
-    if (tag === 'button') (e as HTMLButtonElement).type = 'button';
-    return e;
-  };
+  const mk = el;
   const named = (b: HTMLButtonElement, name: string, text: string): HTMLButtonElement => {
     b.setAttribute('aria-label', name);
     b.title = name;
@@ -85,11 +80,11 @@ export function createPresets(d: PresetsDeps): Presets {
 
   const grid = mk('div', 'grid');
 
-  const saveBtn = named(mk('button', 'act'), 'save as new', '');
-  const renameBtn = named(mk('button', 'act'), 'rename', '');
-  const deleteBtn = named(mk('button', 'act'), 'delete', '');
-  const backupBtn = named(mk('button', 'act file'), 'back up presets', '');
-  const loadBtn = named(mk('button', 'act'), 'load presets', '');
+  const saveBtn = named(mk('button', 'k-btn act'), 'save as new', '');
+  const renameBtn = named(mk('button', 'k-btn act'), 'rename', '');
+  const deleteBtn = named(mk('button', 'k-btn k-danger act'), 'delete', '');
+  const backupBtn = named(mk('button', 'k-btn act file'), 'back up presets', '');
+  const loadBtn = named(mk('button', 'k-btn act'), 'load presets', '');
   saveBtn.append(icon('save-new')); renameBtn.append(icon('rename')); deleteBtn.append(icon('delete'));
   backupBtn.append(icon('backup')); loadBtn.append(icon('load'));
   const actions = mk('div', 'acts');

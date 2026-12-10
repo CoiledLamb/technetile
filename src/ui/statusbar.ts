@@ -109,6 +109,7 @@ export function createStatusbar(d: StatusbarDeps): Statusbar {
   const chanBtns = new Map<Channel, HTMLButtonElement>();
   for (const { ch, label, key, name } of CHANNELS) {
     const b = mk('button', '', label);
+    b.append(kbd(key));
     b.setAttribute('aria-label', name);
     b.title = `${name} (${key})`;
     b.addEventListener('click', () => { d.onChannel(ch); d.focusCanvas(); });
@@ -119,6 +120,7 @@ export function createStatusbar(d: StatusbarDeps): Statusbar {
   setChannel('lit');
 
   const sym = mk('b', 'sb-sym');
+  sym.title = 'symmetry: C rotations only, D with mirrors, number = rotation order';
   const warnBtn = mk('button', 'sb-warn');
   warnBtn.addEventListener('click', () => {
     const w = nextWarning(warns, lastCls);
@@ -129,6 +131,7 @@ export function createStatusbar(d: StatusbarDeps): Statusbar {
   });
   const noteBtn = mk('button', 'sb-notes');
   const ms = mk('span', 'sb-ms');
+  ms.title = 'how long the last build took';
   const read = mk('div', 'read');
   read.append(sym, warnBtn, noteBtn, ms);
   const panel = mk('div', 'sb-panel');

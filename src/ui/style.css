@@ -152,13 +152,8 @@ button:focus-visible, .popover button:focus-visible { outline: 1px solid var(--t
 .presets .thumb[aria-pressed="true"] { background: var(--tint); box-shadow: inset 0 0 0 2px var(--accent); }
 .presets .thumb.edited::after { content: ""; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .presets .acts { display: flex; gap: 6px; margin-top: 12px; padding: 0 16px; }
-.presets .acts button, .presets .acts input {
-  height: 30px; margin: 0; padding: 0 8px; border: 1px solid var(--rule); background: var(--ground); cursor: pointer;
-}
-.presets .acts input { flex: 1; min-width: 0; cursor: text; }
+.presets .acts input { flex: 1; min-width: 0; height: 30px; margin: 0; padding: 0 8px; border: 1px solid var(--rule); background: var(--ground); }
 .presets .acts .file { margin-left: auto; }
-.presets .acts button:hover { background: var(--rule); }
-.presets .acts button[aria-pressed="true"] { background: transparent; color: var(--warn); box-shadow: inset 0 0 0 2px var(--warn); }
 .sd-err { color: var(--warn); margin: 2px 0 6px 70px; }
 
 /* Canvas */
@@ -210,6 +205,8 @@ button:focus-visible, .popover button:focus-visible { outline: 1px solid var(--t
 .bar .icon svg { display: block; }
 .bar kbd { color: var(--line); margin-left: 5px; font: inherit; }
 .bar button[aria-pressed="true"] kbd { color: var(--accent); }
+.stage-head kbd { color: var(--line); margin-left: 5px; font: inherit; }
+.stage-head button[aria-pressed="true"] kbd { color: var(--accent); }
 .read { flex: 1; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 4px 14px; padding: 4px 12px; color: var(--line); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .read b { color: var(--text); font-weight: 500; }
 .read button { height: 24px; margin: 0; padding: 0 6px; cursor: pointer; border: 1px solid transparent; background: none; }
@@ -258,16 +255,10 @@ button:focus-visible, .popover button:focus-visible { outline: 1px solid var(--t
 .export-panel { position: absolute; top: 0; right: 0; z-index: 3; width: 260px; max-width: 100%; padding: 8px; display: grid; gap: 8px; background: var(--panel); border: 1px solid var(--rule); border-top: 0; }
 .export-panel[hidden] { display: none; }
 .export-panel .ex-head { color: var(--label); }
-.export-panel .ex-row { display: flex; flex-wrap: wrap; }
-.export-panel .ex-row { gap: 0; }
-.export-panel .ex-row button { flex: 1 0 auto; height: 28px; padding: 0 6px; border: 1px solid var(--rule); margin: 0 -1px 0 0; background: var(--ground); cursor: pointer; }
-.export-panel .ex-row button[aria-pressed="true"] { background: var(--tint); color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
 .export-panel .ex-size, .export-panel .ex-note { color: var(--line); }
 .export-panel .ex-folder { display: flex; gap: 8px; align-items: center; color: var(--label); }
-.export-panel .ex-folder[hidden], .export-panel .ex-square[hidden] { display: none; }
-.export-panel .ex-folder input { flex: 1; min-width: 0; height: 26px; padding: 0 6px; background: var(--ground); color: var(--text); border: 1px solid var(--rule); font: inherit; }
-.export-panel .ex-square { height: 28px; border: 1px solid var(--rule); background: var(--ground); cursor: pointer; }
-.export-panel .ex-square[aria-pressed="true"] { background: var(--tint); color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.export-panel .ex-folder[hidden] { display: none; }
+.export-panel .ex-folder input { flex: 1; min-width: 0; height: 30px; padding: 0 6px; background: var(--ground); color: var(--text); border: 1px solid var(--rule); font: inherit; }
 .export-panel .ex-go { height: 32px; background: var(--accent); color: var(--on-accent); border: 0; cursor: pointer; }
 .export-panel .ex-go:disabled { opacity: 0.5; cursor: default; }
 .export-panel .ex-status:empty { display: none; }
