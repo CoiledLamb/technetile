@@ -2,8 +2,9 @@
 // kept, and the terrazzo pass, which shades each sub-sample from it. Its own small programs: they share
 // the piece lookup with the marble pass but none of its vein, field or swirl code.
 
-import { OKLAB_LIB } from './oklab';
-import { EDGE_LIB, NOISE_LIB, PIECE_LIB } from './shaders';
+import { STONE_TINT_LIB } from './oklab';
+import { EDGE_DIST_LIB, FIELD_NOISE_LIB, PIECE_LIB } from './shaders';
+import { OKLAB_LIB } from './swirl';
 
 /** The three chip tiers as multiples of the size dial (the biggest tier). From Cleo's scans: size modes about
  *  11 / 6 / 3 mm holding 0.75 / 0.22 / 0.03 of the chip area. */
@@ -72,7 +73,7 @@ void voro(vec2 x, vec2 slab, vec2 n, uint s, float a, out vec2 fc, out vec2 mg, 
  * rounded toward an ellipse by the shape dial, roughened along its edge when sharp, and dropped by its rank
  * against the density (whole chips, never faded).
  */
-export const CHIP_FIELD_FRAG = `${NOISE_LIB}
+export const CHIP_FIELD_FRAG = `${FIELD_NOISE_LIB}
 precision highp float;
 uniform vec2 uSlab, uFieldN;
 uniform float uSize, uSpread, uDensity, uShape, uGap;
@@ -161,7 +162,10 @@ void main() {
  * sand grain, chip dust and air holes. Out: (Σ w·rgb, Σ w·roughness) / n, linear; compiled with RELIEF instead
  * (Σ w·height offset in mm, 0, 0, 0) / n: chips stand proud, holes sink.
  */
-export const TERRAZZO_FRAG = `${EDGE_LIB}${NOISE_LIB}${PIECE_LIB}${OKLAB_LIB}
+export const TERRAZZO_FRAG = `${EDGE_DIST_LIB}${FIELD_NOISE_LIB}${OKLAB_LIB}${STONE_TINT_LIB}${PIECE_LIB}
+uniform int uPPaintOff;              // paint: one texel per instance, as the marble pass's
+uniform float uPlainRough;
+vec4 pPaint(int ix) { return texelFetch(uPData, at(uPPaintOff + ix, uPDataW), 0); }
 uniform vec2 uSlab, uSlab1;          // the chip slab, and the extent (poured, wrapping pieces)
 uniform sampler2D uChipF, uChipF1;   // their chip fields
 uniform vec2 uChipN, uChipN1;        // texels a side
@@ -274,17 +278,17 @@ void main() {
     }
     if (jj.x < 0.0) continue;
     int ix = int(jj.x + 0.5);
-    vec4 pt = texelFetch(uPInst, at(uPPaintOff + ix, uPInstW), 0);
+    vec4 pt = pPaint(ix);
 #ifdef RELIEF
     if (pt.w > 0.5) continue;
 #else
     if (pt.w > 0.5) { sum += wt * vec4(pt.rgb, uPlainRough); continue; }
 #endif
-    vec4 inst = texelFetch(uPInst, at(2 * ix, uPInstW), 0);
-    vec4 i2 = texelFetch(uPInst, at(2 * ix + 1, uPInstW), 0);
+    vec4 inst = pInst(2 * ix);
+    vec4 i2 = pInst(2 * ix + 1);
     bool wr = uPoured == 1 || i2.x > 0.5;
     vec2 slab = wr ? uSlab1 : uSlab;
-    vec2 q = mod(uPoured == 1 ? pe : windowAt(inst, pe, jj.yz), slab);
+    vec2 q = mod(uPoured == 1 ? pe : windowAtRot(inst.xy, vec2(cos(inst.z), sin(inst.z)), pe, jj.yz), slab);
     float d, idf;
     vec2 rel;
     chipAt(q, wr, d, idf, rel);

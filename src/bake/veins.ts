@@ -49,7 +49,8 @@ function periodicNoise(seed: number, slab: [number, number], gx: number, gy: num
   for (let j = 0; j < gy; j++) for (let i = 0; i < gx; i++) v[j * gx + i] = hash32(seed, i, j) / 4294967296;
   return (x, y) => {
     const u = ((x / slab[0]) % 1 + 1) % 1 * gx, w = ((y / slab[1]) % 1 + 1) % 1 * gy;
-    const i = Math.floor(u), j = Math.floor(w), fu = smooth(u - i), fw = smooth(w - j);
+    const fi = Math.floor(u), fj = Math.floor(w), fu = smooth(u - fi), fw = smooth(w - fj);
+    const i = fi % gx, j = fj % gy;
     const i1 = (i + 1) % gx, j1 = (j + 1) % gy;
     const a = v[j * gx + i] + (v[j * gx + i1] - v[j * gx + i]) * fu;
     const b = v[j1 * gx + i] + (v[j1 * gx + i1] - v[j1 * gx + i]) * fu;
