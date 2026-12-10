@@ -105,7 +105,7 @@ button:focus-visible, .popover button:focus-visible { outline: 1px solid var(--t
 .fr { display: inline-flex; align-items: center; height: 20px; font-size: 12px; line-height: 1; }
 .fr sup { align-self: flex-start; vertical-align: 0; }
 .fr sub { align-self: flex-end; vertical-align: 0; }
-.fr i { font-style: normal; font-size: 16px; margin: 0 -1px; color: var(--label); }
+.fr .sl { font-size: 16px; margin: 0 -1px; color: var(--label); }
 .deg { position: relative; }
 .deg::after { content: "°"; position: absolute; left: 100%; }
 /* Tabs, search and grid run full-bleed: the sidebar's edges frame them; the action row keeps the inset. */

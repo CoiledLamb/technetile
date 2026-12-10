@@ -77,7 +77,7 @@ export function createSidebar(d: SidebarDeps): Sidebar {
       const b = mk('button', 'k-btn');
       // 'n/d' draws as one stacked fraction of our own: the font has ½ ⅓ ¼ but not ⅕ ⅙, and mixing looks off.
       const f = /^(\d+)\/(\d+)$/.exec(t);
-      if (f) { const fr = mk('span', 'fr'); fr.append(mk('sup', '', f[1]), mk('i', '', '/'), mk('sub', '', f[2])); b.append(fr); b.setAttribute('aria-label', t); } else b.textContent = t;
+      if (f) { const fr = mk('span', 'fr'); fr.append(mk('sup', '', f[1]), mk('span', 'sl', '/'), mk('sub', '', f[2])); b.append(fr); b.setAttribute('aria-label', t); } else b.textContent = t;
       b.addEventListener('click', () => { on(v); d.focusCanvas(); });
       el.append(b);
       return [v, b];
