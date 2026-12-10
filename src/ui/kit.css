@@ -13,7 +13,10 @@
 .k-btn.k-primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .k-btn.k-primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.1); }
 .k-btn:disabled { opacity: 0.4; cursor: default; }
-.k-btn .icon { display: inline-flex; }
+/* The UI font sits ~2 px high in its line box (deep descent), so text is nudged down by an extra 4 px of
+   top padding (centre moves 2 px); icons have no such offset and cancel the nudge. */
+.k-btn { padding-top: 4px; }
+.k-btn .icon { display: inline-flex; margin-top: -4px; }
 .k-btn .icon svg { display: block; }
 .k-btn kbd { font: inherit; color: var(--line); }
 .k-btn[aria-pressed="true"] kbd { color: var(--accent); }

@@ -29,9 +29,9 @@ export function createMaterialPanel(host: HTMLElement, d: MaterialPanelDeps): { 
     return r;
   };
   const seg = <T>(items: [T, string][], on: (v: T) => void): { el: HTMLElement; btns: [T, HTMLButtonElement][] } => {
-    const el = mk('div', 'seg');
+    const el = mk('div', 'k-seg');
     const btns = items.map(([v, t]): [T, HTMLButtonElement] => {
-      const b = mk('button', '', t);
+      const b = mk('button', 'k-btn', t);
       b.addEventListener('click', () => { on(v); d.focusCanvas(); });
       el.append(b);
       return [v, b];
@@ -133,7 +133,7 @@ export function createMaterialPanel(host: HTMLElement, d: MaterialPanelDeps): { 
     tones.forEach((t, i) => { toneInputs[i].value = t; });
   };
 
-  const reroll = mk('button', 'reroll');
+  const reroll = mk('button', 'k-btn reroll');
   reroll.append(icon('dice'));
   reroll.setAttribute('aria-label', 'reroll'); reroll.title = 'reroll';
   reroll.addEventListener('click', () => {
@@ -143,7 +143,7 @@ export function createMaterialPanel(host: HTMLElement, d: MaterialPanelDeps): { 
     apply(setMaterial(d.recipe(), { seed }));
     d.focusCanvas();
   });
-  const rerollSeg = mk('div', 'seg');
+  const rerollSeg = mk('div', 'k-seg');
   rerollSeg.append(reroll);
 
   const balanceRow = row('dark↔light', [sliders.balance]);

@@ -118,7 +118,7 @@ test('the bevel picker: one glyph per profile, named only in title and aria-labe
 test('the bevel menu: the row shows the current glyph and the size; the glyph opens the menu, a pick closes it', () => {
   const { byLabel, host } = setup();
   const menu = byLabel('bevel profile');
-  const pick = () => host.all().find(e => e.className === 'bevpick')!;
+  const pick = () => host.all().find(e => e.className === 'k-btn bevpick')!;
   const row = host.all().find(e => e.children.includes(pick()))!;
   expect(row.className).toBe('row two bevrow');
   expect(row.children[2]).toBe(menu); // the menu follows its button in the tab order
@@ -139,7 +139,7 @@ test('the bevel menu: the row shows the current glyph and the size; the glyph op
 test('the bevel menu closes on Esc and when focus leaves it, not when focus moves inside it', () => {
   const { byLabel, host } = setup();
   const menu = byLabel('bevel profile');
-  const pick = host.all().find(e => e.className === 'bevpick')!;
+  const pick = host.all().find(e => e.className === 'k-btn bevpick')!;
   pick.fire('click');
   pick.fire('focusout', { relatedTarget: menu.children[3] });
   expect(menu.hidden).toBe(false);
@@ -177,7 +177,7 @@ test('auto with no rectangular period has no counts to keep: a click while on ch
 
 test('auto sits in a seg, like the other toggles', () => {
   const { auto, host } = setup();
-  expect(host.all().find(e => e.children.includes(auto))!.className).toBe('seg');
+  expect(host.all().find(e => e.children.includes(auto))!.className).toBe('k-seg');
 });
 
 test('no rectangular period: the readout shows a dash', () => {
