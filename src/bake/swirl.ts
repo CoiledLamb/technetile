@@ -210,6 +210,8 @@ float hash11(float p) {
   return fract(p);
 }
 
+float safePow(float x, float e) { return x > 0.0 ? pow(x, e) : 0.0; }
+
 void main() {
   vec2 uv = gl_FragCoord.xy / uFieldN;
   float sc = 1.0;
@@ -286,25 +288,28 @@ void main() {
   float mRaw       = smoothstep(0.20 - bShift, 0.80 - bShift, mix(midField, mA.r * 0.38 + mC.r * 0.32 + mSlab.g * 0.30, smoothstep(0.25, 0.85, uBillow)));
   float macroRiver = clamp(mix(0.50 + uBalance * 0.45, mRaw, mix(0.28, 0.96, uZoneContrast)), 0.0, 1.0);
 
-  // Chambers (billow stones).
-  vec2 qCloud = mix(qCalm, qRock, 0.38)
-              + warpVec(qRock, 3.0 * sc, uSeedOff + vec2(0.29, 0.81)) * (0.026 / sc)
-              + warpVec(qRock, 7.0 * sc, uSeedOff + vec2(0.71, 0.19)) * (0.010 / sc);
-  vec4 cT1 = texture(uNoise, qCloud * (sc * 2.0) * uAspect + uSeedOff + vec2(0.37, 0.61));
-  vec4 cT2 = texture(uNoise, qCloud * (sc * 4.0) * uAspect + uSeedOff + vec2(0.83, 0.27));
-  float cPot1 = clamp(0.5 + ((cT1.g * 0.48 + cT1.r * 0.28 + cT2.r * 0.24) - 0.5) * 1.45, 0.0, 1.0);
-  float cPot2 = clamp(0.5 + ((cT2.g * 0.46 + mD.r * 0.30 + mF.r * 0.24) - 0.5) * 1.45, 0.0, 1.0);
-  float ridgeD1 = abs(cPot1 * 2.0 - 1.0);
-  float ridgeD2 = abs(cPot2 * 2.0 - 1.0);
-  float chamberBody  = smoothstep(0.08, 0.50, ridgeD1) * mix(0.66, 1.18, smoothstep(0.06, 0.54, ridgeD2));
-  float chamberVar   = smoothstep(0.22 - uBalance * 0.35, 0.80 - uBalance * 0.35, cT1.b * 0.42 + mA.g * 0.30 + granCoarse * 0.28);
-  float chamberFroth = smoothstep(0.18, 0.84, stoneDust * 0.44 + granMid * 0.32 + granCoarse * 0.24) * mix(0.74, 1.18, granFine);
-  float chamberPale  = clamp(chamberBody * mix(0.20, 0.96, chamberVar) * mix(0.64, 1.16, chamberFroth), 0.0, 1.0) * chamberMix;
-  float channelRiver = (1.0 - smoothstep(0.04, 0.32, ridgeD1)) * mix(0.45, 1.0, 1.0 - chamberVar * 0.45) * chamberMix;
-  float fwR1 = max(fwidth(ridgeD1), 0.006);
-  float fwR2 = max(fwidth(ridgeD2), 0.008);
-  float chamberSeam1 = (1.0 - smoothstep(0.006, max(0.042, fwR1 * 2.0), ridgeD1)) * smoothstep(0.18, 0.72, 1.0 - mF.r * 0.50 - granFine * 0.50) * chamberMix;
-  float chamberSeam2 = (1.0 - smoothstep(0.005, max(0.034, fwR2 * 1.9), ridgeD2)) * smoothstep(0.28, 0.78, 1.0 - mB.g * 0.50 - mF.b * 0.50) * chamberMix * 0.78;
+  // Chambers (billow stones): skipped when chamberMix == 0 (locked laminated strata).
+  float chamberBody = 0.0, chamberVar = 0.0, chamberPale = 0.0, channelRiver = 0.0, chamberSeam1 = 0.0, chamberSeam2 = 0.0;
+  if (chamberMix > 0.0) {
+    vec2 qCloud = mix(qCalm, qRock, 0.38)
+                + warpVec(qRock, 3.0 * sc, uSeedOff + vec2(0.29, 0.81)) * (0.026 / sc)
+                + warpVec(qRock, 7.0 * sc, uSeedOff + vec2(0.71, 0.19)) * (0.010 / sc);
+    vec4 cT1 = texture(uNoise, qCloud * (sc * 2.0) * uAspect + uSeedOff + vec2(0.37, 0.61));
+    vec4 cT2 = texture(uNoise, qCloud * (sc * 4.0) * uAspect + uSeedOff + vec2(0.83, 0.27));
+    float cPot1 = clamp(0.5 + ((cT1.g * 0.48 + cT1.r * 0.28 + cT2.r * 0.24) - 0.5) * 1.45, 0.0, 1.0);
+    float cPot2 = clamp(0.5 + ((cT2.g * 0.46 + mD.r * 0.30 + mF.r * 0.24) - 0.5) * 1.45, 0.0, 1.0);
+    float ridgeD1 = abs(cPot1 * 2.0 - 1.0);
+    float ridgeD2 = abs(cPot2 * 2.0 - 1.0);
+    chamberBody  = smoothstep(0.08, 0.50, ridgeD1) * mix(0.66, 1.18, smoothstep(0.06, 0.54, ridgeD2));
+    chamberVar   = smoothstep(0.22 - uBalance * 0.35, 0.80 - uBalance * 0.35, cT1.b * 0.42 + mA.g * 0.30 + granCoarse * 0.28);
+    float chamberFroth = smoothstep(0.18, 0.84, stoneDust * 0.44 + granMid * 0.32 + granCoarse * 0.24) * mix(0.74, 1.18, granFine);
+    chamberPale  = clamp(chamberBody * mix(0.20, 0.96, chamberVar) * mix(0.64, 1.16, chamberFroth), 0.0, 1.0) * chamberMix;
+    channelRiver = (1.0 - smoothstep(0.04, 0.32, ridgeD1)) * mix(0.45, 1.0, 1.0 - chamberVar * 0.45) * chamberMix;
+    float fwR1 = max(fwidth(ridgeD1), 0.006);
+    float fwR2 = max(fwidth(ridgeD2), 0.008);
+    chamberSeam1 = (1.0 - smoothstep(0.006, max(0.042, fwR1 * 2.0), ridgeD1)) * smoothstep(0.18, 0.72, 1.0 - mF.r * 0.50 - granFine * 0.50) * chamberMix;
+    chamberSeam2 = (1.0 - smoothstep(0.005, max(0.034, fwR2 * 1.9), ridgeD2)) * smoothstep(0.28, 0.78, 1.0 - mB.g * 0.50 - mF.b * 0.50) * chamberMix * 0.78;
+  }
 
   // Wisps (dense slate stones).
   vec4 wT1 = texture(uNoise, qRock * (sc * 2.0) * uAspect + uSeedOff + vec2(0.19, 0.43));
@@ -354,7 +359,8 @@ void main() {
   float sPhase   = sBase + unevenW + midTear * 0.18 + microTear * 0.06;
   float fwS      = fwidth(sPhase);
   float uLam     = fract(sPhase);
-  float idLam    = mod(floor(sPhase), Ndir);
+  int nDirI      = int(Ndir);
+  float idLam    = float(((int(floor(sPhase)) % nDirI) + nDirI) % nDirI);
 
   float sSub   = sPhase * 4.0  + selfN2 * 0.55 + rockTear * 0.19 + microTear * 0.07;
   float fwSub  = fwidth(sSub);
@@ -370,7 +376,8 @@ void main() {
   float sPhase2   = bedCoord2 * N2 + (mC.g - 0.5) * 0.55 + (mB.r - 0.5) * 0.28 + midTear * 0.16;
   float fwS2      = fwidth(sPhase2);
   float uLam2     = fract(sPhase2);
-  float idLam2    = mod(floor(sPhase2), N2);
+  int n2I         = int(N2);
+  float idLam2    = float(((int(floor(sPhase2)) % n2I) + n2I) % n2I);
 
   float hA = hash11(idLam  + uSeed * 1.73);
   float hB = hash11(idLam  + uSeed * 4.19 + 17.0);
@@ -406,7 +413,7 @@ void main() {
   float blotCell   = mB.b * 0.48 + mD.r * 0.32 + mA.b * 0.20 + midTear * 0.16;
   float blotBreak  = mix(1.0, smoothstep(0.30, 0.72, blotCell), blotAmt * 0.78);
   float focalGate  = smoothstep(0.36, 0.74, focalRaw + midTear * 0.15) * busyScale * mix(1.0, blotBreak, 0.52);
-  float coreTaper  = pow(focalGate, 1.18);
+  float coreTaper  = safePow(focalGate, 1.18);
   float frayGate   = smoothstep(0.22, 0.68, focalRaw + midTear * 0.16) * busyScale;
   float subGate    = smoothstep(0.38, 0.76, (mB.r * 0.42 + mD.g * 0.36 + macroRiver * 0.22 + uBalance * 0.28) + midTear * 0.15) * busyScale;
 
@@ -480,15 +487,15 @@ void main() {
   // Dark layer: smooth layered valleys.
   float shadowGate = smoothstep(0.68, 0.16, macroRiver * 0.55 + mB.g * 0.45 + uBalance * 0.28 + midTear * 0.14);
   float darkSwell  = smoothstep(0.18, 0.84, (1.0 - mB.r) * 0.52 + (1.0 - mD.g) * 0.48);
-  float darkVarW   = mix(0.012, 0.125, pow(darkSwell, 1.38)) * darkShrink;
+  float darkVarW   = mix(0.012, 0.125, safePow(darkSwell, 1.38)) * darkShrink;
   float darkSoft   = mix(0.20, 0.54, darkSwell);
 
   float dRiver1  = lamThread(uLam,  0.74 + selfN1 * 0.04, darkVarW * shadowGate * currentSpace, fwS, -edgeTear1, darkSoft) * darkDepth1 * 0.88 * strataMix;
-  float dRiver2  = lamThread(uLam,  0.86 - selfN2 * 0.03, mix(0.007, 0.046, pow(1.0 - darkSwell, 1.25)) * darkShrink * shadowGate * busyScale * endC1, fwS, edgeTear2 * 0.85, darkSoft * 0.72) * darkDepth2 * mix(0.38, 1.0, frayAmt) * 0.80 * strataMix;
+  float dRiver2  = lamThread(uLam,  0.86 - selfN2 * 0.03, mix(0.007, 0.046, safePow(1.0 - darkSwell, 1.25)) * darkShrink * shadowGate * busyScale * endC1, fwS, edgeTear2 * 0.85, darkSoft * 0.72) * darkDepth2 * mix(0.38, 1.0, frayAmt) * 0.80 * strataMix;
   float dCross   = lamThread(uLam2, 0.68, mix(0.008, 0.064, darkSwell) * darkShrink * shadowGate * busyScale, fwS2, -edgeTear1, darkSoft) * darkDepth2 * 0.72 * crossAmt * strataMix;
   float dFineStr = max(lamThread(uFine, 0.15, mix(0.04, 0.11, 1.0 - darkSwell) * shadowGate * (1.0 - quietMass * 0.65), fwFine, -microTear * 0.018, 0.02) * 0.58,
                        lamThread(uRib,  0.71, mix(0.05, 0.13, darkSwell) * shadowGate * (1.0 - quietMass * 0.50), fwRib, -microTear * 0.016, 0.02) * 0.68) * darkDepth2 * frayAmt * strataMix * currentSpace * stretchFade;
-  float dContact = lamThread(uLam,  0.15, mix(0.006, 0.036, pow(darkSwell, 1.5)) * darkShrink * focalGate * endMain * smoothstep(0.42, 0.82, 1.0 - mA.b), fwS, -edgeTear2, 0.36) * darkDepth2 * 0.54 * strataMix;
+  float dContact = lamThread(uLam,  0.15, mix(0.006, 0.036, safePow(darkSwell, 1.5)) * darkShrink * focalGate * endMain * smoothstep(0.42, 0.82, 1.0 - mA.b), fwS, -edgeTear2, 0.36) * darkDepth2 * 0.54 * strataMix;
 
   float dPocketRim = max(max(chamberSeam1 * 1.02, chamberSeam2 * 0.90), channelRiver * 0.70);
   float dark2D     = max(wispDark2D * 0.94, dPocketRim);
@@ -525,34 +532,30 @@ void main() {
   float sharp3 = lamThread(uLam, 0.18 + selfN1 * 0.04, 0.006 * frayGate * endC1, fwS, edgeTear2 * 0.4, 0.02) * pComp1 * brightEnv;
   float sharpHair = clamp(max(max(max(sharp1 * 0.90, sharpA * 0.88), sharp2 * 0.84), sharp3 * 0.72), 0.0, 1.0);
 
-  // Fine isotropic grain only for the dusty billow stones; none on crisp cut strata.
-  vec4 nIso  = texture(uNoise, uv * (sc * 6.0)  * uAspect + uSeedOff + vec2(0.31, 0.67));
-  vec4 nIso2 = texture(uNoise, uv * (sc * 14.0) * uAspect + uSeedOff + vec2(0.73, 0.19));
-  float isoGrain = ((nIso.g * 0.36 + nIso2.b * 0.34 + nIso2.a * 0.30) - 0.5) * smoothstep(0.10, 0.55, uBillow);
-  matrixR   = clamp(matrixR   + isoGrain * 0.07, 0.0, 1.0);
-  paleStone = clamp(paleStone + isoGrain * 0.06, 0.0, 1.0);
-  darkStone = clamp(darkStone - isoGrain * 0.06, 0.0, 1.0);
+  // Fine isotropic grain only for the dusty billow stones; skipped on crisp cut strata.
+  float isoMix = smoothstep(0.10, 0.55, uBillow);
+  if (isoMix > 0.0) {
+    vec4 nIso  = texture(uNoise, uv * (sc * 6.0)  * uAspect + uSeedOff + vec2(0.31, 0.67));
+    vec4 nIso2 = texture(uNoise, uv * (sc * 14.0) * uAspect + uSeedOff + vec2(0.73, 0.19));
+    float isoGrain = ((nIso.g * 0.36 + nIso2.b * 0.34 + nIso2.a * 0.30) - 0.5) * isoMix;
+    matrixR   = clamp(matrixR   + isoGrain * 0.07, 0.0, 1.0);
+    paleStone = clamp(paleStone + isoGrain * 0.06, 0.0, 1.0);
+    darkStone = clamp(darkStone - isoGrain * 0.06, 0.0, 1.0);
+  }
 
   pc_fragColor = vec4(matrixR, paleStone * uSwirl, darkStone * uSwirl, sharpHair * uSwirl);
 }
 `;
 
-/**
- * The grade, for the marble pass: the mineral map m (RGBA as above) to linear colour through the N-stop
- * OKLab ramp. Low-contrast deep↔mid folds from R and B, pale lift from G and A, then a C¹ roll-off at both
- * ends so threads sparkle without clipping flat. shift: a per-piece lift of the whole ramp (lighter or darker slab). drift: a slow −0.5–0.5 noise for a faint hue wander.
- */
-export const SWIRL_GRADE = /* glsl */ `
-uniform vec3 uStops[8];    // linear RGB, darkest first
-uniform float uStopPos[8]; // rising, 0–1
-uniform int uStopCount;
-uniform int uSwirlOn;
+/** OKLab colour conversions and safePow shared by veined and swirl marble passes. */
+export const OKLAB_LIB = /* glsl */ `
+float safePow(float x, float e) { return x > 0.0 ? pow(x, e) : 0.0; }
 
 vec3 linToOklab(vec3 c) {
   float l = 0.4122214708 * c.r + 0.5363325363 * c.g + 0.0514459929 * c.b;
   float m = 0.2119034982 * c.r + 0.6806995451 * c.g + 0.1073969566 * c.b;
   float s = 0.0883024619 * c.r + 0.2817188376 * c.g + 0.6299787005 * c.b;
-  vec3 r = pow(max(vec3(l, m, s), 0.0), vec3(1.0 / 3.0));
+  vec3 r = vec3(safePow(l, 1.0 / 3.0), safePow(m, 1.0 / 3.0), safePow(s, 1.0 / 3.0));
   return vec3(0.2104542553 * r.x + 0.7936177850 * r.y - 0.0040720468 * r.z,
               1.9779984951 * r.x - 2.4285922050 * r.y + 0.4505937099 * r.z,
               0.0259040371 * r.x + 0.7827717662 * r.y - 0.8086757660 * r.z);
@@ -566,7 +569,20 @@ vec3 oklabToLin(vec3 lab) {
                             -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
                             -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s));
 }
-vec3 swirlRamp(float t) {
+`;
+
+/**
+ * The grade, for swirl marble passes (requires OKLAB_LIB): the mineral map m (RGBA as above) to linear
+ * colour through an N-stop OKLab ramp (uStops pre-converted to OKLab on the CPU). Low-contrast deep↔mid
+ * folds from R and B, pale lift from G and A, then a C¹ roll-off at both ends so threads sparkle without
+ * clipping flat. shift: a per-piece lift of the whole ramp; drift: a slow −0.5–0.5 noise for a faint hue wander.
+ */
+export const SWIRL_GRADE = /* glsl */ `
+uniform vec3 uStops[8];    // OKLab, darkest first (pre-converted on CPU)
+uniform float uStopPos[8]; // rising, 0–1
+uniform int uStopCount;
+
+vec3 swirlRampLab(float t) {
   int n = clamp(uStopCount, 2, 8);
   if (t <= uStopPos[0]) return uStops[0];
   int i0 = 0;
@@ -575,7 +591,7 @@ vec3 swirlRamp(float t) {
   int i1 = i0 + 1;
   float f = clamp((t - uStopPos[i0]) / max(1e-4, uStopPos[i1] - uStopPos[i0]), 0.0, 1.0);
   f = mix(f, f * f * (3.0 - 2.0 * f), 0.35);
-  return oklabToLin(mix(linToOklab(uStops[i0]), linToOklab(uStops[i1]), f));
+  return mix(uStops[i0], uStops[i1], f);
 }
 float softRoll01(float x) {
   if (x > 0.84) { float d = x - 0.84; return 0.84 + 0.16 * (d / (d + 0.16)); }
@@ -585,11 +601,11 @@ float softRoll01(float x) {
 vec3 swirlGrade(vec4 m, float drift, float cloud, float contrast, float shift) {
   const float billow = ${SWIRL_LOCKED.billow.toFixed(2)};
   float midBase  = 0.44 + (m.r - 0.5) * (0.48 + 0.16 * cloud);
-  float darkPull = pow(m.b, 1.06) * mix(0.32, 0.52, contrast);
-  float paleLift = pow(m.g, mix(1.02, 1.00, billow)) * mix(0.38, 0.58, contrast);
+  float darkPull = safePow(m.b, 1.06) * mix(0.32, 0.52, contrast);
+  float paleLift = safePow(m.g, mix(1.02, 1.00, billow)) * mix(0.38, 0.58, contrast);
   float hairLift = m.a * mix(0.08, 0.22, contrast);
   float t = softRoll01(0.46 + shift + (midBase - darkPull + paleLift + hairLift - 0.46) * mix(0.84, 1.10, contrast));
-  vec3 lab = linToOklab(swirlRamp(t));
+  vec3 lab = swirlRampLab(t);
   float hue = drift * 0.022 * cloud;
   lab.y += hue * 0.6;
   lab.z -= hue;
@@ -597,10 +613,21 @@ vec3 swirlGrade(vec4 m, float drift, float cloud, float contrast, float shift) {
 }
 `;
 
-/** Uniform values for one swirl material's grade: stops as linear RGB, positions even. */
+function linearToOklab(c: [number, number, number]): [number, number, number] {
+  const l = Math.cbrt(Math.max(0, 0.4122214708 * c[0] + 0.5363325363 * c[1] + 0.0514459929 * c[2]));
+  const m = Math.cbrt(Math.max(0, 0.2119034982 * c[0] + 0.6806995451 * c[1] + 0.1073969566 * c[2]));
+  const s = Math.cbrt(Math.max(0, 0.0883024619 * c[0] + 0.2817188376 * c[1] + 0.6299787005 * c[2]));
+  return [
+    0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+  ];
+}
+
+/** Uniform values for one swirl material's grade: stops pre-converted to OKLab, positions even. */
 export function gradeStops(stops: string[], lin: (hex: string) => [number, number, number]): { cols: number[]; pos: number[]; n: number } {
   const n = Math.min(8, Math.max(2, stops.length));
   const cols = new Array<number>(24).fill(0), pos = new Array<number>(8).fill(1);
-  for (let i = 0; i < n; i++) { cols.splice(3 * i, 3, ...lin(stops[i])); pos[i] = i / (n - 1); }
+  for (let i = 0; i < n; i++) { cols.splice(3 * i, 3, ...linearToOklab(lin(stops[i]))); pos[i] = i / (n - 1); }
   return { cols, pos, n };
 }
