@@ -69,7 +69,7 @@ button:focus-visible, .popover button:focus-visible { outline: 1px solid var(--t
 .row > span:not(.pre) { color: var(--label); }
 .pre { position: relative; display: block; }
 .pre > b, .pre > i {
-  position: absolute; top: 50%; transform: translateY(-50%); pointer-events: none;
+  position: absolute; top: calc(50% + 2px); transform: translateY(-50%); pointer-events: none;
   font-size: 11px; font-weight: 400; font-style: normal; color: var(--label);
 }
 .pre > b { left: 6px; }
@@ -86,8 +86,9 @@ button:focus-visible, .popover button:focus-visible { outline: 1px solid var(--t
 .bevpick > i { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); font-style: normal; font-size: 11px; color: var(--label); }
 .k-seg.bevels { position: absolute; left: 70px; right: 0; top: 100%; margin-top: 2px; z-index: 3; background: var(--ground); }
 .k-seg.bevels > .k-btn { padding: 0; }
+/* Fields nudge their text down to its optical centre, as the kit button does (inputs centre a little differently: 2 px). */
 .side input[type=number], .side select {
-  height: 30px; width: 100%; padding: 0 6px; margin: 0;
+  height: 30px; width: 100%; padding: 2px 6px 0; margin: 0;
   border: 1px solid var(--rule); background: var(--ground);
 }
 .side input[type=number] { font-variant-numeric: tabular-nums; appearance: textfield; }
@@ -148,7 +149,7 @@ button:focus-visible, .popover button:focus-visible { outline: 1px solid var(--t
 .presets .thumb[aria-pressed="true"] { background: var(--tint); box-shadow: inset 0 0 0 2px var(--accent); }
 .presets .thumb.edited::after { content: ""; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .presets .acts { display: flex; gap: 6px; margin-top: 12px; padding: 0 16px; }
-.presets .acts input { flex: 1; min-width: 0; height: 30px; margin: 0; padding: 0 8px; border: 1px solid var(--rule); background: var(--ground); }
+.presets .acts input { flex: 1; min-width: 0; height: 30px; margin: 0; padding: 2px 8px 0; border: 1px solid var(--rule); background: var(--ground); }
 .presets .acts .file { margin-left: auto; }
 .sd-err { color: var(--warn); margin: 2px 0 6px 70px; }
 
@@ -254,7 +255,7 @@ button:focus-visible, .popover button:focus-visible { outline: 1px solid var(--t
 .export-panel .ex-size, .export-panel .ex-note { color: var(--line); }
 .export-panel .ex-folder { display: flex; gap: 8px; align-items: center; color: var(--label); }
 .export-panel .ex-folder[hidden] { display: none; }
-.export-panel .ex-folder input { flex: 1; min-width: 0; height: 30px; padding: 0 6px; background: var(--ground); color: var(--text); border: 1px solid var(--rule); font: inherit; }
+.export-panel .ex-folder input { flex: 1; min-width: 0; height: 30px; padding: 2px 6px 0; background: var(--ground); color: var(--text); border: 1px solid var(--rule); font: inherit; }
 .export-panel .ex-go { height: 32px; background: var(--accent); color: var(--on-accent); border: 0; cursor: pointer; }
 .export-panel .ex-go:disabled { opacity: 0.5; cursor: default; }
 .export-panel .ex-status:empty { display: none; }
