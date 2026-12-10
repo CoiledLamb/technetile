@@ -1,0 +1,105 @@
+{
+  "version": 6,
+  "id": "two-clay",
+  "name": "two clay",
+  "about": "two clays: a deep fired terracotta or umber body and a pale buff inlay, warm and never olive",
+  "evidence": [
+    "research §1.4"
+  ],
+  "ground": {
+    "band": "mid-dark",
+    "chroma": {
+      "strict": [
+        0.06,
+        0.11
+      ],
+      "loose": [
+        0.04,
+        0.13
+      ]
+    }
+  },
+  "bands": {
+    "light": {
+      "strict": [
+        0.8,
+        0.86
+      ],
+      "loose": [
+        0.76,
+        0.88
+      ]
+    },
+    "mid-dark": {
+      "strict": [
+        0.46,
+        0.54
+      ],
+      "loose": [
+        0.42,
+        0.58
+      ]
+    },
+    "dark": {
+      "strict": [
+        0.3,
+        0.35
+      ],
+      "loose": [
+        0.27,
+        0.4
+      ]
+    }
+  },
+  "mids": {
+    "strict": [
+      1,
+      2
+    ],
+    "loose": [
+      1,
+      2
+    ]
+  },
+  "hues": {
+    "families": {
+      "strict": [
+        1,
+        2
+      ],
+      "loose": [
+        1,
+        2
+      ]
+    },
+    "spacing": "analogous",
+    "familyWidth": {
+      "strict": 8,
+      "loose": 16
+    },
+    "range": [
+      25,
+      65
+    ]
+  },
+  "chroma": {
+    "body": {
+      "strict": [
+        0.04,
+        0.08
+      ],
+      "loose": [
+        0.02,
+        0.11
+      ]
+    }
+  },
+  "neighbours": {
+    "minDL": {
+      "strict": 0.15,
+      "loose": 0.1
+    },
+    "bodyDE": 0.03
+  },
+  "separator": "none"
+}
