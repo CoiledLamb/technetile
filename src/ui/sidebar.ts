@@ -72,9 +72,9 @@ export function createSidebar(d: SidebarDeps): Sidebar {
     return s;
   };
   const group = <T>(items: [T, string][], on: (v: T) => void, cls = ''): { el: HTMLElement; btns: [T, HTMLButtonElement][] } => {
-    const el = mk('div', `seg ${cls}`.trim());
+    const el = mk('div', `k-seg ${cls}`.trim());
     const btns = items.map(([v, t]): [T, HTMLButtonElement] => {
-      const b = mk('button', '', t);
+      const b = mk('button', 'k-btn', t);
       b.addEventListener('click', () => { on(v); d.focusCanvas(); });
       el.append(b);
       return [v, b];
@@ -114,8 +114,8 @@ export function createSidebar(d: SidebarDeps): Sidebar {
 
   const lat = group(LATTICES.map((l): [LatticeType, string] => [l, '']), v => skel({ lattice: v }, latErr));
   for (const [v, b] of lat.btns) { b.append(icon(`lat-${v}`)); b.setAttribute('aria-label', v); b.title = v; }
-  const rotEl = mk('div', 'seg');
-  const rot0 = mk('button', '', '0°'), rotX = mk('button', '');
+  const rotEl = mk('div', 'k-seg');
+  const rot0 = mk('button', 'k-btn', '0°'), rotX = mk('button', 'k-btn');
   rot0.addEventListener('click', () => { skel({ rotationDeg: 0 }, latErr); d.focusCanvas(); });
   rotX.addEventListener('click', () => { skel({ rotationDeg: d.recipe().geometry.skeleton.lattice === 'square' ? 45 : 30 }, latErr); d.focusCanvas(); });
   rotEl.append(rot0, rotX);
@@ -159,8 +159,8 @@ export function createSidebar(d: SidebarDeps): Sidebar {
   const snap = group(SNAPS, v => d.commit(setSnapDensity(d.recipe(), v)), 'frac');
   // Polar snaps: points round every full circle. A value out of range shows the present's again.
   // Clear every skeleton line in one edit; grid snaps stay (they come from the lattice).
-  const clearBtn = mk('button', '', 'clear lines');
-  const clearSeg = mk('div', 'seg');
+  const clearBtn = mk('button', 'k-btn', 'clear lines');
+  const clearSeg = mk('div', 'k-seg');
   clearSeg.append(clearBtn);
   clearBtn.title = 'Erase every skeleton line (snaps stay)';
   clearBtn.addEventListener('click', () => {
@@ -183,7 +183,7 @@ export function createSidebar(d: SidebarDeps): Sidebar {
   const tx = num(1, 16, '1'), ty = num(1, 16, '1');
   // The bevel profiles as glyphs: the piece's top on the left, the drop into the joint on the right.
   // One button shows the current glyph and opens the menu of all of them; a pick, Esc or focus leaving closes it.
-  const bevBtn = mk('button', 'bevpick'), bevCur = mk('span', 'cur');
+  const bevBtn = mk('button', 'k-btn bevpick'), bevCur = mk('span', 'cur');
   bevBtn.append(bevCur, mk('i', '', '▾'));
   const bev = group(BEVELS.map((b): [Bevel, string] => [b, '']), v => { openBev(false); apply(setSurface(d.recipe(), { bevel: v }), surfErr); }, 'bevels');
   bev.el.setAttribute('role', 'group');
@@ -201,9 +201,9 @@ export function createSidebar(d: SidebarDeps): Sidebar {
     el.addEventListener('keydown', e => { if ((e as KeyboardEvent).key === 'Escape' && bevOpen) { openBev(false); bevBtn.focus(); } });
     el.addEventListener('focusout', e => { if (!bevParts.includes((e as FocusEvent).relatedTarget as HTMLButtonElement)) openBev(false); });
   }
-  const autoBtn = mk('button', '', 'auto');
+  const autoBtn = mk('button', 'k-btn', 'auto');
   autoBtn.title = 'automatic texture size';
-  const autoSeg = mk('div', 'seg');
+  const autoSeg = mk('div', 'k-seg');
   autoSeg.append(autoBtn);
   const density = mk('span', '');
   const surfaceEdit = (field: 'groutMm' | 'groutDepthMm' | 'bevelMm' | 'extent', commit: boolean): void => {
