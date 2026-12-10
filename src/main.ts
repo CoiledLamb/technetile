@@ -17,6 +17,7 @@ import { buildLayout } from './ui/layout';
 import { createCanvas } from './ui/canvas';
 import { createInput, type Input } from './ui/input';
 import { createSidebar, type Sidebar } from './ui/sidebar';
+import { createPaletteSpike, type PaletteSpike } from './ui/paletteSpike';
 import { createPresets, type Presets } from './ui/presets';
 import { createThumbs } from './ui/thumbs';
 import { createStatusbar } from './ui/statusbar';
@@ -161,6 +162,7 @@ const view2d = createCanvas(layout.canvas);
 let latestBuilt: Built | null = null;
 let input: Input | null = null;
 let sidebar: Sidebar | null = null;
+let palette: PaletteSpike | null = null; // SPIKE
 let session: Session | null = null;
 let fitNext: Tied | null = null; // a starter was loaded: fit the view to its build (editor/deferred.ts)
 /** The paint tool's slot: the paint section's pick, a number key's or the eyedropper's. */
@@ -257,7 +259,7 @@ async function start(): Promise<void> {
     lookShown(lookOf(r)); // on the last build; a build on its way bakes again
     refreshFill();
     persistence.changed();
-    sidebar?.sync(r);
+    sidebar?.sync(r); palette?.sync(r);
     refreshHistory();
   };
   /** Every commit into the open history (sidebar fields, strokes, erasing) comes through here. The first
@@ -279,7 +281,7 @@ async function start(): Promise<void> {
     kernel.request(r.geometry, markRefs(r));
     if (builtIsPresent(latestBuilt, r)) lookShown(lookOf(r)); // no build comes, so the look bakes here
     refreshFill();
-    sidebar?.sync(r);
+    sidebar?.sync(r); palette?.sync(r);
     syncPresets(); // the tab follows a slot switch (never an in-place edit)
     const fit = fitAfterStarter(r, latestBuilt);
     if (fit === 'now') view2d.fit(); else fitNext = fit;
@@ -320,8 +322,21 @@ async function start(): Promise<void> {
     rect: () => (latestBuilt ? bakeRect(latestBuilt) : null), // null whenever the baker can't bake
     focusCanvas,
     activeSlot: () => activeSlot,
-    pickSlot: id => { activeSlot = id; input?.setTool('paint'); sidebar?.syncPaint(); },
+    pickSlot: id => { activeSlot = id; input?.setTool('paint'); sidebar?.syncPaint(); palette?.sync(hist().present()); },
   });
+
+  palette = createPaletteSpike({ // SPIKE
+    rowHost: sidebar.paletteHost,
+    stage: layout.stage,
+    recipe: () => hist().present(),
+    arrangement: () => latestBuilt?.arrangement ?? null,
+    commit,
+    preview: l => lookShown(l),
+    activeSlot: () => activeSlot,
+    pickSlot: id => { activeSlot = id; input?.setTool('paint'); sidebar?.syncPaint(); palette?.sync(hist().present()); },
+    focusCanvas,
+  });
+  palette.sync(hist().present());
 
   // Export: bakes the present floor at the chosen size in the preview's own context, then zips it.
   const exportInfo = (): ExportInfo & { rect: { wMm: number; hMm: number }; squareExtent: [number, number] | null } | null => {
@@ -443,7 +458,7 @@ async function start(): Promise<void> {
       statusbar.setSymMode(m);
     },
     activeSlot: () => activeSlot,
-    setActiveSlot: id => { activeSlot = id; sidebar?.syncPaint(); },
+    setActiveSlot: id => { activeSlot = id; sidebar?.syncPaint(); palette?.sync(hist().present()); },
     onSymNote: n => { // right after a stroke commit: the note belongs to the recipe it committed
       const shown = symNote?.text ?? null;
       symNote = n === null ? null : { base: hist().present(), text: n };

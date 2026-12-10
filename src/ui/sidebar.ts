@@ -31,6 +31,7 @@ export interface SidebarDeps {
 }
 export interface Sidebar {
   presetsHost: HTMLElement;        // the presets panel draws here (ui/presets.ts)
+  paletteHost: HTMLElement;        // SPIKE: the palette row draws here
   sync(r: Recipe): void;           // the present changed (edit, undo, redo)
   setBuilt(b: Built): void;        // a build landed
   setFailed(f: Failed): void;      // a build failed
@@ -244,6 +245,7 @@ export function createSidebar(d: SidebarDeps): Sidebar {
   const materialHost = mk('div', '');
   const material = createMaterialPanel(materialHost, { recipe: d.recipe, commit: d.commit, preview: d.preview, focusCanvas: d.focusCanvas });
   const paintHost = mk('div', '');
+  const paletteHost = mk('div', 'pal-host');
   const paint = createPaintPanel(paintHost, { recipe: d.recipe, commit: d.commit, preview: d.preview, focusCanvas: d.focusCanvas, activeSlot: d.activeSlot, pickSlot: d.pickSlot });
   d.host.replaceChildren(
     presetsHost,
@@ -263,6 +265,7 @@ export function createSidebar(d: SidebarDeps): Sidebar {
       row('texture', [pre('x', tx, 'texture x'), pre('y', ty, 'texture y', 'reps')]), surfErr,
       row('', [autoSeg, density]),
     ),
+    section('palette', paletteHost),
     section('paint', paintHost),
     section('material', materialHost),
   );
@@ -328,5 +331,5 @@ export function createSidebar(d: SidebarDeps): Sidebar {
   }
 
   sync(d.recipe());
-  return { presetsHost, sync, setBuilt, setFailed, clearErrors, syncPaint: () => paint.sync(d.recipe()) };
+  return { presetsHost, paletteHost, sync, setBuilt, setFailed, clearErrors, syncPaint: () => paint.sync(d.recipe()) };
 }
