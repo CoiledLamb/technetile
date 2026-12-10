@@ -38,7 +38,7 @@ import type { Built } from '../editor/kernelClient';
 import { sceneOf } from '../editor/scene';
 import { srgbToLinear } from '../editor/srgb';
 import { extentOf, PLACEHOLDER, previewSize, reachMm, type Surface } from '../editor/surface';
-import { linearColour, MARBLE_DEFAULT, MARBLE_PRESETS, veinParams, type Marble, type Material, type PresetName } from '../editor/material';
+import { linearColour, MARBLE_PRESETS, veinParams, type Marble, type Material, type PresetName } from '../editor/material';
 import { chipFieldKey, type Terrazzo } from '../editor/terrazzo';
 import { stoneTint } from './oklab';
 import { CHIP_FIELD_FRAG, FIELD_MAX, SWATCH_MIN_MM, SWATCH_PX, TERRAZZO_FRAG, tzRough, tzSlab } from './terrazzo';
@@ -114,7 +114,6 @@ const MAPS: { name: MapName; format: PixelFormat; type: TextureDataType; nearest
 const FINISH_ROUGH = { polished: 0.08, honed: 0.4 } as const;
 
 /** A stone slot's tint (src/bake/oklab.ts): the stone moved from its base colour to the slot's in OKLab. */
-export { stoneTint } from './oklab';
 
 /** How far a vein of width w reaches (the shader's veinNear): its halo to 1.85 × (w + 0.8), the edge noise, half a capped footprint. */
 const veinNear = (w: number): number => 1.85 * (w + 0.8) + 0.75 * (0.6 * w + 0.3) + VEIN_FOOT_CAP_MM / 2;

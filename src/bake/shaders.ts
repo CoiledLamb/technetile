@@ -2,7 +2,6 @@
 // fragment's gl_FragCoord is its texel centre, row 0 at mm y 0. Units are mm throughout.
 
 import { OKLAB_LIB, SWIRL_GRADE } from './swirl';
-import { STONE_TINT_LIB } from './oklab';
 import { AO_RADIUS_MM, GROOVE_DEPTH_MM, GROOVE_W_MM, INLAY_W_MM } from '../editor/surface';
 
 /** The marble's vein box filter is at most this wide (mm); a coarser texel averages more sub-samples instead. */
@@ -527,7 +526,7 @@ vec3 groundAt(vec2 q, bool w, out vec3 fv) {
   return mix(col, uVeinCol, fv.g * gContrast * 0.85);
 }`;
 
-  return `${EDGE_DIST_LIB}${veins ? PNOISE_LIB : ''}${OKLAB_LIB}${STONE_TINT_LIB}${swirl ? SWIRL_GRADE : ''}${PIECE_LIB}
+  return `${EDGE_DIST_LIB}${veins ? PNOISE_LIB : ''}${OKLAB_LIB}${swirl ? SWIRL_GRADE : ''}${PIECE_LIB}
 // Two slab networks: 0 on the slab, 1 periodic on the extent (for pieces that wrap the texture).
 uniform vec2 uSlab, uSlab1;
 ${veins ? 'uniform vec3 uVeinCol, uFineCol;' : ''}
