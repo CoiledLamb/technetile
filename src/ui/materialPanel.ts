@@ -150,15 +150,8 @@ export function createMaterialPanel(host: HTMLElement, d: MaterialPanelDeps): { 
   reroll.addEventListener('click', rerollOn);
   const rerollSeg = mk('div', 'seg');
   rerollSeg.append(reroll);
-  // Terrazzo's own reroll (a node can sit in one row only).
-  const tzReroll = mk('button', 'reroll');
-  tzReroll.append(icon('dice'));
-  tzReroll.setAttribute('aria-label', 'reroll terrazzo'); tzReroll.title = 'reroll';
-  tzReroll.addEventListener('click', rerollOn);
-  const tzRerollSeg = mk('div', 'seg');
-  tzRerollSeg.append(tzReroll);
   let moreOpen = false;
-  const tz = createTerrazzoRows({ mk, row, seg, recipe: d.recipe, apply, preview, focusCanvas: d.focusCanvas, reroll: tzRerollSeg });
+  const tz = createTerrazzoRows({ row, recipe: d.recipe, apply, preview, focusCanvas: d.focusCanvas, reroll: rerollOn });
   tz.moreBtn.addEventListener('click', () => { moreOpen = !moreOpen; sync(d.recipe()); d.focusCanvas(); });
 
   const balanceRow = row('dark↔light', [sliders.balance]);
