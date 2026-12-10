@@ -1,10 +1,10 @@
 // What the 3D floor's maps are baked from, besides the build: the surface and the material. Pure, no DOM.
 
-import { sameMaterial, type Marble } from './material';
+import { sameMaterial, type Material } from './material';
 import type { Recipe } from './recipe';
 import { sameSurface, type Surface } from './surface';
 
-export interface Look { surface: Surface; material: Marble | null }
+export interface Look { surface: Surface; material: Material | null }
 
 export const lookOf = (r: Recipe): Look => ({ surface: r.surface, material: r.material ?? null });
 
