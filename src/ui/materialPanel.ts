@@ -31,9 +31,9 @@ export function createMaterialPanel(host: HTMLElement, d: MaterialPanelDeps): { 
     return r;
   };
   const seg = <T>(items: [T, string][], on: (v: T) => void): { el: HTMLElement; btns: [T, HTMLButtonElement][] } => {
-    const el = mk('div', 'seg');
+    const el = mk('div', 'k-seg');
     const btns = items.map(([v, t]): [T, HTMLButtonElement] => {
-      const b = mk('button', '', t);
+      const b = mk('button', 'k-btn', t);
       b.addEventListener('click', () => { on(v); d.focusCanvas(); });
       el.append(b);
       return [v, b];
@@ -58,8 +58,8 @@ export function createMaterialPanel(host: HTMLElement, d: MaterialPanelDeps): { 
     if (v === 'none') apply(setMaterial(r, null));
     else if (r.material?.type !== v) apply({ recipe: { ...r, material: structuredClone(v === 'marble' ? MARBLE_DEFAULT : TERRAZZO_DEFAULT) } });
   });
+  type.el.className += ' k-tight'; // three names in one row: narrow padding so 'terrazzo' fits
   type.el.setAttribute('aria-label', 'material');
-  type.el.className = 'seg fit'; // three words in one row: each as wide as its word, so 'terrazzo' isn't clipped
 
   // Presets: choosing one sets every look field (seed and flow stay); any later edit shows 'custom'.
   const presetSel = mk('select', '');
@@ -137,7 +137,7 @@ export function createMaterialPanel(host: HTMLElement, d: MaterialPanelDeps): { 
     tones.forEach((t, i) => { toneInputs[i].value = t; });
   };
 
-  const reroll = mk('button', 'reroll');
+  const reroll = mk('button', 'k-btn reroll');
   reroll.append(icon('dice'));
   reroll.setAttribute('aria-label', 'reroll'); reroll.title = 'reroll';
   const rerollOn = (): void => {
@@ -148,7 +148,7 @@ export function createMaterialPanel(host: HTMLElement, d: MaterialPanelDeps): { 
     d.focusCanvas();
   };
   reroll.addEventListener('click', rerollOn);
-  const rerollSeg = mk('div', 'seg');
+  const rerollSeg = mk('div', 'k-seg');
   rerollSeg.append(reroll);
   let moreOpen = false;
   const tz = createTerrazzoRows({ row, recipe: d.recipe, apply, preview, focusCanvas: d.focusCanvas, reroll: rerollOn });
