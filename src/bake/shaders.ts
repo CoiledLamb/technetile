@@ -486,6 +486,10 @@ const int NEAR = 16;
  * - `{ swirl: false, veins: true }`: veined/bold marble (11 samplers, no swirl grade code).
  * - `{ swirl: true, veins: false }`: pure swirl marble (9 samplers, no noise/vein-bin code).
  * - `{ swirl: true, veins: true }`: swirl with overlaid veins (11 samplers, compiled on demand).
+ *
+ * Paint (roadmap 4b): from texel uPPaintOff of uPData, one texel per instance: (linear rgb, 1) for a
+ * plain slot, its flat colour; (tint, 0) for stone, the stone times the tint per channel (1 unpainted).
+ * Compiled with FLAT (every piece plain, no stone anywhere), the stone code is left out.
  */
 export function buildMarbleFrag(opts: { swirl: boolean; veins: boolean }): string {
   const { swirl, veins } = opts;
@@ -531,6 +535,9 @@ uniform vec2 uSlab, uSlab1;
 ${veins ? 'uniform vec3 uVeinCol, uFineCol;' : ''}
 ${!swirl ? 'uniform vec3 uBaseCol;\nuniform float uFracture;' : ''}
 uniform float uCloud, uGrain, uContrast, uRough, uVariation;
+uniform int uPPaintOff;
+uniform float uPlainRough;
+vec4 pPaint(int ix) { return texelFetch(uPData, at(uPPaintOff + ix, uPDataW), 0); }
 float gCloud = 0.0, gContrast = 0.0, gShift = 0.0;
 uniform int uDebug;
 // The ground and detail/swirl fields of each network's slab, and the size of their texels in mm.
@@ -551,6 +558,7 @@ void main() {
   vec3 fT = vec3(0.0);
   bool fWr = false;
   float fMul = 1.0, fRoughOff = 0.0;
+  vec4 fPt = vec4(1.0, 1.0, 1.0, 0.0);
   ${veins ? 'bool useNear = false;\n  int near[NEAR];\n  int nn = 0;\n  vec2 qc = vec2(0.0), qm = vec2(0.0);' : ''}
   vec4 sum = vec4(0.0);
   // Step −1 inspects the texel centre: hoists per-piece data, trig, variation, and (for veined fine
@@ -571,6 +579,8 @@ void main() {
       whole = fast && ii.w > hd + max(uGroutHalf, uHasInlay == 1 ? INLAY_HALF : 0.0) + uFoot;
       if (fast) {
         int ix = int(ii.x + 0.5);
+        fPt = pPaint(ix);
+        if (fPt.w > 0.5) continue; // plain: nothing of the stone to hoist
         fInst = pInst(2 * ix);
         vec4 fInst1 = pInst(2 * ix + 1);
         fWr = fInst1.x > 0.5;
@@ -608,6 +618,12 @@ void main() {
       continue;
     }
     if (jj.x < 0.0) continue;
+    // A plain-painted piece is its slot's flat colour.
+    vec4 pt = fast ? fPt : pPaint(int(jj.x + 0.5));
+    if (pt.w > 0.5) { sum += wt * vec4(pt.rgb, uPlainRough); continue; }
+#ifdef FLAT
+    continue;
+#else
     vec4 inst;
     vec2 rot, slab;
     vec3 t;
@@ -643,15 +659,17 @@ void main() {
         float a = 3.14159265 * t.z;
         shade = 0.05 * uVariation * clamp(dot(pe - jj.yz, vec2(cos(a), sin(a))) / 300.0, -1.0, 1.0);
       }
-      m.rgb = applyPieceTone(m.rgb, 1.0 + 0.08 * uVariation * inst.w + shade, t, uVariation);
+      m.rgb = applyPieceTone(m.rgb * pt.rgb, 1.0 + 0.08 * uVariation * inst.w + shade, t, uVariation);
       m.a = clamp(m.a + 0.075 * uVariation * inst.w, 0.0, 1.0);
     }
     sum += wt * m;
+#endif
   }
   vec4 outCol = sum / float(n);
   // applyPieceTone is homogeneous of degree 1 in positive linear scale (piece weight), so applying
   // it once after the sub-sample average is exact wrt grout weights while avoiding 16× OKLab work.
-  if (fast && dot(outCol.rgb, vec3(1.0)) > 0.0) outCol.rgb = applyPieceTone(outCol.rgb, fMul, fT, uVariation);
+  // A stone slot's tint is a per-channel scale, so it too can go on after the average.
+  if (fast && fPt.w < 0.5 && dot(outCol.rgb, vec3(1.0)) > 0.0) outCol.rgb = applyPieceTone(outCol.rgb * fPt.rgb, fMul, fT, uVariation);
   pc_fragColor = outCol;
 }
 `;

@@ -1,0 +1,37 @@
+/* SPIKE (palette UX): throwaway styles. */
+.pal-row { width: 100%; justify-content: flex-start; gap: 8px; }
+.pal-name { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; }
+.pal-mini { display: inline-flex; height: 14px; }
+.pal-mini > span { width: 12px; height: 14px; }
+.pal-caret { color: var(--line); }
+
+.pal-fly {
+  position: fixed; left: var(--side-w); top: 32px; bottom: 32px; width: 340px; overflow-y: auto; z-index: 20;
+  background: var(--panel); border: 1px solid var(--rule); padding: 8px; box-shadow: 4px 0 16px rgba(0,0,0,.4);
+}
+.pal-fly[hidden] { display: none; }
+.pal-group { color: var(--label); margin: 10px 2px 4px; }
+.pal-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.pal-card { display: flex; flex-direction: column; gap: 4px; padding: 4px; background: var(--ground); border: 1px solid var(--rule); color: var(--text); font: inherit; cursor: pointer; text-align: left; }
+.pal-card:hover { box-shadow: inset 0 0 0 2px var(--accent); }
+.pal-strip { display: flex; height: 36px; }
+.pal-card-name { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.pal-bar {
+  position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 5;
+  display: flex; gap: 4px; padding: 4px; background: var(--panel); border: 1px solid var(--rule);
+}
+.pal-sw { position: relative; width: 34px; height: 30px; border: 1px solid var(--rule); cursor: pointer; padding: 0; }
+.pal-sw[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--accent); }
+.pal-sw kbd { position: absolute; left: 2px; top: 1px; font: 10px var(--font); color: #fff; text-shadow: 0 0 2px #000, 0 0 2px #000; }
+.pal-lock { position: absolute; right: 3px; bottom: 0; color: #fff; text-shadow: 0 0 2px #000; }
+
+.pal-pop {
+  position: absolute; bottom: 54px; width: 260px; z-index: 6; padding: 8px; display: grid; gap: 6px;
+  background: var(--panel); border: 1px solid var(--rule); box-shadow: 0 4px 16px rgba(0,0,0,.4);
+}
+.pal-pop[hidden] { display: none; }
+.pal-line { display: grid; grid-template-columns: 64px 1fr; align-items: center; gap: 6px; }
+.pal-lab { color: var(--label); }
+.pal-hex { font: inherit; background: var(--ground); color: var(--text); border: 1px solid var(--rule); height: 26px; padding: 0 6px; }
+.pal-acts { display: flex; gap: 6px; justify-content: flex-end; }

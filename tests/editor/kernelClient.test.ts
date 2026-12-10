@@ -207,3 +207,21 @@ test('a worker error fails the build, respawns and drains pending', () => {
   clock.advance(1999);
   expect(workers).toHaveLength(2);
 });
+
+test('paint marks ride along: a marks-only change builds again, the same marks do not', () => {
+  const { workers, client, built } = setup();
+  const g = wide(100), m1 = [{ near: [0.5, 0.5] as [number, number], seq: 1 }];
+  client.request(g);
+  const w = workers[0];
+  w.ok();
+  client.request(g); // same geometry, no marks
+  expect(w.posted).toHaveLength(1);
+  client.request(g, m1);
+  expect(w.posted).toHaveLength(2);
+  expect((w.posted[1] as unknown as { marks: unknown }).marks).toEqual(m1);
+  w.reply({ id: w.posted[1].id, ok: true, arrangement: {}, snaps: [], cellSymmetries: [], markFaces: [[3]], markNotices: [] });
+  expect(built[1].marks).toEqual(m1);
+  expect(built[1].markFaces).toEqual([[3]]);
+  client.request(g, structuredClone(m1));
+  expect(w.posted).toHaveLength(2);
+});
