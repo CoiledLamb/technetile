@@ -13,7 +13,6 @@ technetile is an MIT-licensed browser tool that generates periodic floor-tile pa
 
 ## Sources
 
-- The wordmark is outlined from [Modulotile](https://github.com/CoiledLamb/modulotile) Solid (SIL Open Font License 1.1).
 - The favicon and README banner are built from the header mark and wordmark by `assets/build_brand.py`.
 
 - Owen Jones, *The Grammar of Ornament* (1856): https://archive.org/details/grammarornament00Jone
