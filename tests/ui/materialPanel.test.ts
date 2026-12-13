@@ -149,7 +149,7 @@ test('with no texture period the sidebar\'s material panel still commits', () =>
   let present: Recipe = GREY_CUBE;
   const commits: Recipe[] = [];
   const sb = createSidebar({
-    host: host as unknown as HTMLElement, recipe: () => present, built: () => null,
+    activeSlot: () => null, pickSlot: () => undefined, host: host as unknown as HTMLElement, recipe: () => present, built: () => null,
     commit: r => { commits.push(r); present = r; sb.sync(r); },
     preview: () => undefined, rect: () => null, focusCanvas: () => undefined,
   });

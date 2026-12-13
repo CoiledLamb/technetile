@@ -111,3 +111,13 @@ describe('held Space', () => {
     expect(blockedBySpace({ kind: 'cancel' })).toBe(false);
   });
 });
+
+test('P picks the paint tool; digitOf reads 1–9 by key or code', async () => {
+  const { digitOf } = await import('../../src/editor/keys');
+  const k = (key: string, code = ''): Parameters<typeof digitOf>[0] => ({ key, code, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, repeat: false, isComposing: false });
+  expect(commandOf(k('p', 'KeyP'), false)).toEqual({ kind: 'tool', tool: 'paint' });
+  expect(digitOf(k('7', 'Digit7'))).toBe(7);
+  expect(digitOf(k('&', 'Digit1'))).toBe(1);
+  expect(digitOf(k('0', 'Digit0'))).toBe(0);
+  expect(digitOf(k('a', 'KeyA'))).toBe(0);
+});

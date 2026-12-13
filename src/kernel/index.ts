@@ -127,6 +127,34 @@ export function resolveFaceRefs(g: Geometry, arr: Arrangement, refs: FaceRef[]):
 }
 
 /**
+ * Like resolveFaceRefs, but each ref on its own: faces[k] lists the current torus faces ref k owns
+ * as if it were the only ref, so a later ref never drops an earlier one (paint marks stack: a later
+ * mark overrides an earlier one only where they overlap, which the caller decides). Old
+ * arrangements are built once per distinct old recipe across all refs.
+ */
+export function resolveEachFaceRef(g: Geometry, arr: Arrangement, refs: FaceRef[]): { faces: number[][]; notices: string[] } {
+  validateGeometry(g);
+  validateFaceRefs(refs);
+  const n = normalizeSeq(g);
+  const cache = new Map<string, Arrangement>();
+  const build = (x: Geometry): Arrangement => {
+    const key = JSON.stringify(x);
+    let a = cache.get(key);
+    if (!a) { a = buildArrangement(x); cache.set(key, a); }
+    return a;
+  };
+  const notices: string[] = [];
+  const faces = refs.map((ref, k) => {
+    const r = faceRefOwners(n, arr, [ref], build);
+    for (const s of r.notices) notices.push(s.replace(/^face ref 0/, `face ref ${k}`));
+    const out: number[] = [];
+    r.owner.forEach((o, f) => { if (o === 0) out.push(f); });
+    return out;
+  });
+  return { faces, notices };
+}
+
+/**
  * The id of the torus face containing pMm (mm, any period copy), or −1 when pMm lies within about
  * tolMm of a real edge or vertex (see torus.ts). Works on an arrangement that crossed the worker
  * boundary (structuredClone or JSON) as well as on a fresh one.
