@@ -5,7 +5,7 @@ import { srgbToLinear } from '../../src/editor/srgb';
 const ok = (m: unknown): Marble => {
   const r = parseMaterial(m);
   if ('error' in r || r.material === null) throw new Error('refused');
-  return r.material;
+  return r.material as Marble;
 };
 const refused = (m: unknown): boolean => 'error' in parseMaterial(m);
 const withField = (k: string, v: unknown): unknown => ({ ...MARBLE_DEFAULT, [k]: v });

@@ -22,7 +22,7 @@ export const PROFILE = { square: 0, chamfer: 1, round: 2, pillow: 3, cove: 4, og
  * Shared edge-bin declarations and distance / strip-box helpers used by both the base pass and
  * marble passes. Bevel profile integrals stay in BASE_FRAG so marble shaders don't compile them.
  */
-const EDGE_DIST_LIB = /* glsl */ `
+export const EDGE_DIST_LIB = /* glsl */ `
 precision highp float;
 precision highp int;
 precision highp sampler2D;
@@ -199,7 +199,7 @@ void main() {
  * Periodic value noise on a slab, using integer modulo wrapping so negative offsets (e.g. near a
  * periodic seam) never produce float mod == n or negative float-to-uint UB.
  */
-const PNOISE_LIB = /* glsl */ `
+export const PNOISE_LIB = /* glsl */ `
 uniform uint uSeed;
 
 uint hash3(uint x, uint y, uint z) {
@@ -228,7 +228,7 @@ float pnoise(vec2 q, vec2 slab, float cellMm, uint s) { return pnoise(q, slab, v
  * uOne is always 1: loop bounds read from a uniform stay loops, where D3D's compiler would unroll
  * constant bounds and take seconds over it.
  */
-const FIELD_NOISE_LIB = `${PNOISE_LIB}
+export const FIELD_NOISE_LIB = `${PNOISE_LIB}
 uniform int uOne;
 
 // Octaves of pnoise, each half the cell of the last, in 0–1.
@@ -258,11 +258,12 @@ float cellGap(vec2 q, vec2 slab, float cellMm, uint sd) {
 `;
 
 /**
- * Shared physical-piece lookup and grout/inlay weighting harness for stone surface passes.
+ * Shared physical-piece lookup and grout/inlay weighting harness for stone surface passes (marble and terrazzo;
+ * needs OKLAB_LIB before it).
  * Piece edges, sides, and instance records are packed into one RGBA32F texture (uPData) at offsets
  * uPSidesOff and uPInstOff to stay well under D3D11's 16-sampler ceiling.
  */
-const PIECE_LIB = /* glsl */ `
+export const PIECE_LIB = /* glsl */ `
 uniform vec2 uExtentMm;
 uniform sampler2D uPData;   // packed RGBA32F: edges [0..), sides [uPSidesOff..), instances [uPInstOff..)
 uniform isampler2D uPIdx;   // the piece grid's starts, then its items from uPItemsOff
@@ -829,7 +830,16 @@ vec4 base() { return texelFetch(uBase, ivec2(gl_FragCoord.xy), 0); }
 `;
 
 export const HEIGHT_FRAG = `${FETCH}
-void main() { pc_fragColor = vec4(base().r, 0.0, 0.0, 1.0); }`;
+#ifdef RELIEF
+uniform sampler2D uRelief; // terrazzo: each texel's height offset on the pieces (mm, already weighted by them)
+#endif
+void main() {
+#ifdef RELIEF
+  pc_fragColor = vec4(base().r + texelFetch(uRelief, ivec2(gl_FragCoord.xy), 0).r, 0.0, 0.0, 1.0);
+#else
+  pc_fragColor = vec4(base().r, 0.0, 0.0, 1.0);
+#endif
+}`;
 
 /** Albedo (linear RGB) and surface (G roughness, B metal) from the base pass's material weights. */
 export const ALBEDO_FRAG = `${FETCH}

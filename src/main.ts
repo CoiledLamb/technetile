@@ -10,6 +10,7 @@ import { createBakeQueue, type BakeQueue } from './editor/bakeQueue';
 import type { Channel } from './editor/channels';
 import { lookOf, sameLook, type Look } from './editor/look';
 import { extentOf, heightRange, type Surface } from './editor/surface';
+import { materialDepthMm } from './editor/terrazzo';
 import type { BakedMaps, Baker } from './bake/baker';
 import type { Floor } from './ui/floor3d';
 import { buildLayout } from './ui/layout';
@@ -124,12 +125,12 @@ function bakeNow({ surface: s, material }: Look): void {
     maps = f.baker.bake({ built: b, surface: s, material }); // null: no rectangular period, the floor shows nothing
   } catch (e) {
     console.error(e);
-    f.floor.setMaps(null, heightRange(s)); // never the last bake's maps under this recipe
+    f.floor.setMaps(null, heightRange(s, materialDepthMm(material))); // never the last bake's maps under this recipe
     layout.setNote3d(null);
     return;
   }
   if (import.meta.env.DEV) { gl.finish(); lastBakeMs = performance.now() - t0; }
-  f.floor.setMaps(maps, heightRange(s));
+  f.floor.setMaps(maps, heightRange(s, materialDepthMm(material)));
   layout.setNote3d(maps === null ? bakeNote(b) : null); // the kernel's notice says why the floor is empty
 }
 

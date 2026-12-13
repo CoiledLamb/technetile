@@ -99,8 +99,9 @@ export function sameSurface(a: Surface, b: Surface): boolean {
   return true;
 }
 
-/** The height channel's display range in mm: down to the deepest cut, the grout floor or the groove. */
-export function heightRange(s: Surface): [number, number] {
-  const d = Math.max(s.groutDepthMm, GROOVE_DEPTH_MM);
+/** The height channel's display range in mm: down to the deepest cut, the grout floor, the groove or a material's own
+ *  relief (`materialMm`, how far below the top its surface reaches). */
+export function heightRange(s: Surface, materialMm = 0): [number, number] {
+  const d = Math.max(s.groutDepthMm, GROOVE_DEPTH_MM, materialMm);
   return d > 0 ? [-d, 0] : [-1, 0];
 }

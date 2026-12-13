@@ -153,7 +153,7 @@ test('the bevel menu closes on Esc and when focus leaves it, not when focus move
 test('units sit inside the fields, on the last field of a row (the cell row carries one on each: CSS shows only the last)', () => {
   const { host } = setup();
   const units = host.all().filter(e => e.tag === 'i' && e.textContent !== '▾').map(e => e.textContent);
-  expect(units).toEqual(['mm', 'mm', 'cells', 'pts', 'mm', 'mm', 'reps', 'mm', '°']); // cell w and h (the first hides in a two-field row); then material's width and flow
+  expect(units).toEqual(['mm', 'mm', 'cells', 'pts', 'mm', 'mm', 'reps', 'mm', '°', 'mm', 'mm']); // cell w and h (the first hides in a two-field row); then marble's width and flow, terrazzo's size and gap
   expect(host.all().some(e => e.tag === 'section' && e.children[0]?.children[0]?.textContent === 'skeleton')).toBe(true);
 });
 
